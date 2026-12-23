@@ -273,7 +273,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     // chạy mỗi tick: quyết định "phím bấm" cho từng bot
     private void tick() {
         botTick++;
-        if (botTick - entitySnapshotTick >= targetRefreshInterval()) {
+        if (entitySnapshotTick == Long.MIN_VALUE || botTick - entitySnapshotTick >= targetRefreshInterval()) {
             nearbyEntitySnapshots.clear();
             entitySnapshotTick = botTick;
         }
