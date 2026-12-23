@@ -1131,7 +1131,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         Player player = e.getPlayer();
         if (!on(Feature.ADMIN_GUARD) || player.isOp()) return;
         String command = e.getMessage().toLowerCase(Locale.ROOT).split("\\s+", 2)[0];
-        if (command.startsWith("/minecraft:") || command.startsWith("/bukkit:") || command.startsWith("/paper:")) command = command.substring(command.indexOf(':') + 1);
+        if (command.startsWith("/minecraft:") || command.startsWith("/bukkit:") || command.startsWith("/paper:")) command = "/" + command.substring(command.indexOf(':') + 1);
         Set<String> blocked = Set.of("op","deop","ban","ban-ip","pardon","pardon-ip","kick","whitelist","stop","restart","reload","rl","save-all","gamemode","gm","give","item","tp","teleport","summon","setblock","fill","clone","effect","enchant","xp","experience","time","weather","difficulty","gamerule","execute","data","attribute","clear","kill","locate","spreadplayers","worldborder","scoreboard","teammsg");
         if (blocked.contains(command.substring(1))) { e.setCancelled(true); player.sendMessage(text("Lệnh này chỉ dành cho OP.", NamedTextColor.RED)); }
     }
