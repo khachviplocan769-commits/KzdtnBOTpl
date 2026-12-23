@@ -567,7 +567,7 @@ final class BotModule implements Listener, CommandExecutor {
                 sender.sendMessage(movementFrozen ? "Đã đóng băng bot." : "Đã mở khóa chuyển động bot.");
             }
             case "settings" -> {
-                List<String> keys = List.of("count","team","level","gear","follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat","attackRange","maxBots","pickupLoot","tag","health");
+                List<String> keys = List.of("count","team","level","gear","follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat","attackRange");
                 if (args.length == 1 || args[1].equalsIgnoreCase("list")) {
                     sender.sendMessage("§6Bot settings:");
                     keys.forEach(k -> sender.sendMessage("§e" + k + "§7 = §f" + plugin.getConfig().get("bot." + k)));
@@ -575,10 +575,10 @@ final class BotModule implements Listener, CommandExecutor {
                 }
                 if (args.length != 3 || !keys.contains(args[1])) return false;
                 String key = args[1]; Object value = args[2];
-                if (List.of("follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat","pickupLoot","tag").contains(key)) {
+                if (List.of("follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat").contains(key)) {
                     if (!args[2].equalsIgnoreCase("true") && !args[2].equalsIgnoreCase("false")) return false;
                     value = Boolean.parseBoolean(args[2]);
-                } else if (List.of("count","maxBots").contains(key)) {
+                } else if (key.equals("count")) {
                     try { value = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { return false; }
                 } else if (List.of("attackRange","health").contains(key)) {
                     try { value = Double.parseDouble(args[2]); } catch (NumberFormatException ex) { return false; }
