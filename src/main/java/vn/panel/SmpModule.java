@@ -215,13 +215,34 @@ final class SmpModule implements Listener {
 
     void tick() {
         for (Player player : plugin.getServer().getOnlinePlayers()) {
-            if (plugin.on(ServerPanel.Feature.BLISS)) player.sendActionBar(Component.text("Bliss Energy: " + get(player.getUniqueId(), "energy", 0) + "/10", NamedTextColor.LIGHT_PURPLE));
+            if (plugin.on(ServerPanel.Feature.BLISS)) {
+                player.sendActionBar(Component.text("Bliss Energy: " + get(player.getUniqueId(), "energy", 0) + "/10", NamedTextColor.LIGHT_PURPLE));
+                ItemStack held = player.getInventory().getItemInMainHand();
+                if (held.hasItemMeta()) {
+                    String gem = held.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+                    if (gem != null && gem.startsWith("gem_")) applyGemPassive(player, gem.substring(4));
+                }
+            }
             if (!plugin.on(ServerPanel.Feature.INFUSE)) continue;
             String primary = data.getString(player.getUniqueId() + ".infuse.primary", "SPEED");
             String support = data.getString(player.getUniqueId() + ".infuse.support", "HEART");
             applyInfusionPassive(player, primary);
             applyInfusionPassive(player, support);
         }
+    }
+
+    private void applyGemPassive(Player player, String gem) {
+        PotionEffectType type = switch (gem.toUpperCase(Locale.ROOT)) {
+            case "ASTRA" -> PotionEffectType.SLOW_FALLING;
+            case "FIRE" -> PotionEffectType.FIRE_RESISTANCE;
+            case "FLUX", "SPEED" -> PotionEffectType.SPEED;
+            case "LIFE" -> PotionEffectType.REGENERATION;
+            case "PUFF" -> PotionEffectType.JUMP_BOOST;
+            case "STRENGTH" -> PotionEffectType.STRENGTH;
+            case "WEALTH" -> PotionEffectType.HASTE;
+            default -> null;
+        };
+        if (type != null && !player.hasPotionEffect(type)) player.addPotionEffect(new PotionEffect(type, 40, 0, true, false, true));
     }
 
     private void applyInfusionPassive(Player player, String infusion) {
@@ -267,8 +288,8 @@ final class SmpModule implements Listener {
         String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
         if (id == null) return;
         Player p = e.getPlayer();
-        if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         e.setCancelled(true);
+        if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
         int cooldown = id.startsWith("cannon_") ? plugin.value(ServerPanel.Feature.UNSTABLE)
