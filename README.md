@@ -1,14 +1,14 @@
 # ⚔️ KzdtnBOTpl
 
 <p align="center">
-  <strong>Plugin quản lý máy chủ Minecraft Paper 1.21.11</strong><br>
+  <strong>Plugin quản lý máy chủ Minecraft Paper</strong><br>
   Menu quản trị • Fake Player Bot • PvP & SMP modes • Công cụ tiện ích
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Minecraft-1.21.11-2ea44f?logo=minecraft&logoColor=white" alt="Minecraft 1.21.11">
-  <img src="https://img.shields.io/badge/Paper-1.21.11-orange?logo=papermc" alt="Paper">
-  <img src="https://img.shields.io/badge/Java-21-red?logo=openjdk&logoColor=white" alt="Java 21">
+  <img src="https://img.shields.io/badge/Minecraft-1.21.11%2B-2ea44f?logo=minecraft&logoColor=white" alt="Minecraft 1.21.11+">
+  <img src="https://img.shields.io/badge/Paper-1.21.11%2B-orange?logo=papermc" alt="Paper 1.21.11+">
+  <img src="https://img.shields.io/badge/Java-25-red?logo=openjdk&logoColor=white" alt="Java 25">
   <img src="https://img.shields.io/badge/License-See%20Repository-lightgrey" alt="License">
 </p>
 
@@ -101,14 +101,18 @@ Các tùy chọn trong Panel có thể dùng để cấu hình:
 
 ## 📦 Cài đặt
 
-1. Dùng máy chủ **Paper 1.21.11** và **Java 21**.
-2. Tải file `.jar` từ GitHub Actions artifact của repository.
-3. Chép file `.jar` vào thư mục `plugins/`.
-4. Khởi động lại server và chạy **`/panel`** để cấu hình.
+- Phiên bản nền: **Paper 1.21.11**.
+- Môi trường chạy và build: **Java 25**.
+- CI kiểm tra trên Paper **1.21.11** và **26.2** bằng Java 25.
+- Các phiên bản Paper mới hơn cần được xác nhận qua CI trước khi xem là tương thích, đặc biệt do Fake Player Bot sử dụng NMS.
+
+1. Tải file `.jar` từ GitHub Actions artifact.
+2. Chép file `.jar` vào thư mục `plugins/`.
+3. Khởi động server bằng Java 25 và chạy **`/panel`** để cấu hình.
 
 ## 🛠️ Build từ mã nguồn
 
-Dự án sử dụng Gradle. Với môi trường đã cài Java 21:
+Dự án sử dụng Gradle và Java 25:
 
 ```bash
 ./gradlew clean jar
