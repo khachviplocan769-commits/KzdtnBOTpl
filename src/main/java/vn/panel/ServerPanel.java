@@ -64,12 +64,12 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         NO_PVP(Cat.COMBAT, Material.SHIELD, "Tắt PvP", "Người chơi không đánh nhau"),
         COMBAT_LOG(Cat.COMBAT, Material.IRON_DOOR, "Combat log", "Thoát khi giao chiến sẽ chết", "giây", 10, 15, 30, 60),
         PEARL(Cat.COMBAT, Material.ENDER_PEARL, "Hồi chiêu ngọc ender", "Chờ giữa 2 lần ném", "giây", 5, 10, 20, 30),
-        DAMAGE_CAP_SWORD(Cat.COMBAT, Material.DIAMOND_SWORD, "Giới hạn sát thương kiếm", "Sát thương tối đa từ kiếm", "máu", 4, 6, 8, 10, 12, 16),
-        DAMAGE_CAP_SPEAR(Cat.COMBAT, Material.TRIDENT, "Giới hạn sát thương giáo", "Sát thương tối đa từ giáo/trident", "máu", 4, 6, 8, 10, 12, 16),
-        DAMAGE_CAP_MACE(Cat.COMBAT, Material.MACE, "Giới hạn sát thương chùy", "Sát thương tối đa từ Mace", "máu", 4, 6, 8, 10, 12, 16),
-        DAMAGE_CAP_BOW(Cat.COMBAT, Material.BOW, "Giới hạn sát thương cung", "Sát thương tối đa từ Bow", "máu", 4, 6, 8, 10, 12, 16),
-        DAMAGE_CAP_CROSSBOW(Cat.COMBAT, Material.CROSSBOW, "Giới hạn sát thương nỏ", "Sát thương tối đa từ Crossbow", "máu", 4, 6, 8, 10, 12, 16),
-        DAMAGE_CAP_EXPLOSION(Cat.COMBAT, Material.TNT, "Giới hạn sát thương nổ", "Sát thương tối đa từ vụ nổ", "máu", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_SWORD(Cat.COMBAT, Material.DIAMOND_SWORD, "Giới hạn sát thương kiếm", "Sát thương tối đa từ kiếm", "HP", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_SPEAR(Cat.COMBAT, Material.TRIDENT, "Giới hạn sát thương giáo", "Sát thương tối đa từ giáo/trident", "HP", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_MACE(Cat.COMBAT, Material.MACE, "Giới hạn sát thương chùy", "Sát thương tối đa từ Mace", "HP", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_BOW(Cat.COMBAT, Material.BOW, "Giới hạn sát thương cung", "Sát thương tối đa từ Bow", "HP", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_CROSSBOW(Cat.COMBAT, Material.CROSSBOW, "Giới hạn sát thương nỏ", "Sát thương tối đa từ Crossbow", "HP", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_EXPLOSION(Cat.COMBAT, Material.TNT, "Giới hạn sát thương nổ", "Sát thương tối đa từ vụ nổ", "HP", 4, 6, 8, 10, 12, 16),
 
         NO_CREEPER(Cat.WORLD, Material.CREEPER_HEAD, "Creeper không phá", "Nổ không mất block"),
         NO_TNT(Cat.WORLD, Material.TNT, "TNT không phá", "Nổ không mất block"),
@@ -534,9 +534,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     public void onInventoryClick(InventoryClickEvent e) {
         if (!on(Feature.NO_ELYTRA)) return;
         ItemStack cursor = e.getCursor(), current = e.getCurrentItem();
-        if ((cursor != null && cursor.getType() == Material.ELYTRA)
-                || (current != null && current.getType() == Material.ELYTRA && e.getSlotType() == InventoryType.SlotType.ARMOR))
-            e.setCancelled(true);
+        if (cursor != null && cursor.getType() == Material.ELYTRA
+                && e.getSlotType() == InventoryType.SlotType.ARMOR) e.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -585,6 +584,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         }
         if (source instanceof Player attacker && on(Feature.NO_BREACH_SWAP_HIT)
                 && attacker.getInventory().getItemInMainHand().getType() == Material.MACE
+                && attacker.getInventory().getItemInMainHand().getEnchantments().keySet().stream()
+                    .anyMatch(enchantment -> "breach".equals(enchantment.getKey().getKey()))
                 && weaponSwapTick.getOrDefault(attacker.getUniqueId(), -1) == Bukkit.getScheduler().getCurrentTick()) {
             e.setCancelled(true);
             return;
