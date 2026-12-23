@@ -131,7 +131,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         ARMOR_STAND_ARMS(Cat.WORLD, Material.ARMOR_STAND, "Giá đỡ giáp có tay", "Giá đỡ giáp mới đặt sẽ có tay"),
         AUTO_SMELT(Cat.WORLD, Material.FURNACE, "Tự nung", "Quặng đào được rơi thành nguyên liệu đã nung"),
         LOCK_BUILDING(Cat.WORLD, Material.BARRIER, "Khóa xây dựng", "Chặn tất cả người chơi đặt và phá block"),
-        CHEAP_TRADES(Cat.WORLD, Material.EMERALD, "Giao dịch rẻ", "Giảm giá vật phẩm trao đổi với dân làng"),
+        CHEAP_TRADES(Cat.WORLD, Material.EMERALD, "Giao dịch rẻ", "Giảm giá vật phẩm trao đổi với dân làng", "%", 10, 25, 50, 75, 90, 100),
         VILLAGER_PICKUP(Cat.WORLD, Material.VILLAGER_SPAWN_EGG, "Dân làng bấm được", "Thu dân làng thành vật phẩm và đặt lại, giữ nghề/giao dịch"),
 
         CHAT_LOCK(Cat.STAFF, Material.BARRIER, "Khóa chat", "Chỉ OP được chat"),
@@ -198,9 +198,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("itemRules.craftedOnce", new LinkedHashMap<String, Boolean>());
         getConfig().addDefault("itemRules.extendedPotions", new LinkedHashMap<String, Object>());
         getConfig().addDefault("itemRules.potionDurations", new LinkedHashMap<String, Integer>());
-        getConfig().addDefault("worldRules.liquidProtectionSeconds", 300);
-        getConfig().addDefault("worldRules.appleDropPercent", 10);
-        getConfig().addDefault("worldRules.tradeDiscountPercent", 50);
         getConfig().addDefault("worldRules.storedVillagers", new LinkedHashMap<String, Object>());
         getConfig().options().copyDefaults(true);
         registerCustomRecipes();
@@ -784,7 +781,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (bucket != Material.WATER_BUCKET && bucket != Material.LAVA_BUCKET) return;
         Location placed = e.getBlockClicked().getRelative(e.getBlockFace()).getLocation();
         UUID owner = e.getPlayer().getUniqueId();
-        int seconds = getConfig().getInt("worldRules.liquidProtectionSeconds", value(Feature.LIQUID_PROTECTION));
+        int seconds = value(Feature.LIQUID_PROTECTION);
         placedFluids.put(placed, owner);
         getServer().getScheduler().runTaskLater(this, () -> placedFluids.remove(placed, owner), Math.max(1, seconds) * 20L);
     }
@@ -804,7 +801,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public void onLeavesDrop(BlockDropItemEvent e) {
         if (!on(Feature.APPLE_DROP_RATE) || !Tag.LEAVES.isTagged(e.getBlockState().getType())) return;
         e.getItems().removeIf(item -> item.getItemStack().getType() == Material.APPLE);
-        int chance = getConfig().getInt("worldRules.appleDropPercent", value(Feature.APPLE_DROP_RATE));
+        int chance = value(Feature.APPLE_DROP_RATE);
         if (chance > 0 && ThreadLocalRandom.current().nextInt(100) < Math.min(100, chance)) {
             e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), new ItemStack(Material.APPLE));
         }
@@ -867,7 +864,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (!on(Feature.CHEAP_TRADES) || !(e.getRightClicked() instanceof Villager villager)) return;
         getServer().getScheduler().runTask(this, () -> {
             List<MerchantRecipe> discounted = new ArrayList<>();
-            int percent = Math.max(0, Math.min(100, getConfig().getInt("worldRules.tradeDiscountPercent", 50)));
+            int percent = Math.max(0, Math.min(100, value(Feature.CHEAP_TRADES)));
             for (MerchantRecipe old : villager.getRecipes()) {
                 MerchantRecipe recipe = new MerchantRecipe(old.getResult(), old.getUses(), old.getMaxUses(),
                     old.hasExperienceReward(), old.getVillagerExperience(), old.getPriceMultiplier());
