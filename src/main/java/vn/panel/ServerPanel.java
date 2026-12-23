@@ -45,6 +45,9 @@ import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
+import org.bukkit.event.enchantment.EnchantItemEvent;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.enchantments.Enchantment;
 
 public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter {
 
@@ -106,6 +109,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         CRAFT_LIMIT(Cat.ITEMS, Material.CRAFTING_TABLE, "Giới hạn chế tạo", "Giới hạn chế tạo toàn server", "món", 16, 32, 64, 128, 256, 512),
         CUSTOM_ITEMS(Cat.ITEMS, Material.NETHER_STAR, "Vật phẩm tùy chỉnh", "Bật vật phẩm đặc biệt và lệnh phát"),
         CUSTOM_RECIPES(Cat.ITEMS, Material.KNOWLEDGE_BOOK, "Công thức tùy chỉnh", "Bật công thức tùy chỉnh từ cấu hình"),
+        EASY_RECIPES(Cat.ITEMS, Material.GOLDEN_APPLE, "Công thức dễ", "Táo vàng 4 vàng, mạng nhện từ tơ"),
+        ENCHANT_LIMIT(Cat.ITEMS, Material.ENCHANTING_TABLE, "Giới hạn phù phép", "Giới hạn cấp từng phù phép; 0 là cấm", "cấp", 0, 1, 2, 3, 4, 5, 10),
+        EXTENDED_POTIONS(Cat.ITEMS, Material.BREWING_STAND, "Thuốc mở rộng", "Pha hiệu ứng không có sẵn trong vanilla"),
+        BYPASS_ITEMS(Cat.ITEMS, Material.NETHER_STAR, "Vật phẩm bỏ qua", "Danh sách vật phẩm được miễn các luật Items"),
+        ITEM_AMOUNT_LIMIT(Cat.ITEMS, Material.BUNDLE, "Giới hạn số lượng", "Tối đa mỗi loại vật phẩm trong túi", "món", 16, 32, 64, 128, 256, 512),
+        CRAFT_ONCE(Cat.ITEMS, Material.CRAFTING_TABLE, "Chế tạo một lần", "Mỗi công thức chỉ chế tạo được một lần toàn server"),
+        POTION_RULES(Cat.ITEMS, Material.POTION, "Luật thuốc", "Thời lượng hiệu ứng tùy chỉnh theo từng loại thuốc"),
 
         NO_FIRE(Cat.WORLD, Material.FLINT_AND_STEEL, "Lửa không lan", "Block không cháy lan"),
 
@@ -163,6 +173,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("itemRules.defaultCraftLimit", 64);
         getConfig().addDefault("itemRules.craftLimits", new LinkedHashMap<String, Integer>());
         getConfig().addDefault("itemRules.crafted", new LinkedHashMap<String, Integer>());
+        getConfig().addDefault("itemRules.bypass", List.of());
+        getConfig().addDefault("itemRules.enchantLimits", new LinkedHashMap<String, Integer>());
+        getConfig().addDefault("itemRules.maxItemAmount", 64);
+        getConfig().addDefault("itemRules.craftOnce", List.of());
+        getConfig().addDefault("itemRules.craftedOnce", new LinkedHashMap<String, Boolean>());
+        getConfig().addDefault("itemRules.extendedPotions", new LinkedHashMap<String, Object>());
+        getConfig().addDefault("itemRules.potionDurations", new LinkedHashMap<String, Integer>());
         getConfig().options().copyDefaults(true);
         registerCustomRecipes();
         saveConfig();
@@ -184,14 +201,69 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             .map(Material::matchMaterial).anyMatch(material::equals);
     }
 
-    private boolean banned(ItemStack item) {
+    private boolean bypass(ItemStack item) {
         return item != null && !item.getType().isAir()
+            && on(Feature.BYPASS_ITEMS) && listedItem("itemRules.bypass", item.getType());
+    }
+
+    private boolean banned(ItemStack item) {
+        return item != null && !item.getType().isAir() && !bypass(item)
             && on(Feature.BANNED_ITEMS) && listedItem("itemRules.banned", item.getType());
     }
 
     private boolean storageBlocked(ItemStack item) {
-        return item != null && !item.getType().isAir()
+        return item != null && !item.getType().isAir() && !bypass(item)
             && on(Feature.NO_STORAGE) && listedItem("itemRules.storageBlocked", item.getType());
+    }
+
+    private int enchantLimit(Enchantment enchantment) {
+        String key = enchantment.getKey().getKey().toUpperCase(Locale.ROOT);
+        return getConfig().getInt("itemRules.enchantLimits." + key, value(Feature.ENCHANT_LIMIT));
+    }
+
+    private void clampEnchantments(ItemStack item) {
+        if (item == null || item.getType().isAir() || bypass(item) || !on(Feature.ENCHANT_LIMIT)) return;
+        ItemMeta meta = item.getItemMeta();
+        boolean changed = false;
+        for (var entry : new HashMap<>(meta.getEnchants()).entrySet()) {
+            int cap = enchantLimit(entry.getKey());
+            if (cap <= 0) {
+                meta.removeEnchant(entry.getKey());
+                changed = true;
+            } else if (entry.getValue() > cap) {
+                meta.removeEnchant(entry.getKey());
+                meta.addEnchant(entry.getKey(), cap, true);
+                changed = true;
+            }
+        }
+        if (changed) item.setItemMeta(meta);
+    }
+
+    private int carriedAmount(Player player, Material material) {
+        int total = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack != null && stack.getType() == material && !bypass(stack)) total += stack.getAmount();
+        }
+        return total;
+    }
+
+    private void enforceAmountLimit(Player player) {
+        if (!on(Feature.ITEM_AMOUNT_LIMIT)) return;
+        int limit = value(Feature.ITEM_AMOUNT_LIMIT);
+        Map<Material, Integer> totals = new HashMap<>();
+        for (int slot = 0; slot < player.getInventory().getStorageContents().length; slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack == null || stack.getType().isAir() || bypass(stack)) continue;
+            int used = totals.getOrDefault(stack.getType(), 0);
+            int allowed = Math.max(0, limit - used);
+            if (stack.getAmount() > allowed) {
+                int excess = stack.getAmount() - allowed;
+                if (allowed == 0) player.getInventory().setItem(slot, null);
+                else stack.setAmount(allowed);
+                player.getWorld().dropItemNaturally(player.getLocation(), new ItemStack(stack.getType(), excess));
+            }
+            totals.put(stack.getType(), Math.min(limit, used + Math.min(stack.getAmount(), allowed)));
+        }
     }
 
     private boolean storageInventory(Inventory inventory) {
@@ -484,9 +556,22 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler(ignoreCancelled = true)
     public void onBannedPickup(EntityPickupItemEvent e) {
-        if (e.getEntity() instanceof Player p && banned(e.getItem().getItemStack())) {
+        if (!(e.getEntity() instanceof Player p)) return;
+        ItemStack stack = e.getItem().getItemStack();
+        if (banned(stack)) {
             e.setCancelled(true);
             e.getItem().remove();
+            return;
+        }
+        if (on(Feature.ITEM_AMOUNT_LIMIT) && !bypass(stack)) {
+            int remaining = value(Feature.ITEM_AMOUNT_LIMIT) - carriedAmount(p, stack.getType());
+            if (remaining <= 0) { e.setCancelled(true); return; }
+            if (stack.getAmount() > remaining) {
+                int excess = stack.getAmount() - remaining;
+                stack.setAmount(remaining);
+                e.getItem().getItemStack().setAmount(remaining);
+                e.getItem().getWorld().dropItemNaturally(e.getItem().getLocation(), new ItemStack(stack.getType(), excess));
+            }
         }
     }
 
@@ -500,13 +585,26 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler(ignoreCancelled = true)
     public void onBannedCraft(CraftItemEvent e) {
-        if (banned(e.getRecipe().getResult())) e.setCancelled(true);
-        if (!on(Feature.CRAFT_LIMIT)) return;
-        Material type = e.getRecipe().getResult().getType();
-        int limit = getConfig().getInt("itemRules.craftLimits." + type.name(),
-            value(Feature.CRAFT_LIMIT));
+        ItemStack result = e.getRecipe().getResult();
+        Material type = result.getType();
+        if (banned(result)) { e.setCancelled(true); return; }
+        if (e.getWhoClicked() instanceof Player p && !bypass(result)) {
+            if (on(Feature.CRAFT_ONCE) && listedItem("itemRules.craftOnce", type)) {
+                if (getConfig().getBoolean("itemRules.craftedOnce." + type.name(), false)) {
+                    e.setCancelled(true);
+                    p.sendMessage(text("Công thức " + type + " đã được người khác chế tạo trước đó.", NamedTextColor.RED));
+                    return;
+                }
+                if (e.isShiftClick()) { e.setCancelled(true); return; }
+                getConfig().set("itemRules.craftedOnce." + type.name(), true);
+                saveConfig();
+                getServer().broadcast(text(p.getName() + " là người đầu tiên chế tạo " + type + "!", NamedTextColor.GOLD));
+            }
+        }
+        if (!on(Feature.CRAFT_LIMIT) || bypass(result)) return;
+        int limit = getConfig().getInt("itemRules.craftLimits." + type.name(), value(Feature.CRAFT_LIMIT));
         int crafted = getConfig().getInt("itemRules.crafted." + type.name(), 0);
-        int amount = e.getRecipe().getResult().getAmount();
+        int amount = result.getAmount();
         if (e.isShiftClick() || crafted + amount > limit) {
             e.setCancelled(true);
             if (e.getWhoClicked() instanceof Player p)
@@ -532,6 +630,50 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onAnvilPrepare(PrepareAnvilEvent e) {
         if (on(Feature.ANVIL_LIMIT)) e.getView().setMaximumRepairCost(Integer.MAX_VALUE);
+        if (on(Feature.ENCHANT_LIMIT) && e.getResult() != null) {
+            ItemStack result = e.getResult().clone();
+            clampEnchantments(result);
+            e.setResult(result);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onEnchantItem(EnchantItemEvent e) {
+        if (!on(Feature.ENCHANT_LIMIT) || bypass(e.getItem())) return;
+        for (var entry : e.getEnchantsToAdd().entrySet()) {
+            if (entry.getValue() > enchantLimit(entry.getKey()) || enchantLimit(entry.getKey()) <= 0) {
+                e.setCancelled(true);
+                e.getEnchanter().sendMessage(text("Phù phép " + entry.getKey().getKey().getKey()
+                    + " vượt giới hạn cấp cho phép.", NamedTextColor.RED));
+                return;
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPotionBrew(BrewEvent e) {
+        if (!on(Feature.EXTENDED_POTIONS)) return;
+        Material ingredient = e.getContents().getIngredient().getType();
+        String path = "itemRules.extendedPotions." + ingredient.name();
+        var effects = getConfig().getConfigurationSection(path + ".effects");
+        if (effects == null) return;
+        for (int slot = 0; slot < 3; slot++) {
+            ItemStack bottle = e.getContents().getItem(slot);
+            if (bottle == null || (bottle.getType() != Material.POTION
+                    && bottle.getType() != Material.SPLASH_POTION
+                    && bottle.getType() != Material.LINGERING_POTION)) continue;
+            ItemStack result = bottle.clone();
+            PotionMeta meta = (PotionMeta) result.getItemMeta();
+            for (String effectName : effects.getKeys(false)) {
+                PotionEffectType type = PotionEffectType.getByName(effectName.toUpperCase(Locale.ROOT));
+                if (type == null) continue;
+                int seconds = getConfig().getInt(path + ".effects." + effectName, 0);
+                int configured = getConfig().getInt("itemRules.potionDurations." + effectName.toUpperCase(Locale.ROOT), seconds);
+                if (configured > 0) meta.addCustomEffect(new PotionEffect(type, configured * 20, 0), true);
+            }
+            result.setItemMeta(meta);
+            e.getContents().setItem(slot, result);
+        }
     }
 
     @EventHandler
@@ -672,6 +814,19 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private void registerCustomRecipes() {
         for (NamespacedKey key : customRecipeKeys) Bukkit.removeRecipe(key);
         customRecipeKeys.clear();
+        if (on(Feature.EASY_RECIPES)) {
+            NamespacedKey appleKey = new NamespacedKey(this, "easy_golden_apple");
+            ShapedRecipe apple = new ShapedRecipe(appleKey, new ItemStack(Material.GOLDEN_APPLE));
+            apple.shape("GGG", "GAG", " G ");
+            apple.setIngredient('G', Material.GOLD_INGOT);
+            apple.setIngredient('A', Material.APPLE);
+            if (Bukkit.addRecipe(apple)) customRecipeKeys.add(appleKey);
+            NamespacedKey webKey = new NamespacedKey(this, "easy_cobweb");
+            ShapedRecipe web = new ShapedRecipe(webKey, new ItemStack(Material.COBWEB));
+            web.shape("SSS", "SSS", "SSS");
+            web.setIngredient('S', Material.STRING);
+            if (Bukkit.addRecipe(web)) customRecipeKeys.add(webKey);
+        }
         if (!on(Feature.CUSTOM_RECIPES)) return;
         var section = getConfig().getConfigurationSection("itemRules.recipes");
         if (section == null) return;
@@ -714,7 +869,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }
         }
         if (f == Feature.BANNED_ITEMS && on(f)) getServer().getOnlinePlayers().forEach(this::removeBanned);
-        if (f == Feature.CUSTOM_RECIPES) registerCustomRecipes();
+        if (f == Feature.CUSTOM_RECIPES || f == Feature.EASY_RECIPES) registerCustomRecipes();
+        if (f == Feature.BANNED_ITEMS) getServer().getOnlinePlayers().forEach(this::removeBanned);
+        if (f == Feature.ITEM_AMOUNT_LIMIT && on(f)) getServer().getOnlinePlayers().forEach(this::enforceAmountLimit);
         if (f.cat == Cat.PLUGINS) getServer().getOnlinePlayers().forEach(smp::setup);
         if (f == Feature.NO_RAIN && on(f)) getServer().getWorlds().forEach(w -> w.setStorm(false));
         if (f == Feature.NIGHT_VISION) getServer().getOnlinePlayers().forEach(this::nightVision);
@@ -734,6 +891,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public void onJoin(PlayerJoinEvent e) {
         nightVision(e.getPlayer());
         removeBanned(e.getPlayer());
+        enforceAmountLimit(e.getPlayer());
         if (on(Feature.NO_ELYTRA)) {
             ItemStack chest = e.getPlayer().getInventory().getChestplate();
             if (chest != null && chest.getType() == Material.ELYTRA) e.getPlayer().getInventory().setChestplate(null);
@@ -768,10 +926,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler(ignoreCancelled = true)
     public void onInventoryClick(InventoryClickEvent e) {
-        if (!on(Feature.NO_ELYTRA)) return;
+        if (e.getWhoClicked() instanceof Player p && on(Feature.ITEM_AMOUNT_LIMIT)) {
+            getServer().getScheduler().runTask(this, () -> enforceAmountLimit(p));
+        }
+        if (on(Feature.NO_ELYTRA)) {
         ItemStack cursor = e.getCursor(), current = e.getCurrentItem();
+        ItemStack cursor = e.getCursor();
         if (cursor != null && cursor.getType() == Material.ELYTRA
                 && e.getSlotType() == InventoryType.SlotType.ARMOR) e.setCancelled(true);
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
