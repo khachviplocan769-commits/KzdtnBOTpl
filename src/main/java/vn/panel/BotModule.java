@@ -280,7 +280,7 @@ final class BotModule implements Listener, CommandExecutor {
             Settings s = settings.get(bot.owner);
             if (owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
                     && owner.getLocation().distanceSquared(mob.getLocation()) > 16) {
-                face(bot, owner);
+                if (lookTarget == null) face(bot, owner);
                 walk(bot, 1f, 0f, swim, true);
             } else {
                 bot.fake.input(0, 0, swim, false);
@@ -288,7 +288,7 @@ final class BotModule implements Listener, CommandExecutor {
             return;
         }
 
-        face(bot, enemy);
+        if (lookTarget == null) face(bot, enemy);
         double dist = mob.getLocation().distance(enemy.getLocation());
         if (++bot.seen < bot.level.reaction) { bot.fake.input(0, 0, swim, false); return; }
 
@@ -306,7 +306,7 @@ final class BotModule implements Listener, CommandExecutor {
                 bot.draw = 1;
             }
             if (bot.draw > 0) {
-                face(bot, enemy);
+                if (lookTarget == null) face(bot, enemy);
                 mob.setRotation(mob.getYaw(), mob.getPitch() - (float) (dist * 0.25)); // bù độ rơi
                 bot.fake.look(mob.getYaw(), mob.getPitch());
                 if (++bot.draw > 22) {
