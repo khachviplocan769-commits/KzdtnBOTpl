@@ -159,7 +159,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private Level globalTechLevel() {
-        return enumValue(Level.class, plugin.getConfig().getString("bot.techLevel"), Level.NORMAL);
+        String raw = plugin.getConfig().getString("bot.techLevel", "NORMAL");
+        try {
+            return Level.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return Level.NORMAL;
+        }
     }
 
     private void setGlobalTechLevel(Level level) {
