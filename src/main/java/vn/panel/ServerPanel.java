@@ -6,7 +6,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import org.bukkit.*;
+import org.bukkit.*;\nimport org.bukkit.NamespacedKey;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
@@ -17,6 +17,8 @@ import org.bukkit.event.player.*;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
@@ -96,6 +98,13 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         NO_CHORUS(Cat.ITEMS, Material.CHORUS_FRUIT, "Cấm chorus", "Không ăn được"),
         NO_SPLASH(Cat.ITEMS, Material.SPLASH_POTION, "Cấm thuốc ném", "Người chơi không ném được"),
         NO_SHULKER(Cat.ITEMS, Material.SHULKER_BOX, "Cấm shulker box", "Không đặt được"),
+        NO_STORAGE(Cat.ITEMS, Material.CHEST, "Chống cất giữ", "Chặn vật phẩm trong danh sách khỏi kho chứa"),
+        ANVIL_LIMIT(Cat.ITEMS, Material.ANVIL, "Bỏ lỗi đe quá đắt", "Bỏ giới hạn Too Expensive!"),
+        BANNED_ITEMS(Cat.ITEMS, Material.BARRIER, "Cấm vật phẩm", "Không thể sở hữu vật phẩm trong danh sách"),
+        BOOK_LIMIT(Cat.ITEMS, Material.WRITABLE_BOOK, "Giới hạn trang sách", "Giới hạn số trang và ký tự", "trang", 10, 25, 50, 100, 200),
+        CRAFT_LIMIT(Cat.ITEMS, Material.CRAFTING_TABLE, "Giới hạn chế tạo", "Giới hạn chế tạo toàn server", "món", 16, 32, 64, 128, 256, 512),
+        CUSTOM_ITEMS(Cat.ITEMS, Material.NETHER_STAR, "Vật phẩm tùy chỉnh", "Bật vật phẩm đặc biệt và lệnh phát"),
+        CUSTOM_RECIPES(Cat.ITEMS, Material.KNOWLEDGE_BOOK, "Công thức tùy chỉnh", "Bật công thức tùy chỉnh từ cấu hình"),
 
         NO_FIRE(Cat.WORLD, Material.FLINT_AND_STEEL, "Lửa không lan", "Block không cháy lan"),
 
@@ -144,6 +153,15 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         getCommand("team").setExecutor(bots);
         getCommand("kz").setExecutor(bots);
         getCommand("kz").setTabCompleter(bots);
+        getCommand("kzitem").setExecutor(this);
+        getCommand("kzitem").setTabCompleter(this);
+        getConfig().addDefault("itemRules.storageBlocked", List.of("DIAMOND", "NETHERITE_INGOT", "NETHERITE_SCRAP"));
+        getConfig().addDefault("itemRules.banned", List.of());
+        getConfig().addDefault("itemRules.maxBookPages", 50);
+        getConfig().addDefault("itemRules.maxBookPageCharacters", 1024);
+        getConfig().addDefault("itemRules.defaultCraftLimit", 64);
+        getConfig().addDefault("itemRules.craftLimits", new LinkedHashMap<String, Integer>());
+        getConfig().addDefault("itemRules.crafted", new LinkedHashMap<String, Integer>());
         getConfig().options().copyDefaults(true);
         saveConfig();
         smp = new SmpModule(this);
@@ -158,6 +176,37 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     }
 
     boolean on(Feature f) { return getConfig().getBoolean("features." + f.name() + ".on"); }
+
+    private boolean listedItem(String path, Material material) {
+        return getConfig().getStringList(path).stream()
+            .map(Material::matchMaterial).anyMatch(material::equals);
+    }
+
+    private boolean banned(ItemStack item) {
+        return item != null && !item.getType().isAir()
+            && on(Feature.BANNED_ITEMS) && listedItem("itemRules.banned", item.getType());
+    }
+
+    private boolean storageBlocked(ItemStack item) {
+        return item != null && !item.getType().isAir()
+            && on(Feature.NO_STORAGE) && listedItem("itemRules.storageBlocked", item.getType());
+    }
+
+    private boolean storageInventory(Inventory inventory) {
+        return inventory != null && (inventory.getType() == InventoryType.ENDER_CHEST
+            || inventory.getHolder() instanceof org.bukkit.block.Container
+            || inventory.getType() == InventoryType.SHULKER_BOX);
+    }
+
+    private void removeBanned(Player player) {
+        if (!on(Feature.BANNED_ITEMS)) return;
+        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
+            ItemStack item = player.getInventory().getItem(slot);
+            if (banned(item)) player.getInventory().setItem(slot, null);
+        }
+        ItemStack cursor = player.getItemOnCursor();
+        if (banned(cursor)) player.setItemOnCursor(null);
+    }
 
     private int value(Feature f) { return getConfig().getInt("features." + f.name() + ".value", f.values[1]); }
 
@@ -370,6 +419,108 @@ public final class ServerPanel extends JavaPlugin implements Listener {
             .type(DialogType.multiAction(buttons).columns(5).exitAction(close).build())));
     }
 
+    // ---------- Item rules ----------
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStorageClick(InventoryClickEvent e) {
+        Inventory top = e.getView().getTopInventory();
+        if (storageInventory(top)) {
+            if (storageBlocked(e.getCursor()) || storageBlocked(e.getCurrentItem())) {
+                e.setCancelled(true);
+                if (e.getWhoClicked() instanceof Player p)
+                    p.sendMessage(text("Vật phẩm này không được phép cất giữ.", NamedTextColor.RED));
+            }
+            if (e.isShiftClick() && e.getClickedInventory() != null
+                    && e.getClickedInventory().equals(e.getView().getBottomInventory())
+                    && storageBlocked(e.getCurrentItem())) e.setCancelled(true);
+        }
+        if (e.getWhoClicked() instanceof Player p && on(Feature.BANNED_ITEMS)
+                && (banned(e.getCurrentItem()) || banned(e.getCursor()))) {
+            e.setCancelled(true);
+            removeBanned(p);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStorageDrag(InventoryDragEvent e) {
+        if (!storageInventory(e.getView().getTopInventory())) return;
+        if (storageBlocked(e.getOldCursor()) && e.getRawSlots().stream().anyMatch(s -> s < e.getView().getTopInventory().getSize()))
+            e.setCancelled(true);
+        if (on(Feature.BANNED_ITEMS) && banned(e.getOldCursor())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onStorageMove(InventoryMoveItemEvent e) {
+        if (storageInventory(e.getDestination()) && storageBlocked(e.getItem())) e.setCancelled(true);
+        if (on(Feature.BANNED_ITEMS) && banned(e.getItem())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBannedPickup(EntityPickupItemEvent e) {
+        if (e.getEntity() instanceof Player p && banned(e.getItem().getItemStack())) {
+            e.setCancelled(true);
+            e.getItem().remove();
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBannedDrop(PlayerDropItemEvent e) {
+        if (banned(e.getItemDrop().getItemStack())) {
+            e.setCancelled(true);
+            e.getItemDrop().remove();
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBannedCraft(CraftItemEvent e) {
+        if (banned(e.getRecipe().getResult())) e.setCancelled(true);
+        if (!on(Feature.CRAFT_LIMIT)) return;
+        Material type = e.getRecipe().getResult().getType();
+        int limit = getConfig().getInt("itemRules.craftLimits." + type.name(),
+            value(Feature.CRAFT_LIMIT));
+        int crafted = getConfig().getInt("itemRules.crafted." + type.name(), 0);
+        int amount = e.getRecipe().getResult().getAmount();
+        if (e.isShiftClick() || crafted + amount > limit) {
+            e.setCancelled(true);
+            if (e.getWhoClicked() instanceof Player p)
+                p.sendMessage(text("Đã đạt giới hạn chế tạo " + type + " (" + crafted + "/" + limit + ").", NamedTextColor.RED));
+            return;
+        }
+        getConfig().set("itemRules.crafted." + type.name(), crafted + amount);
+        saveConfig();
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBookEdit(PlayerEditBookEvent e) {
+        if (!on(Feature.BOOK_LIMIT)) return;
+        BookMeta book = e.getNewBookMeta();
+        int maxPages = value(Feature.BOOK_LIMIT);
+        int maxChars = getConfig().getInt("itemRules.maxBookPageCharacters", 1024);
+        if (book.getPageCount() > maxPages || book.getPages().stream()
+                .anyMatch(page -> PlainTextComponentSerializer.plainText().serialize(page).length() > maxChars)) {
+            e.setCancelled(true);
+            e.getPlayer().sendMessage(text("Sách vượt giới hạn số trang hoặc ký tự.", NamedTextColor.RED));
+        }
+    }
+
+    @EventHandler
+    public void onAnvilPrepare(PrepareAnvilEvent e) {
+        if (on(Feature.ANVIL_LIMIT)) e.getView().setMaximumRepairCost(Integer.MAX_VALUE);
+    }
+
+    @EventHandler
+    public void onBannedJoin(PlayerJoinEvent e) {
+        if (on(Feature.BANNED_ITEMS)) removeBanned(e.getPlayer());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBannedInteract(PlayerInteractEvent e) {
+        if (banned(e.getItem())) {
+            e.setCancelled(true);
+            removeBanned(e.getPlayer());
+        }
+    }
+
     // ---------- Chức năng mới ----------
 
     @EventHandler(ignoreCancelled = true)
@@ -498,6 +649,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         nightVision(e.getPlayer());
+        removeBanned(e.getPlayer());
         if (on(Feature.NO_ELYTRA)) {
             ItemStack chest = e.getPlayer().getInventory().getChestplate();
             if (chest != null && chest.getType() == Material.ELYTRA) e.getPlayer().getInventory().setChestplate(null);
