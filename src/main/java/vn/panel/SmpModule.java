@@ -9,6 +9,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.block.Action;
@@ -145,6 +146,11 @@ final class SmpModule implements Listener {
 
     boolean give(Player target, String id) {
         String normalized = id.toLowerCase(Locale.ROOT);
+        if (normalized.startsWith("glitch_") && plugin.on(ServerPanel.Feature.GLITCH)) {
+            long count = Arrays.stream(target.getInventory().getContents()).filter(Objects::nonNull)
+                .filter(stack -> stack.hasItemMeta() && normalizedGlitch(stack)).count();
+            if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
+        }
         boolean valid = normalized.matches("cannon_(nuke|stab|wither|dog)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
@@ -152,6 +158,81 @@ final class SmpModule implements Listener {
         if (!valid) return false;
         target.getInventory().addItem(createItem(normalized)).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
         return true;
+    }
+
+    private boolean normalizedGlitch(ItemStack stack) {
+        String stored = stack.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        return stored != null && stored.startsWith("glitch_");
+    }
+
+    boolean setInfusions(Player player, String primary, String support) {
+        if (!plugin.on(ServerPanel.Feature.INFUSE)) return false;
+        String p = primary.toUpperCase(Locale.ROOT), s = support.toUpperCase(Locale.ROOT);
+        if (!Arrays.asList(INFUSIONS).contains(p) || !Arrays.asList(INFUSIONS).contains(s) || p.equals(s)) return false;
+        data.set(player.getUniqueId() + ".infuse.primary", p);
+        data.set(player.getUniqueId() + ".infuse.support", s);
+        saveData();
+        player.sendMessage(Component.text("Primary: " + p + " | Support: " + s, NamedTextColor.GREEN));
+        return true;
+    }
+
+    void spark(Player player) {
+        if (!plugin.on(ServerPanel.Feature.INFUSE)) { player.sendMessage(Component.text("Infuse SMP chưa bật.", NamedTextColor.RED)); return; }
+        long now = System.currentTimeMillis();
+        long until = abilityCooldowns.getOrDefault(player.getUniqueId(), 0L);
+        if (now < until) { player.sendMessage(Component.text("Spark hồi chiêu: " + ((until-now+999)/1000) + " giây.")); return; }
+        String primary = data.getString(player.getUniqueId() + ".infuse.primary", "SPEED");
+        String support = data.getString(player.getUniqueId() + ".infuse.support", "HEART");
+        useInfusion(player, primary);
+        useInfusion(player, support);
+        player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, player.getLocation().add(0,1,0), 60, .8,.8,.8,.08);
+        abilityCooldowns.put(player.getUniqueId(), now + plugin.value(ServerPanel.Feature.INFUSE) * 1000L);
+    }
+
+    void tick() {
+        for (Player player : plugin.getServer().getOnlinePlayers()) {
+            if (plugin.on(ServerPanel.Feature.BLISS)) player.sendActionBar(Component.text("Bliss Energy: " + get(player.getUniqueId(), "energy", 0) + "/10", NamedTextColor.LIGHT_PURPLE));
+            if (!plugin.on(ServerPanel.Feature.INFUSE)) continue;
+            String primary = data.getString(player.getUniqueId() + ".infuse.primary", "SPEED");
+            String support = data.getString(player.getUniqueId() + ".infuse.support", "HEART");
+            applyInfusionPassive(player, primary);
+            applyInfusionPassive(player, support);
+        }
+    }
+
+    private void applyInfusionPassive(Player player, String infusion) {
+        PotionEffectType type = switch (infusion.toUpperCase(Locale.ROOT)) {
+            case "EMERALD", "HASTE" -> PotionEffectType.HASTE;
+            case "OCEAN" -> PotionEffectType.WATER_BREATHING;
+            case "SPEED" -> PotionEffectType.SPEED;
+            case "FIRE" -> PotionEffectType.FIRE_RESISTANCE;
+            case "INVISIBILITY" -> PotionEffectType.INVISIBILITY;
+            case "THUNDER" -> PotionEffectType.RESISTANCE;
+            case "REGENERATION", "HEART" -> PotionEffectType.REGENERATION;
+            case "FROST" -> PotionEffectType.SLOW_FALLING;
+            case "FEATHER" -> PotionEffectType.JUMP_BOOST;
+            case "STRENGTH" -> PotionEffectType.STRENGTH;
+            default -> null;
+        };
+        if (type != null && !player.hasPotionEffect(type)) player.addPotionEffect(new PotionEffect(type, 40, 0, true, false, true));
+    }
+
+    private void saveData() {
+        try { data.save(file); }
+        catch (IOException e) { plugin.getLogger().severe("Không lưu được data.yml: " + e.getMessage()); }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onGlitchPickup(EntityPickupItemEvent e) {
+        if (!(e.getEntity() instanceof Player player) || !plugin.on(ServerPanel.Feature.GLITCH)) return;
+        ItemStack item = e.getItem().getItemStack();
+        if (!item.hasItemMeta() || !normalizedGlitch(item)) return;
+        long count = Arrays.stream(player.getInventory().getContents()).filter(Objects::nonNull)
+            .filter(this::normalizedGlitch).count();
+        if (count >= plugin.value(ServerPanel.Feature.GLITCH)) {
+            e.setCancelled(true);
+            player.sendActionBar(Component.text("Đã đầy ô chứa Glitch."));
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
