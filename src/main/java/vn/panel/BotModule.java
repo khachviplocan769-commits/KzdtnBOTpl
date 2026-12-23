@@ -116,6 +116,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Level techLevel = Level.NORMAL;
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
+        int thinkOffset;
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
         ItemStack head, shirt;
             }
@@ -125,6 +126,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private final Map<UUID, Team> teams = new HashMap<>();
     private final Map<UUID, Settings> settings = new HashMap<>();
     private final Random random = new Random();
+    // Cache entity lists per world; scanning every entity for every bot every tick is expensive.
+    private final Map<UUID, List<LivingEntity>> nearbyEntitySnapshots = new HashMap<>();
+    private long botTick;
+    private long entitySnapshotTick = Long.MIN_VALUE;
     private int serial;
     private boolean friendlyFire = false;
     private boolean movementFrozen = false;
@@ -197,6 +202,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             String botName = randomName != null ? randomName : "Bot" + (++serial) + "_" + s.botTeam.name().charAt(0);
             bot.fake = FakeBot.spawn(botName, loc, owner);
             bot.mob = bot.fake.player();
+            bot.thinkOffset = Math.floorMod(bot.mob.getUniqueId().hashCode(), thinkInterval());
             bots.put(bot.mob.getUniqueId(), bot);
             bot.mob.setGameMode(GameMode.SURVIVAL);
             bot.mob.getInventory().clear();
@@ -226,6 +232,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private boolean setting(String key) { return plugin.getConfig().getBoolean("bot." + key); }
 
+    private int thinkInterval() {
+        return Math.max(1, Math.min(5, plugin.getConfig().getInt("bot.performance.ai-interval-ticks", 2)));
+    }
+
+    private int targetRefreshInterval() {
+        return Math.max(1, Math.min(20, plugin.getConfig().getInt("bot.performance.target-refresh-ticks", 5)));
+    }
+
     private double number(String key, double def) { return plugin.getConfig().getDouble("bot." + key, def); }
 
     private void delete(Bot bot) {
@@ -235,7 +249,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private LivingEntity findEnemy(Bot bot) {
         LivingEntity best = null;
         double bestDist = 32 * 32;
-        for (LivingEntity e : bot.mob.getWorld().getLivingEntities()) {
+        List<LivingEntity> candidates = nearbyEntitySnapshots.computeIfAbsent(
+                bot.mob.getWorld().getUID(), ignored -> new ArrayList<>(bot.mob.getWorld().getLivingEntities()));
+        for (LivingEntity e : candidates) {
             if (e.equals(bot.mob) || e.isDead()) continue;
             Team t = teamOf(e);
             boolean revenge = setting("revengeMode") && e.getUniqueId().equals(bot.revenge);
@@ -256,12 +272,18 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     // chạy mỗi tick: quyết định "phím bấm" cho từng bot
     private void tick() {
+        botTick++;
+        if (botTick - entitySnapshotTick >= targetRefreshInterval()) {
+            nearbyEntitySnapshots.clear();
+            entitySnapshotTick = botTick;
+        }
+        int interval = thinkInterval();
         for (Bot bot : new ArrayList<>(bots.values())) {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
             if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
             if (movementFrozen) bot.fake.input(0, 0, false, false);
-            else control(bot);
+            else if (Math.floorMod(botTick + bot.thinkOffset, interval) == 0) control(bot);
             if (bot.jumpResetTicks > 0) {
                 if (mob.isOnGround() && !movementFrozen) {
                     bot.fake.input(0, 0, true, false);
@@ -274,7 +296,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private void control(Bot bot) {
         Player mob = bot.mob;
-        bot.cooldown--;
+        int elapsedTicks = thinkInterval();
+        bot.cooldown -= elapsedTicks;
         Player lookTarget = bot.lookTarget == null ? null : getServer().getPlayer(bot.lookTarget);
         if (lookTarget != null && lookTarget.isOnline() && lookTarget.getWorld().equals(mob.getWorld())) face(bot, lookTarget);
         if (bot.moveTarget != null) {
@@ -304,7 +327,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         } else if (bot.followTarget != null) {
             bot.followTarget = null;
         }
-        bot.shootDelay--;
+        bot.shootDelay -= elapsedTicks;
         mob.setFoodLevel(20);
         boolean swim = mob.isInWater();
 
@@ -461,8 +484,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private boolean runPvPTech(Bot bot, LivingEntity enemy, double dist, boolean swim) {
         Player mob = bot.mob;
-        if (bot.pearlCooldown > 0) bot.pearlCooldown--;
-        if (bot.cartCooldown > 0) bot.cartCooldown--;
+        int elapsedTicks = thinkInterval();
+        if (bot.pearlCooldown > 0) bot.pearlCooldown -= elapsedTicks;
+        if (bot.cartCooldown > 0) bot.cartCooldown -= elapsedTicks;
 
         if (bot.mode == CombatMode.PEARL && dist > 9 && bot.pearlCooldown <= 0
                 && mob.getInventory().contains(Material.ENDER_PEARL)) {
