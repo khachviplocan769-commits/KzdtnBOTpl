@@ -21,6 +21,48 @@ final class NamePoolManager {
         }
         file = new File(folder, "names.txt");
         load(plugin);
+        seedUnstableNames(plugin, folder);
+    }
+
+    /*
+     * Seed the Unstable SMP roster once. A separate marker prevents names from
+     * being re-added after an administrator intentionally clears the pool.
+     * Existing custom names are preserved and duplicates are ignored.
+     */
+    private void seedUnstableNames(JavaPlugin plugin, File folder) {
+        File marker = new File(folder, ".unstable-roster-seeded");
+        if (marker.exists()) return;
+
+        List<String> roster = List.of(
+                "ParrotX2", "SpokeIsHere", "Wemmbu", "FlameFrags",
+                "Eggchan", "Mapicc", "Lomedy", "Wifies", "TheobaldTheBird",
+                "Ashswagg", "ClownPierce", "FerreMC", "PrinceZam", "Pangi",
+                "TheRealSquiddo", "JumperWho", "Spongs", "JamatoP", "ManePear",
+                "Jaden_MAN", "MinuteTech", "ReinaDrop", "LettuceK", "Deputy_Ace",
+                "Sarge_law", "Leow0ok", "Nufuli", "Arachn1d_", "Yungyx",
+                "Saparata", "ShoeBilly_", "Boosfer", "Reddoons", "PlanetLord",
+                "Spepticle", "Rejoicin", "Itzrealme", "Swight", "Lakerek",
+                "Nitenly", "Marlowww", "Derapchu", "4CVIT", "Kenadian",
+                "Truoriginal", "Naparizel", "Wyll_", "Mugm_", "Purpled"
+        );
+
+        synchronized (this) {
+            for (String name : roster) {
+                if (valid(name) && !contains(name) && names.size() < MAX_NAMES) {
+                    names.add(name);
+                }
+            }
+            if (!save()) {
+                plugin.getLogger().severe("Could not seed Unstable SMP names into namepool.");
+                return;
+            }
+            try {
+                Files.writeString(marker.toPath(), "seeded\\n", StandardCharsets.UTF_8);
+                plugin.getLogger().info("Added Unstable SMP roster names to namepool (" + roster.size() + " curated entries).");
+            } catch (IOException ex) {
+                plugin.getLogger().warning("Could not write namepool seed marker: " + ex.getMessage());
+            }
+        }
     }
 
     private void load(JavaPlugin plugin) {
