@@ -21,3 +21,13 @@ commands:
 permissions:
   panel.admin:
     default: op
+
+  back:
+    description: Quay lại vị trí chết hoặc trước khi dịch chuyển
+    usage: /back
+  coords:
+    description: Bật hoặc tắt HUD tọa độ
+    usage: /coords
+  menti:
+    description: Bật hoặc tắt ping nhắc tên
+    usage: /menti
