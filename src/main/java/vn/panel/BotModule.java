@@ -60,6 +60,9 @@ final class BotModule implements Listener, CommandExecutor {
         }
     }
 
+    enum CombatMode { SWORD, MACE, SPEAR, ELY, PEARL, CART }
+    enum Technique { STUN_SLAM, SPEAR_REACH, MACE_SWAP, JUMP_RESET, ELY_MACE, ELY_SPEAR, CART_CROSSBOW, CART_BOW, SPEAR_SWAP }
+
     enum Gear {
         IRON(Material.IRON_SWORD), DIAMOND(Material.DIAMOND_SWORD), NETHERITE(Material.NETHERITE_SWORD);
         final Material sword;
@@ -74,6 +77,8 @@ final class BotModule implements Listener, CommandExecutor {
         Gear gear;
         boolean follow;
         boolean bow;
+        CombatMode mode;
+        Level techLevel;
 
         Settings(JavaPlugin plugin) {
             var config = plugin.getConfig();
@@ -83,6 +88,8 @@ final class BotModule implements Listener, CommandExecutor {
             gear = enumValue(Gear.class, config.getString("bot.gear"), Gear.DIAMOND);
             follow = config.getBoolean("bot.follow", true);
             bow = config.getBoolean("bot.bow", config.getBoolean("bot.useBows", true));
+            mode = enumValue(CombatMode.class, config.getString("bot.mode"), CombatMode.SWORD);
+            techLevel = enumValue(Level.class, config.getString("bot.techLevel"), Level.NORMAL);
         }
 
         private static <E extends Enum<E>> E enumValue(Class<E> type, String raw, E fallback) {
@@ -104,6 +111,10 @@ final class BotModule implements Listener, CommandExecutor {
         boolean bow;
         Material sword;
         Gear gear;
+        CombatMode mode = CombatMode.SWORD;
+        Level techLevel = Level.NORMAL;
+        final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
+        int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
         ItemStack head, shirt;
             }
 
@@ -154,6 +165,9 @@ final class BotModule implements Listener, CommandExecutor {
             bot.owner = owner == null ? new UUID(0, 0) : owner.getUniqueId();
             bot.team = s.botTeam;
             bot.level = s.level;
+            bot.mode = s.mode;
+            bot.techLevel = s.techLevel;
+            configureDefaultTechniques(bot);
             bot.apples = s.level.apples;
             bot.bow = s.bow && setting("useBows");
             bot.sword = s.gear.sword;
@@ -176,6 +190,7 @@ final class BotModule implements Listener, CommandExecutor {
             var eq = bot.mob.getEquipment();
             if (setting("equipArmor")) wear(bot); else eq.setChestplate(shirt);
             eq.setItemInMainHand(new ItemStack(bot.sword));
+            equipModeItems(bot);
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
             Boolean state = hornState.get(bot.team);
             if (state != null) applyHorn(bot, state);
@@ -226,6 +241,10 @@ final class BotModule implements Listener, CommandExecutor {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
             if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
+            if (bot.jumpResetTicks > 0) {
+                bot.jumpResetTicks--;
+                if (mob.isOnGround()) bot.fake.input(0, 0, true, false);
+            }
             if (movementFrozen) bot.fake.input(0, 0, false, false);
             else control(bot);
             bot.fake.doTick();
@@ -302,6 +321,7 @@ final class BotModule implements Listener, CommandExecutor {
         if (lookTarget == null) face(bot, enemy);
         double dist = mob.getLocation().distance(enemy.getLocation());
         if (++bot.seen < bot.level.reaction) { bot.fake.input(0, 0, swim, false); return; }
+        if (runPvPTech(bot, enemy, dist, swim)) return;
 
         boolean low = mob.getHealth() <= number("retreatHealthHearts", 4) * 2;
         if (bot.eating > 0 || (setting("retreat") && low)) { // quay lưng chạy
@@ -347,6 +367,163 @@ final class BotModule implements Listener, CommandExecutor {
             if (random.nextDouble() >= bot.level.miss) mob.attack(enemy);
             bot.cooldown = bot.level.cooldown;
         }
+    }
+
+    private void configureDefaultTechniques(Bot bot) {
+        switch (bot.mode) {
+            case MACE -> bot.techniques.addAll(EnumSet.of(Technique.STUN_SLAM, Technique.MACE_SWAP, Technique.JUMP_RESET));
+            case SPEAR -> bot.techniques.addAll(EnumSet.of(Technique.SPEAR_REACH, Technique.SPEAR_SWAP, Technique.JUMP_RESET));
+            case ELY -> bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.ELY_SPEAR, Technique.JUMP_RESET));
+            case PEARL -> bot.techniques.add(Technique.JUMP_RESET);
+            case CART -> bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
+            case SWORD -> { }
+        }
+    }
+
+    private void equipModeItems(Bot bot) {
+        Player p = bot.mob;
+        switch (bot.mode) {
+            case MACE -> addIfAvailable(p, "MACE", 1);
+            case SPEAR -> addBestSpear(p);
+            case ELY -> { addIfAvailable(p, "ELYTRA", 1); addIfAvailable(p, "MACE", 1); addBestSpear(p); }
+            case PEARL -> addIfAvailable(p, "ENDER_PEARL", 8);
+            case CART -> { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
+            case SWORD -> { }
+        }
+    }
+
+    private void addIfAvailable(Player player, String materialName, int amount) {
+        Material material = Material.matchMaterial(materialName);
+        if (material != null) player.getInventory().addItem(new ItemStack(material, amount));
+    }
+
+    private Material bestSpear() {
+        for (String name : List.of("NETHERITE_SPEAR", "DIAMOND_SPEAR", "IRON_SPEAR", "COPPER_SPEAR",
+                "GOLDEN_SPEAR", "STONE_SPEAR", "WOODEN_SPEAR")) {
+            Material material = Material.matchMaterial(name);
+            if (material != null) return material;
+        }
+        return null;
+    }
+
+    private void addBestSpear(Player player) {
+        Material spear = bestSpear();
+        if (spear != null) player.getInventory().addItem(new ItemStack(spear));
+    }
+
+    private boolean hasTechnique(Bot bot, Technique technique) { return bot.techniques.contains(technique); }
+
+    private boolean runPvPTech(Bot bot, LivingEntity enemy, double dist, boolean swim) {
+        Player mob = bot.mob;
+        if (bot.pearlCooldown > 0) bot.pearlCooldown--;
+        if (bot.cartCooldown > 0) bot.cartCooldown--;
+
+        if (bot.mode == CombatMode.PEARL && dist > 9 && bot.pearlCooldown <= 0
+                && mob.getInventory().contains(Material.ENDER_PEARL)) {
+            Vector direction = enemy.getEyeLocation().toVector().subtract(mob.getEyeLocation().toVector()).normalize();
+            face(bot, enemy);
+            mob.launchProjectile(EnderPearl.class, direction.multiply(1.45));
+            mob.getInventory().removeItem(new ItemStack(Material.ENDER_PEARL, 1));
+            bot.pearlCooldown = techCooldown(bot, 70);
+            bot.fake.input(0, 0, swim, false);
+            return true;
+        }
+
+        if (bot.mode == CombatMode.MACE || (bot.mode == CombatMode.ELY && hasTechnique(bot, Technique.ELY_MACE))) {
+            Material mace = Material.matchMaterial("MACE");
+            if (mace != null && mob.getInventory().contains(mace)) {
+                hold(mob, mace); face(bot, enemy);
+                if (mob.isOnGround() && dist > 3.2 && dist < 11 && bot.macePhase == 0) {
+                    bot.macePhase = 1;
+                    mob.setVelocity(new Vector(0, techJump(bot), 0));
+                    bot.fake.input(0, 0, true, false);
+                    return true;
+                }
+                if (bot.macePhase > 0) {
+                    if (mob.getVelocity().getY() < -0.25 && dist <= 4.8 && mob.hasLineOfSight(enemy)) {
+                        mob.swingMainHand(); mob.attack(enemy); bot.macePhase = 0;
+                        bot.cooldown = techCooldown(bot, 18); return true;
+                    }
+                    if (mob.isOnGround() || bot.macePhase++ > 45) bot.macePhase = 0;
+                    else { bot.fake.input(dist > 3 ? 1f : 0f, 0f, false, false); return true; }
+                }
+            }
+        }
+
+        if (bot.mode == CombatMode.SPEAR || (bot.mode == CombatMode.ELY && hasTechnique(bot, Technique.ELY_SPEAR))) {
+            Material spear = bestSpear();
+            if (spear != null && mob.getInventory().contains(spear)) {
+                hold(mob, spear); face(bot, enemy);
+                double reach = hasTechnique(bot, Technique.SPEAR_REACH) ? 4.6 : 3.2;
+                if (dist > reach - 0.5) {
+                    Vector lunge = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).setY(0);
+                    if (lunge.lengthSquared() > 0.01 && dist < 7 && bot.cooldown <= 0) {
+                        mob.setVelocity(lunge.normalize().multiply(bot.techLevel.ordinal() >= Level.HARD.ordinal() ? 0.72 : 0.42)
+                                .setY(mob.getVelocity().getY()));
+                    }
+                    walk(bot, 1f, 0f, swim, true); return true;
+                }
+                if (bot.cooldown <= 0 && mob.hasLineOfSight(enemy)) {
+                    mob.swingMainHand(); mob.attack(enemy); bot.cooldown = techCooldown(bot, 14); return true;
+                }
+            }
+        }
+
+        if (bot.mode == CombatMode.ELY && mob.getInventory().contains(Material.ELYTRA) && dist > 7) {
+            mob.getEquipment().setChestplate(new ItemStack(Material.ELYTRA)); face(bot, enemy);
+            if (mob.isOnGround()) {
+                Vector launch = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).normalize();
+                mob.setVelocity(launch.multiply(0.75).setY(0.72));
+                bot.fake.input(0, 0, true, false);
+            } else {
+                mob.setGliding(true);
+                Vector glide = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).normalize();
+                mob.setVelocity(glide.multiply(techSpeed(bot)).setY(Math.max(-0.15, mob.getVelocity().getY())));
+            }
+            return true;
+        }
+
+        if (bot.mode == CombatMode.CART) {
+            boolean crossbow = hasTechnique(bot, Technique.CART_CROSSBOW);
+            boolean bow = hasTechnique(bot, Technique.CART_BOW);
+            if (dist > 7 && mob.hasLineOfSight(enemy) && bot.cooldown <= 0 && (crossbow || bow)) {
+                boolean useCrossbow = crossbow;
+                hold(mob, useCrossbow ? Material.CROSSBOW : Material.BOW);
+                Vector aim = enemy.getEyeLocation().toVector().subtract(mob.getEyeLocation().toVector()).normalize();
+                Arrow arrow = mob.launchProjectile(Arrow.class, aim.multiply(useCrossbow ? 3.0 : 2.6));
+                arrow.setDamage(bot.techLevel.ordinal() >= Level.HARD.ordinal() ? 5.0 : 3.0);
+                bot.cooldown = techCooldown(bot, useCrossbow ? 28 : 22); return true;
+            }
+            if (bot.cartCooldown <= 0 && dist >= 5 && dist <= 14) {
+                spawnTntMinecart(enemy.getLocation(), mob);
+                bot.cartCooldown = techCooldown(bot, 120);
+            }
+        }
+        return false;
+    }
+
+    private double techJump(Bot bot) {
+        return switch (bot.techLevel) { case EASY -> 0.72; case NORMAL -> 0.9; case HARD -> 1.08; case PERFECT -> 1.18; };
+    }
+    private double techSpeed(Bot bot) {
+        return switch (bot.techLevel) { case EASY -> 0.55; case NORMAL -> 0.72; case HARD -> 0.9; case PERFECT -> 1.05; };
+    }
+    private int techCooldown(Bot bot, int base) {
+        return switch (bot.techLevel) { case EASY -> (int)(base * 1.5); case NORMAL -> base;
+            case HARD -> Math.max(5, (int)(base * 0.8)); case PERFECT -> Math.max(4, (int)(base * 0.65)); };
+    }
+
+    private void spawnTntMinecart(Location target, Player shooter) {
+        Location rail = target.getBlock().getLocation().add(0.5, 0.1, 0.5);
+        Material below = rail.clone().subtract(0, 1, 0).getBlock().getType();
+        if (!below.name().endsWith("_RAIL")) return;
+        try {
+            Entity cart = target.getWorld().spawnEntity(rail, EntityType.valueOf("MINECART_TNT"));
+            Vector direction = target.toVector().subtract(shooter.getLocation().toVector()).setY(0);
+            if (direction.lengthSquared() > 0.01) cart.setVelocity(direction.normalize().multiply(0.65));
+            try { cart.getClass().getMethod("setFuseTicks", int.class).invoke(cart, 45); } catch (ReflectiveOperationException ignored) { }
+            try { cart.getClass().getMethod("ignite").invoke(cart); } catch (ReflectiveOperationException ignored) { }
+        } catch (IllegalArgumentException ignored) { }
     }
 
     private void walk(Bot bot, float forward, float side, boolean jump, boolean sprint) {
@@ -494,9 +671,17 @@ final class BotModule implements Listener, CommandExecutor {
         if (attacker.equals(e.getEntity())) return;
         Team a = teamOf(attacker), b = teamOf(e.getEntity());
         if (a != null && a == b && !friendlyFire) { e.setCancelled(true); return; }
+        Bot attackingBot = bots.get(attacker.getUniqueId());
+        if (attackingBot != null && e.getEntity() instanceof LivingEntity hit
+                && hasTechnique(attackingBot, Technique.STUN_SLAM) && attackingBot.mode == CombatMode.MACE
+                && attackingBot.mob.getFallDistance() > 2.0f) {
+            int duration = switch (attackingBot.techLevel) { case EASY -> 8; case NORMAL -> 14; case HARD -> 22; case PERFECT -> 30; };
+            hit.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, duration, 1, false, true, true));
+        }
         Bot victim = bots.get(e.getEntity().getUniqueId());
         if (victim == null) return;
         victim.revenge = attacker.getUniqueId();
+        if (hasTechnique(victim, Technique.JUMP_RESET)) victim.jumpResetTicks = 2;
         // khiên của người chơi giả chặn tên theo luật vanilla
         if (e.getDamager() instanceof AbstractArrow && attacker instanceof LivingEntity shooter && a != null) {
             raiseShields(victim.team, shooter);
@@ -525,7 +710,7 @@ final class BotModule implements Listener, CommandExecutor {
 
     @EventHandler
     public void onBotJoin(PlayerJoinEvent e) {
-        if (e.getPlayer().getName().matches("Bot\\d+_[RBGY]")) e.joinMessage(null);
+        if (bots.containsKey(e.getPlayer().getUniqueId()) || e.getPlayer().getName().matches("Bot\\d+_[RBGY]")) e.joinMessage(null);
     }
 
     @EventHandler
@@ -565,9 +750,44 @@ final class BotModule implements Listener, CommandExecutor {
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
             sender.sendMessage("§e/kz namepool list|add <name>|remove <name>|clear");
+            sender.sendMessage("§e/kz mode <mode> <level> | mode <bot> <mode> <level>");
+            sender.sendMessage("§e/kz pvptech <bot> <technique> <on|off> [level] | pvptech list");
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "mode" -> {
+                if (args.length == 3) {
+                    CombatMode mode; Level level;
+                    try { mode = CombatMode.valueOf(args[1].toUpperCase(Locale.ROOT)); level = Level.valueOf(args[2].toUpperCase(Locale.ROOT)); }
+                    catch (IllegalArgumentException ex) { sender.sendMessage("Mode: SWORD, MACE, SPEAR, ELY, PEARL, CART; level: EASY, NORMAL, HARD, PERFECT."); return true; }
+                    plugin.getConfig().set("bot.mode", mode.name()); plugin.getConfig().set("bot.techLevel", level.name()); plugin.saveConfig();
+                    if (sender instanceof Player player) { Settings current = settings.computeIfAbsent(player.getUniqueId(), k -> new Settings(plugin)); current.mode = mode; current.techLevel = level; }
+                    sender.sendMessage("Mode mặc định: " + mode + " / " + level + ". Áp dụng cho bot spawn sau.");
+                } else if (args.length == 4) {
+                    Bot bot = findBot(args[1]);
+                    if (bot == null) { sender.sendMessage("Không tìm thấy bot: " + args[1]); return true; }
+                    try { bot.mode = CombatMode.valueOf(args[2].toUpperCase(Locale.ROOT)); bot.techLevel = Level.valueOf(args[3].toUpperCase(Locale.ROOT)); }
+                    catch (IllegalArgumentException ex) { sender.sendMessage("Mode hoặc level không hợp lệ."); return true; }
+                    bot.techniques.clear(); configureDefaultTechniques(bot); equipModeItems(bot);
+                    sender.sendMessage("Đã đổi " + bot.mob.getName() + " sang " + bot.mode + " / " + bot.techLevel + ".");
+                } else return false;
+            }
+            case "pvptech" -> {
+                if (args.length == 2 && args[1].equalsIgnoreCase("list")) {
+                    sender.sendMessage("§6PvPTech: STUN_SLAM, SPEAR_REACH, MACE_SWAP, JUMP_RESET, ELY_MACE, ELY_SPEAR, CART_CROSSBOW, CART_BOW, SPEAR_SWAP"); return true;
+                }
+                if (args.length < 4 || args.length > 5) return false;
+                Bot bot = findBot(args[1]);
+                if (bot == null) { sender.sendMessage("Không tìm thấy bot: " + args[1]); return true; }
+                Technique technique;
+                try { technique = Technique.valueOf(args[2].toUpperCase(Locale.ROOT)); }
+                catch (IllegalArgumentException ex) { sender.sendMessage("Kỹ thuật không hợp lệ. Dùng /kz pvptech list."); return true; }
+                if (!args[3].equalsIgnoreCase("on") && !args[3].equalsIgnoreCase("off")) return false;
+                if (args[3].equalsIgnoreCase("on")) bot.techniques.add(technique); else bot.techniques.remove(technique);
+                if (args.length == 5) try { bot.techLevel = Level.valueOf(args[4].toUpperCase(Locale.ROOT)); }
+                catch (IllegalArgumentException ex) { sender.sendMessage("Level phải là EASY, NORMAL, HARD hoặc PERFECT."); return true; }
+                sender.sendMessage("PvPTech " + technique + " " + (bot.techniques.contains(technique) ? "BẬT" : "TẮT") + " cho " + bot.mob.getName() + " (" + bot.techLevel + ").");
+            }
             case "spawn" -> {
                 Location at = sender instanceof Player p ? p.getLocation() : getServer().getWorlds().get(0).getSpawnLocation();
                 summonAt(at, sender instanceof Player p ? p : null, new Settings(plugin));
@@ -840,6 +1060,8 @@ final class BotModule implements Listener, CommandExecutor {
             new Entry("Đội bot: " + s.botTeam, "Bấm để đổi", () -> s.botTeam = next(s.botTeam)),
             new Entry("Đội của bạn: " + mine, "Bấm để đổi", () -> teams.put(p.getUniqueId(), next(mine))),
             new Entry("Độ khó: " + s.level, "Bấm để đổi", () -> s.level = next(s.level)),
+            new Entry("PvP Mode: " + s.mode, "SWORD / MACE / SPEAR / ELY / PEARL / CART", () -> s.mode = next(s.mode)),
+            new Entry("PvPTech Level: " + s.techLevel, "EASY / NORMAL / HARD / PERFECT", () -> s.techLevel = next(s.techLevel)),
             new Entry("Trang bị: " + s.gear, "Bấm để đổi", () -> s.gear = next(s.gear)),
             new Entry("Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa", () -> s.bow = !s.bow),
             new Entry("Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch", () -> s.follow = !s.follow),
