@@ -1,4 +1,4 @@
-name: ServerPanel
+name: KzdtnBOTpl
 version: 1.0.0
 main: vn.panel.ServerPanel
 api-version: '1.21'

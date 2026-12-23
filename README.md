@@ -1,11 +1,12 @@
 # KzdtnBOTpl
 Một bản plugin menu tái bản unstable 
 
-## ServerPanel
+## KzdtnBOTpl
 
 Plugin Paper 1.21.11: bảng điều khiển máy chủ, mở bằng `/panel` (quyền `panel.admin`, mặc định OP).
 
 - 24 chức năng bật/tắt, tìm kiếm, lọc, yêu thích
 - Bot tự viết: chia đội, độ khó, kiếm và cung (mục Bot, hoặc `/team` để chọn đội)
+- Tù và: thổi lần 1 bot cùng đội mặc giáp và tự ném pot; lần 2 cởi giáp và tàng hình
 
-File `.jar`: tab Actions → build → tải artifact `ServerPanel`.
+File `.jar`: tab Actions → build → tải artifact `KzdtnBOTpl`.

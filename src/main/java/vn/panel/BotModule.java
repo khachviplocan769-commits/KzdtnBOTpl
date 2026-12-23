@@ -11,6 +11,10 @@ import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.*;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.event.inventory.*;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.*;
@@ -44,9 +48,10 @@ final class BotModule implements Listener, CommandExecutor {
     }
 
     enum Gear {
-        IRON(Material.IRON_SWORD, 15), DIAMOND(Material.DIAMOND_SWORD, 20), NETHERITE(Material.NETHERITE_SWORD, 20);
-        final Material sword; final double armor;
-        Gear(Material s, double a) { sword = s; armor = a; }
+        IRON(Material.IRON_SWORD), DIAMOND(Material.DIAMOND_SWORD), NETHERITE(Material.NETHERITE_SWORD);
+        final Material sword;
+        Gear(Material s) { sword = s; }
+        Material armor(String part) { return Material.valueOf(name() + "_" + part); }
     }
 
     static final class Settings {
@@ -64,6 +69,8 @@ final class BotModule implements Listener, CommandExecutor {
         UUID threat;
         boolean bow;
         Material sword;
+        Gear gear;
+        ItemStack head, shirt;
         boolean crit;
     }
 
@@ -78,6 +85,8 @@ final class BotModule implements Listener, CommandExecutor {
     private final Map<UUID, Settings> settings = new HashMap<>();
     private final Random random = new Random();
     private boolean friendlyFire = false;
+    // không có = bình thường, true = mặc giáp, false = cởi giáp và tàng hình
+    private final Map<Team, Boolean> hornState = new HashMap<>();
 
     void enable() {
         getServer().getPluginManager().registerEvents(this, plugin);
@@ -123,7 +132,7 @@ final class BotModule implements Listener, CommandExecutor {
                 z.setCanPickupItems(false);
                 z.customName(text("Bot " + number + " [" + s.botTeam + "]", s.botTeam.text));
                 z.setCustomNameVisible(true);
-                z.getAttribute(Attribute.ARMOR).setBaseValue(s.gear.armor);
+                z.getAttribute(Attribute.ARMOR).setBaseValue(0);
                 z.getAttribute(Attribute.MAX_HEALTH).setBaseValue(20);
                 z.setHealth(20);
                 var eq = z.getEquipment();
@@ -140,7 +149,12 @@ final class BotModule implements Listener, CommandExecutor {
                 eq.setItemInMainHand(new ItemStack(s.gear.sword));
             });
             Bukkit.getMobGoals().removeAllGoals(bot.mob);
+            bot.gear = s.gear;
+            bot.head = bot.mob.getEquipment().getHelmet();
+            bot.shirt = bot.mob.getEquipment().getChestplate();
             bots.put(bot.mob.getUniqueId(), bot);
+            Boolean state = hornState.get(bot.team);
+            if (state != null) applyHorn(bot, state);
         }
     }
 
@@ -305,6 +319,72 @@ final class BotModule implements Listener, CommandExecutor {
         targeted.forEach(t -> raiseShields(t, shooter));
     }
 
+    // ---------- Tù và (goat horn) ----------
+
+    private void applyHorn(Bot bot, boolean armored) {
+        var eq = bot.mob.getEquipment();
+        if (armored) {
+            bot.mob.removePotionEffect(PotionEffectType.INVISIBILITY);
+            bot.mob.setCustomNameVisible(true);
+            eq.setHelmet(new ItemStack(bot.gear.armor("HELMET")));
+            eq.setChestplate(new ItemStack(bot.gear.armor("CHESTPLATE")));
+            eq.setLeggings(new ItemStack(bot.gear.armor("LEGGINGS")));
+            eq.setBoots(new ItemStack(bot.gear.armor("BOOTS")));
+            throwPotion(bot, Color.RED,
+                    new PotionEffect(PotionEffectType.STRENGTH, 90 * 20, 0),
+                    new PotionEffect(PotionEffectType.SPEED, 90 * 20, 0),
+                    new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 90 * 20, 0));
+        } else {
+            eq.setHelmet(null);
+            eq.setChestplate(null);
+            eq.setLeggings(null);
+            eq.setBoots(null);
+            bot.mob.setCustomNameVisible(false);
+            throwPotion(bot, Color.GRAY,
+                    new PotionEffect(PotionEffectType.INVISIBILITY, 180 * 20, 0));
+        }
+    }
+
+    private void throwPotion(Bot bot, Color color, PotionEffect... effects) {
+        ItemStack item = new ItemStack(Material.SPLASH_POTION);
+        PotionMeta meta = (PotionMeta) item.getItemMeta();
+        meta.setColor(color);
+        for (PotionEffect effect : effects) meta.addCustomEffect(effect, true);
+        item.setItemMeta(meta);
+        bot.mob.swingMainHand();
+        bot.mob.launchProjectile(SplashPotion.class, new Vector(0, -0.5, 0), p -> p.setItem(item));
+    }
+
+    // pot của bot chỉ tác dụng lên chính nó, địch đứng gần không được hưởng
+    @EventHandler(ignoreCancelled = true)
+    public void onSplash(PotionSplashEvent e) {
+        if (!(e.getPotion().getShooter() instanceof LivingEntity thrower)
+                || !bots.containsKey(thrower.getUniqueId())) return;
+        for (LivingEntity target : e.getAffectedEntities()) {
+            if (!target.equals(thrower)) e.setIntensity(target, 0);
+        }
+        e.setIntensity(thrower, 1.0);
+    }
+
+    @EventHandler
+    public void onHorn(PlayerInteractEvent e) {
+        if (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack item = e.getItem();
+        Player p = e.getPlayer();
+        if (item == null || item.getType() != Material.GOAT_HORN || p.hasCooldown(Material.GOAT_HORN)) return;
+        Team team = teamOf(p);
+        boolean armored = !Boolean.TRUE.equals(hornState.get(team));
+        hornState.put(team, armored);
+        int count = 0;
+        for (Bot bot : bots.values()) {
+            if (bot.team != team) continue;
+            applyHorn(bot, armored);
+            count++;
+        }
+        p.sendActionBar(text("Đội " + team + ": " + count + " bot "
+                + (armored ? "mặc giáp" : "tàng hình"), team.text));
+    }
+
     // ---------- Sự kiện ----------
 
     @EventHandler(ignoreCancelled = true)
@@ -393,6 +473,7 @@ final class BotModule implements Listener, CommandExecutor {
         button(m, 15, Material.LEAD, "Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch");
         button(m, 16, Material.SHIELD, "Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cả server");
         button(m, 19, Material.BOW, "Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa");
+        button(m, 25, Material.GOAT_HORN, "Lấy tù và", "Thổi để ra lệnh cho bot cùng đội");
         button(m, 21, Material.EMERALD, "TRIỆU HỒI", "Đang có " + bots.size() + "/" + MAX_BOTS + " bot");
         button(m, 23, Material.BARRIER, "XÓA BOT CỦA BẠN", "Xóa hết bot bạn gọi");
         p.openInventory(m.inv);
@@ -418,6 +499,7 @@ final class BotModule implements Listener, CommandExecutor {
             case 15 -> s.follow = !s.follow;
             case 16 -> friendlyFire = !friendlyFire;
             case 19 -> s.bow = !s.bow;
+            case 25 -> p.getInventory().addItem(new ItemStack(Material.GOAT_HORN));
             case 21 -> summon(p, s);
             case 23 -> new ArrayList<>(bots.values()).stream()
                     .filter(b -> b.owner.equals(p.getUniqueId()))
