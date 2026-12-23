@@ -180,12 +180,18 @@ public final class ServerPanel extends JavaPlugin implements Listener {
                     v.page = 0;
                 }
                 if (run != null) run.run();
-                if (p.getOpenInventory().getType() == InventoryType.CRAFTING) open(p);
+                InventoryType view = p.getOpenInventory().getType();
+                if (view == InventoryType.CRAFTING || view == InventoryType.CREATIVE) open(p);
             }), ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build()));
     }
 
     private Row toggleRow(Feature f) {
-        String sprite = f.icon.isBlock() ? "item/paper" : "item/" + f.icon.name().toLowerCase();
+        String sprite = switch (f.icon) {
+            case CLOCK -> "item/clock_00";
+            case SHIELD -> "item/iron_chestplate";
+            case ENCHANTED_GOLDEN_APPLE -> "item/golden_apple";
+            default -> f.icon.isBlock() ? "item/paper" : "item/" + f.icon.name().toLowerCase();
+        };
         return new Row(icon(sprite, f.title, NamedTextColor.WHITE), f.info, () -> toggle(f), f);
     }
 
@@ -221,9 +227,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         if (v.cat == Cat.HOME) {
             for (Feature f : Feature.values()) if (fav.contains(f.name())) list.add(toggleRow(f));
             list.add(row("Tra cứu người chơi", "Máu, đội, hạng, sức mạnh, tim", () -> v.pick = "look"));
-            list.add(row("Trợ giúp", "Cách dùng bảng", () -> p.sendMessage(text(
-                "/panel mở bảng. ★ yêu thích, ⚙ đổi mức, công tắc bật/tắt. /team chọn đội. Tù và điều khiển bot.",
-                NamedTextColor.YELLOW))));
+            list.add(row("Trợ giúp", "Cách dùng bảng", () -> { p.closeDialog(); p.openBook(net.kyori.adventure.inventory.Book.book(Component.text("Trợ giúp"), Component.text("KzdtnBOTpl"), Component.text(
+                "/panel mở bảng. ★ yêu thích, ⚙ đổi mức, công tắc bật/tắt. /team chọn đội. Tù và điều khiển bot."))); }));
             list.add(row("Tải lại cấu hình", "Đọc lại config.yml", () -> {
                 reloadConfig();
                 getServer().getOnlinePlayers().forEach(smp::setup);
