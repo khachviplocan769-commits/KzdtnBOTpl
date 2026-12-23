@@ -29,6 +29,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.time.Duration;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -142,6 +145,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         CHEAP_TRADES(Cat.WORLD, Material.EMERALD, "Giao dịch rẻ", "Giảm giá vật phẩm trao đổi với dân làng", "%", 10, 25, 50, 75, 90, 100),
         VILLAGER_PICKUP(Cat.WORLD, Material.VILLAGER_SPAWN_EGG, "Dân làng bấm được", "Thu dân làng thành vật phẩm và đặt lại, giữ nghề/giao dịch"),
 
+        ANNOUNCE(Cat.STAFF, Material.BELL, "Thông báo /announce", "Tiêu đề, phụ đề và âm thanh toàn server"),
+        ADMIN_GUARD(Cat.STAFF, Material.SHIELD, "Chống lạm dụng Admin", "Chỉ OP dùng lệnh quản trị và Creative"),
+        ANTI_PING(Cat.STAFF, Material.CLOCK, "Chống giả mạo ping", "Kick khi ping vượt ngưỡng liên tục", "ms", 500, 750, 1000, 1500, 2000),
+        CHAT_ANTISPAM(Cat.STAFF, Material.WRITABLE_BOOK, "Chống spam", "Giới hạn tin/10 giây và chặn lặp", "tin/10s", 3, 4, 5, 6, 8, 10),
+        PROFANITY_FILTER(Cat.STAFF, Material.PAPER, "Chống chửi bậy", "Chặn từ cấm hoặc thay bằng dấu sao"),
+        VPN_BLOCK(Cat.STAFF, Material.IRON_BARS, "Chống VPN", "Kiểm tra VPN/proxy qua IP-API khi đăng nhập"),
+        BUCKET_SYNC_FIX(Cat.STAFF, Material.WATER_BUCKET, "Sửa lỗi xô nước", "Đồng bộ lại xô sau khi đổ nước/lava"),
         CHAT_LOCK(Cat.STAFF, Material.BARRIER, "Khóa chat", "Chỉ OP được chat"),
         CHAT_SLOW(Cat.STAFF, Material.CLOCK, "Chat chậm", "Chờ giữa 2 tin nhắn", "giây", 3, 5, 10, 30),
         MAINTENANCE(Cat.STAFF, Material.REDSTONE_TORCH, "Bảo trì", "Chỉ OP vào được"),
@@ -174,6 +184,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, View> views = new HashMap<>();
     private final Set<UUID> frozen = new HashSet<>(), vanished = new HashSet<>();
     private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
+    private final Map<UUID, Deque<Long>> chatWindow = new ConcurrentHashMap<>();
+    private final Map<UUID, String> lastChatText = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> highPingSamples = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> weaponSwapTick = new HashMap<>();
     private final Map<Location, UUID> placedFluids = new HashMap<>();
     private final Map<UUID, Long> lastActivity = new ConcurrentHashMap<>();
@@ -200,6 +213,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getCommand("kz").setTabCompleter(bots);
         getCommand("kzitem").setExecutor(this);
         getCommand("kzitem").setTabCompleter(this);
+        if (getCommand("announce") != null) getCommand("announce").setExecutor(this);
         getConfig().addDefault("itemRules.storageBlocked", List.of("DIAMOND", "NETHERITE_INGOT", "NETHERITE_SCRAP"));
         getConfig().addDefault("itemRules.banned", List.of());
         getConfig().addDefault("itemRules.maxBookPages", 50);
@@ -215,6 +229,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("itemRules.extendedPotions", new LinkedHashMap<String, Object>());
         getConfig().addDefault("itemRules.potionDurations", new LinkedHashMap<String, Integer>());
         getConfig().addDefault("worldRules.storedVillagers", new LinkedHashMap<String, Object>());
+        getConfig().addDefault("staff.bannedWords", List.of("địt", "đụ", "lồn", "cặc", "đéo", "fuck", "shit", "bitch"));
+        getConfig().addDefault("staff.profanityMode", "mask");
         getConfig().options().copyDefaults(true);
         registerCustomRecipes();
         saveConfig();
@@ -227,6 +243,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             mentionEnabled.add(online.getUniqueId());
         }
         getServer().getScheduler().runTaskTimer(this, this::tickPlayerUtilities, 20L, 20L);
+        getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getOnlinePlayers().forEach(smp::setup);
     }
 
@@ -344,6 +361,18 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("announce")) {
+            if (!sender.isOp() || !sender.hasPermission("panel.admin")) { sender.sendMessage("§cChỉ OP được dùng lệnh này."); return true; }
+            if (!on(Feature.ANNOUNCE)) { sender.sendMessage("§cThông báo đang tắt trong /panel > Staff."); return true; }
+            if (args.length < 1) { sender.sendMessage("§e/announce <tiêu đề> [nội dung]"); return true; }
+            String headline = args[0].replace('&', '§');
+            String subtitle = args.length > 1 ? String.join(" ", Arrays.copyOfRange(args, 1, args.length)).replace('&', '§') : "";
+            for (Player target : getServer().getOnlinePlayers()) {
+                target.sendTitle(headline, subtitle, 10, 60, 15);
+                target.playSound(target.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1f, 1f);
+            }
+            return true;
+        }
         if (cmd.getName().equalsIgnoreCase("back") || cmd.getName().equalsIgnoreCase("coords")
                 || cmd.getName().equalsIgnoreCase("menti")) {
             if (!(sender instanceof Player player)) { sender.sendMessage("Lệnh này chỉ dùng trong game."); return true; }
@@ -827,16 +856,28 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if ((on(Feature.NO_BREAK) && !e.getPlayer().isOp()) || on(Feature.LOCK_BUILDING)) e.setCancelled(true);
     }
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
     public void onBucketEmpty(PlayerBucketEmptyEvent e) {
-        if (!on(Feature.LIQUID_PROTECTION)) return;
         Material bucket = e.getBucket();
-        if (bucket != Material.WATER_BUCKET && bucket != Material.LAVA_BUCKET) return;
-        Location placed = e.getBlockClicked().getRelative(e.getBlockFace()).getLocation();
-        UUID owner = e.getPlayer().getUniqueId();
-        int seconds = value(Feature.LIQUID_PROTECTION);
-        placedFluids.put(placed, owner);
-        getServer().getScheduler().runTaskLater(this, () -> placedFluids.remove(placed, owner), Math.max(1, seconds) * 20L);
+        if (on(Feature.LIQUID_PROTECTION) && (bucket == Material.WATER_BUCKET || bucket == Material.LAVA_BUCKET)) {
+            Location placed = e.getBlockClicked().getRelative(e.getBlockFace()).getLocation();
+            UUID owner = e.getPlayer().getUniqueId(); int seconds = value(Feature.LIQUID_PROTECTION);
+            placedFluids.put(placed, owner);
+            getServer().getScheduler().runTaskLater(this, () -> placedFluids.remove(placed, owner), Math.max(1, seconds) * 20L);
+        }
+        if (on(Feature.BUCKET_SYNC_FIX) && e.getPlayer().getGameMode() != GameMode.CREATIVE
+                && (bucket == Material.WATER_BUCKET || bucket == Material.LAVA_BUCKET)) {
+            Player player = e.getPlayer(); EquipmentSlot hand = e.getHand();
+            getServer().getScheduler().runTaskLater(this, () -> {
+                if (!player.isOnline()) return;
+                ItemStack current = hand == EquipmentSlot.OFF_HAND ? player.getInventory().getItemInOffHand() : player.getInventory().getItemInMainHand();
+                if (current.getType() == bucket) {
+                    if (hand == EquipmentSlot.OFF_HAND) player.getInventory().setItemInOffHand(new ItemStack(Material.BUCKET));
+                    else player.getInventory().setItemInMainHand(new ItemStack(Material.BUCKET));
+                    player.updateInventory();
+                }
+            }, 1L);
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -988,16 +1029,61 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public void onTalk(AsyncChatEvent e) {
         Player p = e.getPlayer();
         if (p.isOp()) return;
-        if (on(Feature.CHAT_LOCK)) {
-            e.setCancelled(true);
-            p.sendMessage(text("Chat đang bị khóa.", NamedTextColor.RED));
-        } else if (on(Feature.CHAT_SLOW)) {
-            long now = System.currentTimeMillis();
-            if (now - lastChat.getOrDefault(p.getUniqueId(), 0L) < value(Feature.CHAT_SLOW) * 1000L) {
-                e.setCancelled(true);
-                p.sendMessage(text("Bạn chat quá nhanh.", NamedTextColor.RED));
-            } else lastChat.put(p.getUniqueId(), now);
+        UUID id = p.getUniqueId();
+        long now = System.currentTimeMillis();
+        if (on(Feature.CHAT_LOCK)) { e.setCancelled(true); p.sendMessage(text("Chat đang bị khóa.", NamedTextColor.RED)); return; }
+        if (on(Feature.CHAT_SLOW) && now - lastChat.getOrDefault(id, 0L) < value(Feature.CHAT_SLOW) * 1000L) {
+            e.setCancelled(true); p.sendMessage(text("Bạn chat quá nhanh.", NamedTextColor.RED)); return;
         }
+        String raw = PlainTextComponentSerializer.plainText().serialize(e.message());
+        if (on(Feature.CHAT_ANTISPAM)) {
+            Deque<Long> times = chatWindow.computeIfAbsent(id, k -> new ArrayDeque<>());
+            synchronized (times) {
+                while (!times.isEmpty() && now - times.peekFirst() > 10_000L) times.removeFirst();
+                if (times.size() >= value(Feature.CHAT_ANTISPAM)) {
+                    e.setCancelled(true); p.sendMessage(text("Bạn gửi quá nhiều tin nhắn. Hãy chờ một chút.", NamedTextColor.RED)); return;
+                }
+                times.addLast(now);
+            }
+            String normalized = raw.toLowerCase(Locale.ROOT).trim();
+            String previous = lastChatText.put(id, normalized);
+            if (previous != null && previous.equals(normalized)) {
+                e.setCancelled(true); p.sendMessage(text("Không được gửi tin nhắn lặp lại.", NamedTextColor.RED)); return;
+            }
+        }
+        if (on(Feature.PROFANITY_FILTER)) {
+            String filtered = raw;
+            for (String word : getConfig().getStringList("staff.bannedWords")) {
+                if (word == null || word.isBlank()) continue;
+                String pattern = "(?iu)(?<![\\p{L}\\p{N}_])" + java.util.regex.Pattern.quote(word) + "(?![\\p{L}\\p{N}_])";
+                if (getConfig().getString("staff.profanityMode", "mask").equalsIgnoreCase("block")) {
+                    if (java.util.regex.Pattern.compile(pattern).matcher(filtered).find()) {
+                        e.setCancelled(true); p.sendMessage(text("Tin nhắn chứa từ ngữ bị cấm.", NamedTextColor.RED)); return;
+                    }
+                } else filtered = java.util.regex.Pattern.compile(pattern).matcher(filtered)
+                    .replaceAll(java.util.regex.Matcher.quoteReplacement("*".repeat(Math.max(1, word.length()))));
+            }
+            if (!filtered.equals(raw)) e.message(Component.text(filtered));
+        }
+        lastChat.put(id, now);
+    }
+
+    @EventHandler
+    public void onAsyncPreLogin(AsyncPlayerPreLoginEvent e) {
+        if (!on(Feature.VPN_BLOCK)) return;
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL("http://ip-api.com/json/" + e.getAddress().getHostAddress() + "?fields=status,proxy,query");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(1800); connection.setReadTimeout(1800);
+            String body = new String(connection.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            boolean success = body.contains("\"status\":\"success\"");
+            boolean proxy = body.matches("(?s).*\\\"proxy\\\"\\s*:\\s*true.*");
+            if (success && proxy) e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
+                Component.text("Server không cho phép kết nối qua VPN/proxy.", NamedTextColor.RED));
+        } catch (Exception ex) {
+            getLogger().warning("Không thể kiểm tra VPN cho " + e.getAddress().getHostAddress() + ": " + ex.getMessage());
+        } finally { if (connection != null) connection.disconnect(); }
     }
 
     @EventHandler
@@ -1020,6 +1106,34 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public void onStaffQuit(PlayerQuitEvent e) {
         if (on(Feature.SILENT_JOIN)) e.quitMessage(null);
         vanished.remove(e.getPlayer().getUniqueId());
+    }
+
+    private void tickPingProtection() {
+        if (!on(Feature.ANTI_PING)) { highPingSamples.clear(); return; }
+        int threshold = value(Feature.ANTI_PING);
+        for (Player player : getServer().getOnlinePlayers()) {
+            UUID id = player.getUniqueId();
+            int samples = player.getPing() > threshold ? highPingSamples.merge(id, 1, Integer::sum) : 0;
+            if (samples >= 3) { highPingSamples.remove(id); player.kick(Component.text("Ping vượt ngưỡng cho phép liên tục (" + threshold + " ms).", NamedTextColor.RED)); }
+            else if (samples == 0) highPingSamples.remove(id);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onCreativeGuard(PlayerGameModeChangeEvent e) {
+        if (on(Feature.ADMIN_GUARD) && !e.getPlayer().isOp() && e.getNewGameMode() == GameMode.CREATIVE) {
+            e.setCancelled(true); e.getPlayer().sendMessage(text("Chỉ OP mới được chuyển sang Creative.", NamedTextColor.RED));
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onAdminCommandGuard(PlayerCommandPreprocessEvent e) {
+        Player player = e.getPlayer();
+        if (!on(Feature.ADMIN_GUARD) || player.isOp()) return;
+        String command = e.getMessage().toLowerCase(Locale.ROOT).split("\\s+", 2)[0];
+        if (command.startsWith("/minecraft:") || command.startsWith("/bukkit:") || command.startsWith("/paper:")) command = command.substring(command.indexOf(':') + 1);
+        Set<String> blocked = Set.of("op","deop","ban","ban-ip","pardon","pardon-ip","kick","whitelist","stop","restart","reload","rl","save-all","gamemode","gm","give","item","tp","teleport","summon","setblock","fill","clone","effect","enchant","xp","experience","time","weather","difficulty","gamerule","execute","data","attribute","clear","kill","locate","spreadplayers","worldborder","scoreboard","teammsg");
+        if (blocked.contains(command.substring(1))) { e.setCancelled(true); player.sendMessage(text("Lệnh này chỉ dành cho OP.", NamedTextColor.RED)); }
     }
 
     @EventHandler(ignoreCancelled = true)
