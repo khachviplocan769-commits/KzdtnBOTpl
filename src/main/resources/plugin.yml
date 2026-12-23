@@ -10,6 +10,10 @@ commands:
   team:
     description: Chọn đội
     usage: /team <red|blue|green|yellow>
+  kzitem:
+    description: Phát vật phẩm tùy chỉnh
+    usage: /kzitem give <player> <id>
+    permission: panel.admin
   kz:
     description: Điều khiển fake player bot
     usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|mode|pvptech|createkit|updatekit|deletekit|renamekit|kiticon|givekit|givekitall|givekitid|givekitallid|getkitid|randomgear|namepool|settings|help>
