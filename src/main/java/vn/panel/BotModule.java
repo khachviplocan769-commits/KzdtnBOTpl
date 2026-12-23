@@ -23,6 +23,7 @@ import org.bukkit.event.player.PlayerVelocityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
+import org.bukkit.entity.minecart.ExplosiveMinecart;
 
 import java.util.*;
 
@@ -241,12 +242,14 @@ final class BotModule implements Listener, CommandExecutor {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
             if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
-            if (bot.jumpResetTicks > 0) {
-                bot.jumpResetTicks--;
-                if (mob.isOnGround()) bot.fake.input(0, 0, true, false);
-            }
             if (movementFrozen) bot.fake.input(0, 0, false, false);
             else control(bot);
+            if (bot.jumpResetTicks > 0) {
+                if (mob.isOnGround() && !movementFrozen) {
+                    bot.fake.input(0, 0, true, false);
+                    bot.jumpResetTicks = 0;
+                } else bot.jumpResetTicks--;
+            }
             bot.fake.doTick();
         }
     }
@@ -432,8 +435,11 @@ final class BotModule implements Listener, CommandExecutor {
         if (bot.mode == CombatMode.MACE || (bot.mode == CombatMode.ELY && hasTechnique(bot, Technique.ELY_MACE))) {
             Material mace = Material.matchMaterial("MACE");
             if (mace != null && mob.getInventory().contains(mace)) {
-                hold(mob, mace); face(bot, enemy);
+                if (!hasTechnique(bot, Technique.MACE_SWAP) || bot.macePhase > 0) hold(mob, mace);
+                else hold(mob, bot.sword);
+                face(bot, enemy);
                 if (mob.isOnGround() && dist > 3.2 && dist < 11 && bot.macePhase == 0) {
+                    hold(mob, mace);
                     bot.macePhase = 1;
                     mob.setVelocity(new Vector(0, techJump(bot), 0));
                     bot.fake.input(0, 0, true, false);
@@ -453,8 +459,10 @@ final class BotModule implements Listener, CommandExecutor {
         if (bot.mode == CombatMode.SPEAR || (bot.mode == CombatMode.ELY && hasTechnique(bot, Technique.ELY_SPEAR))) {
             Material spear = bestSpear();
             if (spear != null && mob.getInventory().contains(spear)) {
-                hold(mob, spear); face(bot, enemy);
-                double reach = hasTechnique(bot, Technique.SPEAR_REACH) ? 4.6 : 3.2;
+                boolean useSpear = !hasTechnique(bot, Technique.SPEAR_SWAP) || dist > 3.2;
+                hold(mob, useSpear ? spear : bot.sword);
+                face(bot, enemy);
+                double reach = useSpear && hasTechnique(bot, Technique.SPEAR_REACH) ? 4.6 : 3.2;
                 if (dist > reach - 0.5) {
                     Vector lunge = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).setY(0);
                     if (lunge.lengthSquared() > 0.01 && dist < 7 && bot.cooldown <= 0) {
@@ -514,15 +522,18 @@ final class BotModule implements Listener, CommandExecutor {
     }
 
     private void spawnTntMinecart(Location target, Player shooter) {
-        Location rail = target.getBlock().getLocation().add(0.5, 0.1, 0.5);
-        Material below = rail.clone().subtract(0, 1, 0).getBlock().getType();
-        if (!below.name().endsWith("_RAIL")) return;
+        Vector direction = target.toVector().subtract(shooter.getLocation().toVector()).setY(0);
+        if (direction.lengthSquared() < 0.01) return;
+        direction.normalize();
+        Location spawn = shooter.getLocation().clone().add(direction.clone().multiply(
+                Math.max(1.5, shooter.getLocation().distance(target) * 0.65)));
+        spawn.setY(target.getY());
         try {
-            Entity cart = target.getWorld().spawnEntity(rail, EntityType.valueOf("MINECART_TNT"));
-            Vector direction = target.toVector().subtract(shooter.getLocation().toVector()).setY(0);
-            if (direction.lengthSquared() > 0.01) cart.setVelocity(direction.normalize().multiply(0.65));
-            try { cart.getClass().getMethod("setFuseTicks", int.class).invoke(cart, 45); } catch (ReflectiveOperationException ignored) { }
-            try { cart.getClass().getMethod("ignite").invoke(cart); } catch (ReflectiveOperationException ignored) { }
+            Entity entity = target.getWorld().spawnEntity(spawn, EntityType.TNT_MINECART);
+            if (entity instanceof ExplosiveMinecart cart) {
+                cart.setVelocity(direction.multiply(0.65));
+                cart.setFuseTicks(45);
+            } else entity.remove();
         } catch (IllegalArgumentException ignored) { }
     }
 
@@ -681,7 +692,7 @@ final class BotModule implements Listener, CommandExecutor {
         Bot victim = bots.get(e.getEntity().getUniqueId());
         if (victim == null) return;
         victim.revenge = attacker.getUniqueId();
-        if (hasTechnique(victim, Technique.JUMP_RESET)) victim.jumpResetTicks = 2;
+        if (hasTechnique(victim, Technique.JUMP_RESET)) victim.jumpResetTicks = 8;
         // khiên của người chơi giả chặn tên theo luật vanilla
         if (e.getDamager() instanceof AbstractArrow && attacker instanceof LivingEntity shooter && a != null) {
             raiseShields(victim.team, shooter);
