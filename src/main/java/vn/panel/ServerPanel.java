@@ -133,6 +133,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         bots.enable();
         getCommand("team").setExecutor(bots);
         getCommand("kz").setExecutor(bots);
+        getCommand("kz").setTabCompleter(bots);
         getConfig().options().copyDefaults(true);
         saveConfig();
         smp = new SmpModule(this);
