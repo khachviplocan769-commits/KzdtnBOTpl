@@ -347,7 +347,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (banned(cursor)) player.setItemOnCursor(null);
     }
 
-    int value(Feature f) { return getConfig().getInt("features." + f.name() + ".value", f.values.length > 1 ? f.values[1] : f.values[0]); }
+    int value(Feature f) {
+        int defaultValue = (f == Feature.STRENGTH || f == Feature.LIFESTEAL || f == Feature.RANKED)
+            ? 1 : (f.values.length > 1 ? f.values[1] : f.values[0]);
+        return getConfig().getInt("features." + f.name() + ".value", defaultValue);
+    }
 
     private Set<String> favorites(Player p) {
         return new HashSet<>(getConfig().getStringList("favorites." + p.getUniqueId()));
