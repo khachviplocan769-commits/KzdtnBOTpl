@@ -9,6 +9,7 @@ import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -69,6 +70,26 @@ final class SmpModule implements Listener {
         file = new File(plugin.getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
         itemKey = new NamespacedKey(plugin, "smp_item");
+    }
+
+    @EventHandler
+    public void onPrepareTrimSmithing(PrepareSmithingEvent event) {
+        ItemStack template = event.getInventory().getInputTemplate();
+        ItemStack base = event.getInventory().getInputEquipment();
+        if (template == null || base == null || !SWORD_TYPES.contains(base.getType())) return;
+        String trim = TRIM_TEMPLATES.entrySet().stream()
+            .filter(entry -> entry.getValue() == template.getType())
+            .map(Map.Entry::getKey).findFirst().orElse(null);
+        if (trim == null) return;
+        if (!plugin.on(ServerPanel.Feature.TRIM)) { event.setResult(null); return; }
+        ItemStack result = base.clone();
+        ItemMeta meta = result.getItemMeta();
+        meta.displayName(Component.text("Trim Sword: " + trim.toUpperCase(Locale.ROOT), NamedTextColor.AQUA));
+        meta.lore(List.of(Component.text("Khuôn: " + trim.toUpperCase(Locale.ROOT), NamedTextColor.GRAY),
+            Component.text("Chuột phải hoặc /ability để kích hoạt", NamedTextColor.YELLOW)));
+        meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "trim_sword_" + trim);
+        result.setItemMeta(meta);
+        event.setResult(result);
     }
 
     void registerTrimRecipes() {
