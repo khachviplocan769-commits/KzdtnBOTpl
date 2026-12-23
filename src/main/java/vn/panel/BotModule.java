@@ -60,7 +60,8 @@ final class BotModule implements Listener, CommandExecutor {
 
     static final class Bot {
         Zombie mob; UUID owner; Team team; Level level;
-        int cooldown, apples, eating, shootDelay, strafe = 1;
+        int cooldown, apples, eating, shootDelay, guard, strafe = 1;
+        UUID threat;
         boolean bow;
         Material sword;
         boolean crit;
@@ -166,6 +167,15 @@ final class BotModule implements Listener, CommandExecutor {
             bot.shootDelay -= 2;
             if (mob.isInWater()) mob.setVelocity(mob.getVelocity().setY(0.15));
 
+            if (bot.guard > 0) {
+                bot.guard -= 2;
+                if (bot.guard > 0) {
+                    guard(bot);
+                    continue;
+                }
+                mob.getEquipment().setItemInOffHand(null);
+            }
+
             if (bot.eating > 0) {
                 bot.eating -= 2;
                 if (bot.eating <= 0) {
@@ -247,6 +257,54 @@ final class BotModule implements Listener, CommandExecutor {
         }
     }
 
+    // đang giơ khiên: quay mặt về người bắn, tiến chậm, địch sát thì vẫn chém
+    private void guard(Bot bot) {
+        Zombie mob = bot.mob;
+        if (!(getServer().getEntity(bot.threat) instanceof LivingEntity shooter)
+                || shooter.isDead() || !shooter.getWorld().equals(mob.getWorld())) return;
+        mob.lookAt(shooter);
+        if (mob.getLocation().distanceSquared(shooter.getLocation()) > 9) {
+            mob.getPathfinder().moveTo(shooter, 0.6);
+        } else if (bot.cooldown <= 0) {
+            mob.swingMainHand();
+            mob.attack(shooter);
+            bot.cooldown = bot.level.cooldown;
+        }
+    }
+
+    private void raiseShields(Team team, LivingEntity shooter) {
+        for (Bot bot : bots.values()) {
+            if (bot.team != team || !bot.mob.getWorld().equals(shooter.getWorld())) continue;
+            if (bot.mob.getLocation().distanceSquared(shooter.getLocation()) > 48 * 48) continue;
+            bot.guard = 60; // 3 giây, bị bắn tiếp thì tính lại
+            bot.threat = shooter.getUniqueId();
+            bot.eating = 0;
+            bot.crit = false;
+            hold(bot.mob, bot.sword);
+            bot.mob.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+            bot.mob.lookAt(shooter);
+        }
+    }
+
+    // địch bắn tên về phía một đồng đội (người hoặc bot) thì cả đội bot giơ khiên
+    @EventHandler(ignoreCancelled = true)
+    public void onShoot(ProjectileLaunchEvent e) {
+        if (!(e.getEntity() instanceof AbstractArrow arrow)
+                || !(arrow.getShooter() instanceof LivingEntity shooter)) return;
+        Team from = teamOf(shooter);
+        if (from == null || arrow.getVelocity().lengthSquared() < 0.01) return;
+        Vector direction = arrow.getVelocity().normalize();
+        Set<Team> targeted = new HashSet<>();
+        for (LivingEntity target : shooter.getWorld().getLivingEntities()) {
+            Team t = teamOf(target);
+            if (t == null || t == from) continue;
+            Vector to = target.getEyeLocation().toVector().subtract(arrow.getLocation().toVector());
+            if (to.lengthSquared() > 48 * 48 || to.lengthSquared() < 0.01) continue;
+            if (direction.dot(to.normalize()) > 0.94) targeted.add(t); // lệch dưới khoảng 20 độ
+        }
+        targeted.forEach(t -> raiseShields(t, shooter));
+    }
+
     // ---------- Sự kiện ----------
 
     @EventHandler(ignoreCancelled = true)
@@ -256,6 +314,20 @@ final class BotModule implements Listener, CommandExecutor {
         if (attacker.equals(e.getEntity())) return;
         Team a = teamOf(attacker), b = teamOf(e.getEntity());
         if (a != null && a == b && !friendlyFire) { e.setCancelled(true); return; }
+        Bot victim = bots.get(e.getEntity().getUniqueId());
+        if (victim != null && e.getDamager() instanceof AbstractArrow arrow
+                && attacker instanceof LivingEntity shooter && a != null) {
+            raiseShields(victim.team, shooter);
+            Vector toArrow = arrow.getLocation().toVector()
+                    .subtract(victim.mob.getLocation().toVector()).setY(0);
+            Vector facing = victim.mob.getLocation().getDirection().setY(0);
+            if (toArrow.dot(facing) > 0) { // tên tới từ phía trước thì đỡ được
+                e.setCancelled(true);
+                arrow.remove();
+                victim.mob.getWorld().playSound(victim.mob.getLocation(), Sound.ITEM_SHIELD_BLOCK, 1f, 1f);
+                return;
+            }
+        }
         Bot bot = bots.get(attacker.getUniqueId());
         if (bot != null && bot.crit && !bot.mob.isOnGround()) e.setDamage(e.getDamage() * 1.5);
     }
