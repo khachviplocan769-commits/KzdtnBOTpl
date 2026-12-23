@@ -60,6 +60,17 @@ Bật/tắt từng chế độ trong **Panel → Plugins**. Có thể kết hợ
 
 > ℹ️ Một số chế độ có thiết lập riêng trong Panel. Hãy kiểm tra mô tả và giá trị đang chọn trong menu trước khi mở chế độ trên server chính.
 
+## 🏛️ Unstable SMP — Structures
+
+Mở **Panel → Structures** để xem các địa điểm/sự kiện trong lore Unstable SMP:
+- **2v1000** — sự kiện chiến đấu 2 người đối đầu lực lượng 1.000 người của LAW.
+- **Chợ đen (Black Market)** — khu giao dịch ngầm, có nhắc đến Capital City và Purgatory.
+- **Làng cầu (Bridge Village)** — giữ tên theo mô tả; lore và tên tiếng Anh chính thức cần xác minh thêm.
+- **Spawn Cindercrest** — khu Spawn từng do Cindercrest kiểm soát.
+- **Văn minh Nether** — nền văn minh có tổ chức tại chiều Nether.
+
+Bấm vào từng mục để đọc mô tả lore. Đây là danh mục thông tin, **không tự dịch chuyển người chơi** vì plugin chưa có tọa độ/schematic chính thức cho các địa điểm.
+
 ## ⚔️ Luật PvP & chiến đấu
 
 Các tùy chọn trong Panel có thể dùng để cấu hình:
