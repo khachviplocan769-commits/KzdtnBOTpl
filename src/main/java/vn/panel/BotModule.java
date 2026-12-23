@@ -104,6 +104,7 @@ final class BotModule implements Listener, CommandExecutor {
     private final Random random = new Random();
     private int serial;
     private boolean friendlyFire = false;
+    private boolean movementFrozen = false;
     // không có = bình thường, true = mặc giáp, false = cởi giáp và tàng hình
     private final Map<Team, Boolean> hornState = new HashMap<>();
 
@@ -211,7 +212,8 @@ final class BotModule implements Listener, CommandExecutor {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
             if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
-            control(bot);
+            if (movementFrozen) bot.fake.input(0, 0, false, false);
+            else control(bot);
             bot.fake.doTick();
         }
     }
@@ -487,7 +489,7 @@ final class BotModule implements Listener, CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (command.getName().equalsIgnoreCase("kbot")) return botCommand(sender, args);
+        if (command.getName().equalsIgnoreCase("kz")) return botCommand(sender, args);
         if (!(sender instanceof Player p)) return true;
         if (command.getName().equalsIgnoreCase("team")) {
             if (args.length != 1) return false;
@@ -504,31 +506,94 @@ final class BotModule implements Listener, CommandExecutor {
     }
 
     private boolean botCommand(CommandSender sender, String[] args) {
-        if (args.length >= 1 && args[0].equalsIgnoreCase("spawn")) {
-            Settings s = new Settings(plugin);
-            try {
-                if (args.length > 1) s.count = Math.max(1, Math.min(10, Integer.parseInt(args[1])));
-                if (args.length > 2) s.botTeam = Team.valueOf(args[2].toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException ex) {
-                return false;
+        if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
+            sender.sendMessage("§6/kz spawn | mass_spawn <count> [randomgear] | kill [name|all] | list");
+            sender.sendMessage("§e/kz view inventory|enderchest <name> | movement freeze|unfreeze");
+            sender.sendMessage("§e/kz settings list | settings <key> <value> | clear");
+            return true;
+        }
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "spawn" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage("Cần người chơi đứng tại vị trí triệu hồi."); return true; }
+                summonAt(p.getLocation(), p, new Settings(plugin));
+                sender.sendMessage("Đã triệu hồi bot. Tổng: " + bots.size());
             }
-            if (sender instanceof Player p) summonAt(p.getLocation(), p, s);
-            else summonAt(getServer().getWorlds().get(0).getSpawnLocation(), null, s);
-            sender.sendMessage("Đang có " + bots.size() + " bot");
-        } else if (args.length == 1 && args[0].equalsIgnoreCase("clear")) {
-            new ArrayList<>(bots.values()).forEach(this::delete);
-            sender.sendMessage("Đã xóa bot");
-        } else if (args.length == 1 && args[0].equalsIgnoreCase("list")) {
-            sender.sendMessage("Số bot: " + bots.size());
-            bots.values().forEach(b -> {
-                Location l = b.mob.getLocation();
-                sender.sendMessage(String.format("%s hp=%.1f pos=%.1f,%.1f,%.1f",
-                        b.mob.getName(), b.mob.getHealth(), l.getX(), l.getY(), l.getZ()));
-            });
-        } else {
-            return false;
+            case "mass_spawn" -> {
+                if (args.length < 2 || !(sender instanceof Player p)) return false;
+                int count;
+                try { count = Math.max(1, Math.min(MAX_BOTS, Integer.parseInt(args[1]))); }
+                catch (NumberFormatException ex) { return false; }
+                if (args.length > 2 && args[2].equalsIgnoreCase("randomgear")) {
+                    Gear[] gears = Gear.values();
+                    for (int i = 0; i < count && bots.size() < MAX_BOTS; i++) {
+                        Settings one = new Settings(plugin); one.count = 1;
+                        one.gear = gears[random.nextInt(gears.length)];
+                        summonAt(p.getLocation(), p, one);
+                    }
+                } else { Settings one = new Settings(plugin); one.count = count; summonAt(p.getLocation(), p, one); }
+                sender.sendMessage("Đã gọi bot. Tổng: " + bots.size());
+            }
+            case "kill", "clear" -> {
+                if (args[0].equalsIgnoreCase("clear") || args.length == 1 || args[1].equalsIgnoreCase("all")) {
+                    int amount = bots.size(); new ArrayList<>(bots.values()).forEach(this::delete);
+                    sender.sendMessage("Đã xóa " + amount + " bot.");
+                } else {
+                    Bot target = findBot(args[1]);
+                    if (target == null) sender.sendMessage("Không tìm thấy bot: " + args[1]);
+                    else { delete(target); sender.sendMessage("Đã xóa bot " + args[1]); }
+                }
+            }
+            case "list" -> {
+                sender.sendMessage("§6Bot đang hoạt động: " + bots.size() + "/" + MAX_BOTS);
+                bots.values().forEach(bot -> {
+                    Location l = bot.mob.getLocation();
+                    sender.sendMessage(String.format(Locale.ROOT, "§e%s §7HP=%.1f §f%s %.1f %.1f %.1f",
+                        bot.mob.getName(), bot.mob.getHealth(), l.getWorld().getName(), l.getX(), l.getY(), l.getZ()));
+                });
+            }
+            case "view" -> {
+                if (args.length != 3 || !(sender instanceof Player viewer)) return false;
+                Bot target = findBot(args[2]);
+                if (target == null) { sender.sendMessage("Không tìm thấy bot: " + args[2]); return true; }
+                if (args[1].equalsIgnoreCase("inventory")) viewer.openInventory(target.mob.getInventory());
+                else if (args[1].equalsIgnoreCase("enderchest")) viewer.openInventory(target.mob.getEnderChest());
+                else return false;
+            }
+            case "movement" -> {
+                if (args.length != 2) return false;
+                if (args[1].equalsIgnoreCase("freeze")) movementFrozen = true;
+                else if (args[1].equalsIgnoreCase("unfreeze")) movementFrozen = false;
+                else return false;
+                sender.sendMessage(movementFrozen ? "Đã đóng băng bot." : "Đã mở khóa chuyển động bot.");
+            }
+            case "settings" -> {
+                List<String> keys = List.of("count","team","level","gear","follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat","attackRange","maxBots","pickupLoot","tag","health");
+                if (args.length == 1 || args[1].equalsIgnoreCase("list")) {
+                    sender.sendMessage("§6Bot settings:");
+                    keys.forEach(k -> sender.sendMessage("§e" + k + "§7 = §f" + plugin.getConfig().get("bot." + k)));
+                    return true;
+                }
+                if (args.length != 3 || !keys.contains(args[1])) return false;
+                String key = args[1]; Object value = args[2];
+                if (List.of("follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat","pickupLoot","tag").contains(key)) {
+                    if (!args[2].equalsIgnoreCase("true") && !args[2].equalsIgnoreCase("false")) return false;
+                    value = Boolean.parseBoolean(args[2]);
+                } else if (List.of("count","maxBots").contains(key)) {
+                    try { value = Integer.parseInt(args[2]); } catch (NumberFormatException ex) { return false; }
+                } else if (List.of("attackRange","health").contains(key)) {
+                    try { value = Double.parseDouble(args[2]); } catch (NumberFormatException ex) { return false; }
+                }
+                plugin.getConfig().set("bot." + key, value); plugin.saveConfig();
+                sender.sendMessage("Đã đặt bot." + key + " = " + value);
+            }
+            default -> { return false; }
         }
         return true;
+    }
+
+    private Bot findBot(String name) {
+        for (Bot bot : bots.values()) if (bot.mob.getName().equalsIgnoreCase(name)) return bot;
+        return null;
     }
 
     record Entry(String label, String info, Runnable click) {}
