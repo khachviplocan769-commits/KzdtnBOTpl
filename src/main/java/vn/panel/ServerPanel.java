@@ -168,13 +168,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> weaponSwapTick = new HashMap<>();
     private final Map<Location, UUID> placedFluids = new HashMap<>();
-    private final NamespacedKey villagerItemKey = new NamespacedKey(this, "stored_villager");
+    private NamespacedKey villagerItemKey;
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
 
     @Override
     public void onEnable() {
+        villagerItemKey = new NamespacedKey(this, "stored_villager");
         saveDefaultConfig();
         bots = new BotModule(this);
         bots.enable();
@@ -769,13 +770,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             e.setCancelled(true);
             return;
         }
-        if (on(Feature.ARMOR_STAND_ARMS) && e.getItemInHand().getType() == Material.ARMOR_STAND) {
-            Location location = e.getBlockPlaced().getLocation().add(0.5, 0.0, 0.5);
-            getServer().getScheduler().runTask(this, () -> location.getWorld().getNearbyEntities(location, 1, 1, 1)
-                .stream().filter(ArmorStand.class::isInstance).map(ArmorStand.class::cast)
-                .min(Comparator.comparingDouble(entity -> entity.getLocation().distanceSquared(location)))
-                .ifPresent(stand -> stand.setArms(true)));
-        }
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -1102,6 +1096,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler
     public void onInteract(PlayerInteractEvent e) {
+        if (on(Feature.ARMOR_STAND_ARMS) && e.getAction().isRightClick()
+                && e.getClickedBlock() != null && e.getItem() != null
+                && e.getItem().getType() == Material.ARMOR_STAND) {
+            Location target = e.getClickedBlock().getRelative(e.getBlockFace()).getLocation().add(0.5, 0, 0.5);
+            getServer().getScheduler().runTaskLater(this, () -> target.getWorld().getNearbyEntities(target, 1, 1, 1)
+                .stream().filter(ArmorStand.class::isInstance).map(ArmorStand.class::cast)
+                .min(Comparator.comparingDouble(stand -> stand.getLocation().distanceSquared(target)))
+                .ifPresent(stand -> stand.setArms(true)), 1L);
+        }
         if (on(Feature.VILLAGER_PICKUP) && e.getAction().isRightClick() && e.getClickedBlock() != null) {
             ItemStack held = e.getItem();
             if (held != null && held.getType() == Material.VILLAGER_SPAWN_EGG && held.hasItemMeta()
@@ -1131,8 +1134,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                     }
                     getConfig().set(path, null);
                     saveConfig();
-                    if (held.getAmount() <= 1) e.getPlayer().getInventory().setItem(e.getHand(), null);
-                    else held.setAmount(held.getAmount() - 1);
+                    if (held.getAmount() <= 1) {
+                        if (e.getHand() == EquipmentSlot.HAND) e.getPlayer().getInventory().setItemInMainHand(null);
+                        else e.getPlayer().getInventory().setItemInOffHand(null);
+                    } else held.setAmount(held.getAmount() - 1);
                     e.setCancelled(true);
                 }
             }
