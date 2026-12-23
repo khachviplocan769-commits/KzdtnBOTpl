@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
@@ -310,6 +311,7 @@ final class SmpModule implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onAbilityUse(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
         if (!(e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) return;
         ItemStack item = e.getItem();
         if (item == null || !item.hasItemMeta()) return;
