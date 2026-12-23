@@ -66,7 +66,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     enum Cat {
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
-        PLUGINS("SMP Modes", "item/nether_star"), BOTS("Bots", "item/goat_horn");
+        PLUGINS("SMP Modes", "item/nether_star"), BOTS("Bots", "item/goat_horn"),
+        STRUCTURES("Structures", "item/stone_bricks");
         final String title, sprite;
         Cat(String t, String s) { title = t; sprite = s; }
     }
@@ -583,8 +584,40 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (v.cat == Cat.PLUGINS) {
             list.add(row("Hồi sinh (Lifesteal)", "Cho 3 tim", () -> v.pick = "revive"));
         }
+        if (v.cat == Cat.STRUCTURES) {
+            list.add(structureRow(p, "2v1000", Material.IRON_SWORD,
+                "Sự kiện chiến đấu 2 người đối đầu đội quân 1.000 người của LAW.",
+                "Đây là chiến trường/sự kiện nổi bật trong lore Unstable SMP, không phải công trình vanilla."));
+            list.add(structureRow(p, "Chợ đen (Black Market)", Material.EMERALD,
+                "Khu giao dịch ngầm trong thế giới Unstable SMP.",
+                "Lore có nhắc đến chợ đen tại Capital City và một khu chợ bí mật trong nhà tù Purgatory."));
+            list.add(structureRow(p, "Làng cầu (Bridge Village)", Material.OAK_PLANKS,
+                "Mục địa điểm được giữ theo tên bạn cung cấp.",
+                "Chưa có nguồn đủ chắc chắn để xác nhận tên tiếng Anh chính thức hoặc lịch sử của địa điểm này."));
+            list.add(structureRow(p, "Spawn Cindercrest", Material.LAVA_BUCKET,
+                "Khu Spawn từng nằm dưới sự kiểm soát của Cindercrest.",
+                "Lore mô tả khu vực này có các bẫy dung nham nhằm ngăn người chơi mới."));
+            list.add(structureRow(p, "Văn minh Nether (Nether Civilization)", Material.NETHERRACK,
+                "Nền văn minh có tổ chức sinh sống tại chiều Nether.",
+                "Được mô tả với sức mạnh quân sự và xung đột liên quan đến các chiều không gian khác."));
+            return list;
+        }
         for (Feature f : Feature.values()) if (f.cat == v.cat) list.add(toggleRow(f));
         return list;
+    }
+
+    private Row structureRow(Player player, String name, Material icon, String... pages) {
+        return new Row(icon("item/" + icon.name().toLowerCase(), name, NamedTextColor.WHITE),
+            pages[0], () -> {
+                player.closeDialog();
+                Component[] bookPages = Arrays.stream(pages)
+                    .map(page -> Component.text(page)).toArray(Component[]::new);
+                player.openBook(net.kyori.adventure.inventory.Book.book(
+                    Component.text(name, NamedTextColor.DARK_AQUA),
+                    Component.text("Unstable SMP"),
+                    bookPages
+                ));
+            }, null);
     }
 
     private void useOn(Player admin, Player t, String mode) {
