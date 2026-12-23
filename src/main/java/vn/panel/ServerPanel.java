@@ -652,11 +652,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler(ignoreCancelled = true)
     public void onPotionBrew(BrewEvent e) {
-        if (!on(Feature.EXTENDED_POTIONS)) return;
-        Material ingredient = e.getContents().getIngredient().getType();
-        String path = "itemRules.extendedPotions." + ingredient.name();
-        var effects = getConfig().getConfigurationSection(path + ".effects");
-        if (effects == null) return;
+        boolean extended = on(Feature.EXTENDED_POTIONS);
+        boolean durationRules = on(Feature.POTION_RULES);
+        if (!extended && !durationRules) return;
+        String path = "itemRules.extendedPotions."
+            + (e.getContents().getIngredient() == null ? "" : e.getContents().getIngredient().getType().name());
+        var effects = extended ? getConfig().getConfigurationSection(path + ".effects") : null;
         for (int slot = 0; slot < 3; slot++) {
             ItemStack bottle = e.getContents().getItem(slot);
             if (bottle == null || (bottle.getType() != Material.POTION
@@ -664,12 +665,27 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                     && bottle.getType() != Material.LINGERING_POTION)) continue;
             ItemStack result = bottle.clone();
             PotionMeta meta = (PotionMeta) result.getItemMeta();
-            for (String effectName : effects.getKeys(false)) {
-                PotionEffectType type = PotionEffectType.getByName(effectName.toUpperCase(Locale.ROOT));
-                if (type == null) continue;
-                int seconds = getConfig().getInt(path + ".effects." + effectName, 0);
-                int configured = getConfig().getInt("itemRules.potionDurations." + effectName.toUpperCase(Locale.ROOT), seconds);
-                if (configured > 0) meta.addCustomEffect(new PotionEffect(type, configured * 20, 0), true);
+            if (durationRules) {
+                for (PotionEffect current : new ArrayList<>(meta.getCustomEffects())) {
+                    String name = current.getType().getKey().getKey().toUpperCase(Locale.ROOT);
+                    int seconds = getConfig().getInt("itemRules.potionDurations." + name, 0);
+                    if (seconds > 0) {
+                        meta.removeCustomEffect(current.getType());
+                        meta.addCustomEffect(new PotionEffect(current.getType(), seconds * 20,
+                            current.getAmplifier(), current.isAmbient(), current.hasParticles(), current.hasIcon()), true);
+                    }
+                }
+            }
+            if (effects != null) {
+                for (String effectName : effects.getKeys(false)) {
+                    PotionEffectType type = PotionEffectType.getByName(effectName.toUpperCase(Locale.ROOT));
+                    if (type == null) continue;
+                    int seconds = getConfig().getInt(path + ".effects." + effectName, 0);
+                    int configured = durationRules
+                        ? getConfig().getInt("itemRules.potionDurations." + type.getKey().getKey().toUpperCase(Locale.ROOT), seconds)
+                        : seconds;
+                    if (configured > 0) meta.addCustomEffect(new PotionEffect(type, configured * 20, 0), true);
+                }
             }
             result.setItemMeta(meta);
             e.getContents().setItem(slot, result);
