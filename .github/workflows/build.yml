@@ -1,16 +1,10 @@
-name: build
+name: build (manual fallback)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: kzdtnbotpl-build-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
