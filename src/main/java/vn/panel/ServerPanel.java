@@ -46,7 +46,7 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
 
-public final class ServerPanel extends JavaPlugin implements Listener {
+public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter {
 
     enum Cat {
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
@@ -247,6 +247,16 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         }
         if (sender instanceof Player p) open(p);
         return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command,
+                                      String alias, String[] args) {
+        if (!command.getName().equalsIgnoreCase("kzitem")) return List.of();
+        if (args.length == 1) return List.of("give").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+        if (args.length == 3) return List.of("crab_claw", "storm", "deceit_bow", "netherite_armor")
+            .stream().filter(s -> s.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+        return List.of();
     }
 
     private ActionButton button(Player p, Component label, String tip, int width, Runnable run) {
