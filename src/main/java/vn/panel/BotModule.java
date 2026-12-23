@@ -61,12 +61,28 @@ final class BotModule implements Listener, CommandExecutor {
     }
 
     static final class Settings {
-        int count = 3;
-        Team botTeam = Team.BLUE;
-        Level level = Level.PERFECT;
-        Gear gear = Gear.DIAMOND;
-        boolean follow = true;
-        boolean bow = true;
+        int count;
+        Team botTeam;
+        Level level;
+        Gear gear;
+        boolean follow;
+        boolean bow;
+
+        Settings(JavaPlugin plugin) {
+            var config = plugin.getConfig();
+            count = Math.max(1, Math.min(10, config.getInt("bot.count", 3)));
+            botTeam = enumValue(Team.class, config.getString("bot.team"), Team.BLUE);
+            level = enumValue(Level.class, config.getString("bot.level"), Level.PERFECT);
+            gear = enumValue(Gear.class, config.getString("bot.gear"), Gear.DIAMOND);
+            follow = config.getBoolean("bot.follow", true);
+            bow = config.getBoolean("bot.bow", config.getBoolean("bot.useBows", true));
+        }
+
+        private static <E extends Enum<E>> E enumValue(Class<E> type, String raw, E fallback) {
+            if (raw == null) return fallback;
+            try { return Enum.valueOf(type, raw.trim().toUpperCase(Locale.ROOT)); }
+            catch (IllegalArgumentException ex) { return fallback; }
+        }
     }
 
     static final class Bot {
@@ -489,7 +505,7 @@ final class BotModule implements Listener, CommandExecutor {
 
     private boolean botCommand(CommandSender sender, String[] args) {
         if (args.length >= 1 && args[0].equalsIgnoreCase("spawn")) {
-            Settings s = new Settings();
+            Settings s = new Settings(plugin);
             try {
                 if (args.length > 1) s.count = Math.max(1, Math.min(10, Integer.parseInt(args[1])));
                 if (args.length > 2) s.botTeam = Team.valueOf(args[2].toUpperCase(Locale.ROOT));
@@ -518,7 +534,7 @@ final class BotModule implements Listener, CommandExecutor {
     record Entry(String label, String info, Runnable click) {}
 
     List<Entry> entries(Player p) {
-        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings());
+        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
         Team mine = teamOf(p);
         return List.of(
             new Entry("Triệu hồi (" + bots.size() + "/" + MAX_BOTS + ")", "Gọi bot theo cài đặt bên dưới", () -> summon(p, s)),
