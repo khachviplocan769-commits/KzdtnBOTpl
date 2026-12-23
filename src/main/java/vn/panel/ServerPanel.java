@@ -159,9 +159,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         NO_BREAK(Cat.STAFF, Material.BEDROCK, "Cấm phá block", "Trừ OP"),
         NO_PLACE(Cat.STAFF, Material.BRICKS, "Cấm đặt block", "Trừ OP"),
 
-        STRENGTH(Cat.PLUGINS, Material.DIAMOND_SWORD, "Strength SMP", "Giết +1, chết -1 sức mạnh (-3 đến +5)"),
-        LIFESTEAL(Cat.PLUGINS, Material.RED_DYE, "Lifesteal SMP", "Giết để cướp 1 tim"),
-        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng 1-20, hạng cao nhiều tim");
+        UNSTABLE(Cat.PLUGINS, Material.FISHING_ROD, "Unstable SMP", "Pháo quỹ đạo: Nuke, Stab, Wither, Dog", "giây", 10, 20, 30, 45, 60),
+        BLISS(Cat.PLUGINS, Material.AMETHYST_SHARD, "Bliss SMP", "Gem có nội tại, kỹ năng và năng lượng", "năng lượng/kill", 1, 2, 3, 5),
+        GLITCH(Cat.PLUGINS, Material.ECHO_SHARD, "Glitch SMP", "21 Glitch để tìm, cất và kích hoạt", "ô lưu trữ", 1, 3, 5, 7, 9),
+        INFUSE(Cat.PLUGINS, Material.BREWING_STAND, "Infuse SMP", "Một ô Primary, một ô Support và Spark", "giây", 5, 10, 15, 20, 30),
+        STRENGTH(Cat.PLUGINS, Material.DIAMOND_SWORD, "Strength SMP", "Season 4: giết +1, chết -1, giới hạn -3 đến +5"),
+        LIFESTEAL(Cat.PLUGINS, Material.RED_DYE, "Lifesteal SMP", "Giết cướp tim, hết tim bị loại"),
+        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng #1–#20, hạng cao có nhiều tim");
         final Cat cat; final Material icon; final String title, info, unit; final int[] values;
         Feature(Cat c, Material i, String t, String d) { this(c, i, t, d, null); }
         Feature(Cat c, Material i, String t, String d, String u, int... v) {
@@ -462,10 +466,29 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return new Row(Component.text(label, NamedTextColor.WHITE), info, run, null);
     }
 
+    private static final List<Feature> SMP_MODES = List.of(
+        Feature.UNSTABLE, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
+        Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH
+    );
+
     private void toggle(Feature f) {
-        getConfig().set("features." + f.name() + ".on", !on(f));
+        boolean enable = !on(f);
+        if (SMP_MODES.contains(f) && enable) {
+            for (Feature mode : SMP_MODES) {
+                if (mode != f && on(mode)) {
+                    getConfig().set("features." + mode.name() + ".on", false);
+                    applyNow(mode);
+                }
+            }
+        }
+        getConfig().set("features." + f.name() + ".on", enable);
         saveConfig();
         applyNow(f);
+        if (SMP_MODES.contains(f)) {
+            getServer().getOnlinePlayers().forEach(smp::setup);
+            if (enable) getServer().broadcast(text("§dSMP đang hoạt động: §f" + f.title, NamedTextColor.LIGHT_PURPLE));
+            else getServer().broadcast(text("§7Đã tắt SMP: " + f.title, NamedTextColor.GRAY));
+        }
     }
 
     private List<Row> rows(Player p, View v) {
