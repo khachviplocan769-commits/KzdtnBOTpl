@@ -91,6 +91,9 @@ final class BotModule implements Listener, CommandExecutor {
         UUID revenge;
         Vector push;
         UUID threat;
+        UUID followTarget;
+        UUID lookTarget;
+        Location moveTarget;
         boolean bow;
         Material sword;
         Gear gear;
@@ -221,6 +224,35 @@ final class BotModule implements Listener, CommandExecutor {
     private void control(Bot bot) {
         Player mob = bot.mob;
         bot.cooldown--;
+        Player lookTarget = bot.lookTarget == null ? null : getServer().getPlayer(bot.lookTarget);
+        if (lookTarget != null && lookTarget.isOnline() && lookTarget.getWorld().equals(mob.getWorld())) face(bot, lookTarget);
+        if (bot.moveTarget != null) {
+            Location destination = bot.moveTarget;
+            if (!destination.getWorld().equals(mob.getWorld())) {
+                bot.moveTarget = null;
+            } else if (mob.getLocation().distanceSquared(destination) <= 2.25) {
+                bot.moveTarget = null;
+                bot.fake.input(0, 0, mob.isInWater(), false);
+                return;
+            } else {
+                faceLocation(bot, destination);
+                walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), true);
+                return;
+            }
+        }
+        Player followTarget = bot.followTarget == null ? null : getServer().getPlayer(bot.followTarget);
+        if (followTarget != null && followTarget.isOnline() && followTarget.getWorld().equals(mob.getWorld())) {
+            double followDistance = mob.getLocation().distanceSquared(followTarget.getLocation());
+            if (followDistance > 9) {
+                face(bot, followTarget);
+                walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), followDistance > 36);
+                return;
+            }
+            bot.fake.input(0, 0, mob.isInWater(), false);
+            return;
+        } else if (bot.followTarget != null) {
+            bot.followTarget = null;
+        }
         bot.shootDelay--;
         mob.setFoodLevel(20);
         boolean swim = mob.isInWater();
@@ -311,6 +343,13 @@ final class BotModule implements Listener, CommandExecutor {
     }
 
     private void face(Bot bot, LivingEntity target) { face(bot, target, 0); }
+
+    private void faceLocation(Bot bot, Location target) {
+        Vector d = target.toVector().subtract(bot.mob.getEyeLocation().toVector());
+        float yaw = (float) Math.toDegrees(Math.atan2(-d.getX(), d.getZ()));
+        float pitch = (float) -Math.toDegrees(Math.atan2(d.getY(), Math.hypot(d.getX(), d.getZ())));
+        bot.fake.look(yaw, pitch);
+    }
 
     private void face(Bot bot, LivingEntity target, float turn) {
         Vector d = target.getEyeLocation().toVector().subtract(bot.mob.getEyeLocation().toVector());
@@ -509,6 +548,7 @@ final class BotModule implements Listener, CommandExecutor {
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
             sender.sendMessage("§6/kz spawn | mass_spawn <count> [randomgear] | kill [name|all] | list");
             sender.sendMessage("§e/kz view inventory|enderchest <name> | movement freeze|unfreeze");
+            sender.sendMessage("§e/kz follow <bot> <player|stop> | goto <bot> <x> <y> <z> | look <bot> <player|stop>");
             sender.sendMessage("§e/kz settings list | settings <key> <value> | clear");
             return true;
         }
@@ -560,6 +600,44 @@ final class BotModule implements Listener, CommandExecutor {
                 if (args[1].equalsIgnoreCase("inventory")) viewer.openInventory(target.mob.getInventory());
                 else if (args[1].equalsIgnoreCase("enderchest")) viewer.openInventory(target.mob.getEnderChest());
                 else return false;
+            }
+            case "follow" -> {
+                if (args.length != 3) return false;
+                Bot bot = findBot(args[1]);
+                if (bot == null) { sender.sendMessage("Không tìm thấy bot: " + args[1]); return true; }
+                if (args[2].equalsIgnoreCase("stop")) bot.followTarget = null;
+                else {
+                    Player target = getServer().getPlayerExact(args[2]);
+                    if (target == null) { sender.sendMessage("Không tìm thấy người chơi đang online: " + args[2]); return true; }
+                    bot.followTarget = target.getUniqueId();
+                    bot.moveTarget = null;
+                }
+                sender.sendMessage("Đã cập nhật chế độ theo dõi cho " + bot.mob.getName());
+            }
+            case "look" -> {
+                if (args.length != 3) return false;
+                Bot bot = findBot(args[1]);
+                if (bot == null) { sender.sendMessage("Không tìm thấy bot: " + args[1]); return true; }
+                if (args[2].equalsIgnoreCase("stop")) bot.lookTarget = null;
+                else {
+                    Player target = getServer().getPlayerExact(args[2]);
+                    if (target == null) { sender.sendMessage("Không tìm thấy người chơi đang online: " + args[2]); return true; }
+                    bot.lookTarget = target.getUniqueId();
+                }
+                sender.sendMessage("Đã cập nhật hướng nhìn cho " + bot.mob.getName());
+            }
+            case "goto" -> {
+                if (args.length != 5 || !(sender instanceof Player player)) return false;
+                Bot bot = findBot(args[1]);
+                if (bot == null) { sender.sendMessage("Không tìm thấy bot: " + args[1]); return true; }
+                try {
+                    double x = Double.parseDouble(args[2]);
+                    double y = Double.parseDouble(args[3]);
+                    double z = Double.parseDouble(args[4]);
+                    bot.moveTarget = new Location(bot.mob.getWorld(), x, y, z);
+                    bot.followTarget = null;
+                    sender.sendMessage("Đã đặt điểm đến cho " + bot.mob.getName() + ".");
+                } catch (NumberFormatException ex) { return false; }
             }
             case "movement" -> {
                 if (args.length != 2) return false;
