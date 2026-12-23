@@ -404,6 +404,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private void equipModeItems(Bot bot) {
         Player p = bot.mob;
+        for (Material material : List.of(Material.MACE, Material.ELYTRA, Material.ENDER_PEARL, Material.TNT_MINECART, Material.CROSSBOW, Material.BOW)) p.getInventory().remove(material);
+        Material spearType = bestSpear();
+        if (spearType != null) p.getInventory().remove(spearType);
         if (bot.maceEnabled || bot.elyEnabled) addIfAvailable(p, "MACE", 1);
         if (bot.spearEnabled || bot.elyEnabled) addBestSpear(p);
         if (bot.elyEnabled) addIfAvailable(p, "ELYTRA", 1);
@@ -700,7 +703,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (a != null && a == b && !friendlyFire) { e.setCancelled(true); return; }
         Bot attackingBot = bots.get(attacker.getUniqueId());
         if (attackingBot != null && e.getEntity() instanceof LivingEntity hit
-                && hasTechnique(attackingBot, Technique.STUN_SLAM) && attackingBot.mode == CombatMode.MACE
+                && hasTechnique(attackingBot, Technique.STUN_SLAM) && attackingBot.maceEnabled
                 && attackingBot.mob.getFallDistance() > 2.0f) {
             int duration = switch (attackingBot.techLevel) { case EASY -> 8; case NORMAL -> 14; case HARD -> 22; case PERFECT -> 30; };
             hit.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, duration, 1, false, true, true));
