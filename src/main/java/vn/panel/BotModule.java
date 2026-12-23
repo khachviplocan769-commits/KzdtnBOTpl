@@ -514,12 +514,14 @@ final class BotModule implements Listener, CommandExecutor {
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "spawn" -> {
-                if (!(sender instanceof Player p)) { sender.sendMessage("Cần người chơi đứng tại vị trí triệu hồi."); return true; }
-                summonAt(p.getLocation(), p, new Settings(plugin));
+                Location at = sender instanceof Player p ? p.getLocation() : getServer().getWorlds().get(0).getSpawnLocation();
+                summonAt(at, sender instanceof Player p ? p : null, new Settings(plugin));
                 sender.sendMessage("Đã triệu hồi bot. Tổng: " + bots.size());
             }
             case "mass_spawn" -> {
-                if (args.length < 2 || !(sender instanceof Player p)) return false;
+                if (args.length < 2) return false;
+                Location at = sender instanceof Player p ? p.getLocation() : getServer().getWorlds().get(0).getSpawnLocation();
+                Player owner = sender instanceof Player p ? p : null;
                 int count;
                 try { count = Math.max(1, Math.min(MAX_BOTS, Integer.parseInt(args[1]))); }
                 catch (NumberFormatException ex) { return false; }
@@ -528,9 +530,9 @@ final class BotModule implements Listener, CommandExecutor {
                     for (int i = 0; i < count && bots.size() < MAX_BOTS; i++) {
                         Settings one = new Settings(plugin); one.count = 1;
                         one.gear = gears[random.nextInt(gears.length)];
-                        summonAt(p.getLocation(), p, one);
+                        summonAt(at, owner, one);
                     }
-                } else { Settings one = new Settings(plugin); one.count = count; summonAt(p.getLocation(), p, one); }
+                } else { Settings one = new Settings(plugin); one.count = count; summonAt(at, owner, one); }
                 sender.sendMessage("Đã gọi bot. Tổng: " + bots.size());
             }
             case "kill", "clear" -> {
