@@ -30,9 +30,14 @@ final class BotModule implements Listener, CommandExecutor {
 
     private final JavaPlugin plugin;
     private final KitManager kits;
+    private final NamePoolManager namePool;
     private final Map<UUID, String> lastEditedKit = new HashMap<>();
 
-    BotModule(JavaPlugin plugin) { this.plugin = plugin; this.kits = new KitManager(plugin); }
+    BotModule(JavaPlugin plugin) {
+        this.plugin = plugin;
+        this.kits = new KitManager(plugin);
+        this.namePool = new NamePoolManager(plugin);
+    }
 
     private Server getServer() { return plugin.getServer(); }
 
@@ -153,7 +158,11 @@ final class BotModule implements Listener, CommandExecutor {
             bot.bow = s.bow && setting("useBows");
             bot.sword = s.gear.sword;
             bot.gear = s.gear;
-            bot.fake = FakeBot.spawn("Bot" + (++serial) + "_" + s.botTeam.name().charAt(0), loc, owner);
+            Set<String> reservedNames = new HashSet<>();
+            for (Player online : getServer().getOnlinePlayers()) reservedNames.add(online.getName());
+            String randomName = namePool.randomName(reservedNames);
+            String botName = randomName != null ? randomName : "Bot" + (++serial) + "_" + s.botTeam.name().charAt(0);
+            bot.fake = FakeBot.spawn(botName, loc, owner);
             bot.mob = bot.fake.player();
             bots.put(bot.mob.getUniqueId(), bot);
             bot.mob.setGameMode(GameMode.SURVIVAL);
@@ -555,6 +564,7 @@ final class BotModule implements Listener, CommandExecutor {
             sender.sendMessage("§e/kz createkit|updatekit <name> | deletekit list|<kit> | renamekit <kit> <newName>");
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
+            sender.sendMessage("§e/kz namepool list|add <name>|remove <name>|clear");
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
@@ -643,6 +653,33 @@ final class BotModule implements Listener, CommandExecutor {
                     bot.followTarget = null;
                     sender.sendMessage("Đã đặt điểm đến cho " + bot.mob.getName() + ".");
                 } catch (NumberFormatException ex) { return false; }
+            }
+            case "namepool" -> {
+                if (args.length == 1 || args[1].equalsIgnoreCase("list")) {
+                    List<String> names = namePool.names();
+                    sender.sendMessage("§6NamePool: " + names.size() + "/" + NamePoolManager.MAX_NAMES);
+                    if (!names.isEmpty()) {
+                        int page = 1;
+                        int start = 0;
+                        if (args.length >= 3) {
+                            try { page = Math.max(1, Integer.parseInt(args[2])); }
+                            catch (NumberFormatException ex) { return false; }
+                            start = (page - 1) * 50;
+                        }
+                        if (start >= names.size()) { sender.sendMessage("Trang không tồn tại."); return true; }
+                        int end = Math.min(start + 50, names.size());
+                        sender.sendMessage("§eTrang " + page + ": §f" + String.join(", ", names.subList(start, end)));
+                    }
+                } else if (args[1].equalsIgnoreCase("add")) {
+                    if (args.length != 3) return false;
+                    if (namePool.size() >= NamePoolManager.MAX_NAMES) sender.sendMessage("NamePool đã đạt giới hạn 500 tên.");
+                    else sender.sendMessage(namePool.add(args[2]) ? "Đã thêm tên vào NamePool." : "Tên không hợp lệ/trùng lặp hoặc không thể lưu. Chỉ chấp nhận 1-16 ký tự A-Z, a-z, 0-9 và _.");
+                } else if (args[1].equalsIgnoreCase("remove")) {
+                    if (args.length != 3) return false;
+                    sender.sendMessage(namePool.remove(args[2]) ? "Đã xóa tên khỏi NamePool." : "Không tìm thấy tên hoặc không thể lưu.");
+                } else if (args[1].equalsIgnoreCase("clear")) {
+                    sender.sendMessage(namePool.clear() ? "Đã xóa toàn bộ NamePool." : "Không thể lưu NamePool.");
+                } else return false;
             }
             case "createkit" -> {
                 if (args.length != 2 || !(sender instanceof Player player)) return false;
