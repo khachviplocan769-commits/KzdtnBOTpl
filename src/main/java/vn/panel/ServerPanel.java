@@ -163,6 +163,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         getConfig().addDefault("itemRules.craftLimits", new LinkedHashMap<String, Integer>());
         getConfig().addDefault("itemRules.crafted", new LinkedHashMap<String, Integer>());
         getConfig().options().copyDefaults(true);
+        registerCustomRecipes();
         saveConfig();
         smp = new SmpModule(this);
         getServer().getPluginManager().registerEvents(smp, this);
@@ -228,6 +229,21 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("kzitem")) {
+            if (!sender.hasPermission("panel.admin")) { sender.sendMessage("§cBạn không có quyền."); return true; }
+            if (args.length != 3 || !args[0].equalsIgnoreCase("give")) {
+                sender.sendMessage("§e/kzitem give <player> <crab_claw|storm|deceit_bow|netherite_armor>");
+                return true;
+            }
+            Player target = getServer().getPlayerExact(args[1]);
+            if (target == null) { sender.sendMessage("§cKhông tìm thấy người chơi."); return true; }
+            if (!on(Feature.CUSTOM_ITEMS)) { sender.sendMessage("§cVật phẩm tùy chỉnh đang tắt trong /panel > Items."); return true; }
+            ItemStack custom = customItem(args[2]);
+            if (custom == null) { sender.sendMessage("§cID vật phẩm không hợp lệ."); return true; }
+            target.getInventory().addItem(custom).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
+            sender.sendMessage("§aĐã phát vật phẩm tùy chỉnh cho " + target.getName() + ".");
+            return true;
+        }
         if (sender instanceof Player p) open(p);
         return true;
     }
@@ -622,6 +638,62 @@ public final class ServerPanel extends JavaPlugin implements Listener {
 
     // ---------- Chức năng ----------
 
+
+    private final Set<NamespacedKey> customRecipeKeys = new HashSet<>();
+
+    private ItemStack customItem(String id) {
+        Material material;
+        String display;
+        switch (id.toLowerCase(Locale.ROOT)) {
+            case "crab_claw" -> { material = Material.NAUTILUS_SHELL; display = "§bCàng Cua"; }
+            case "storm" -> { material = Material.TRIDENT; display = "§9Bão"; }
+            case "deceit_bow" -> { material = Material.BOW; display = "§5Cung Dối Trá"; }
+            case "netherite_armor" -> { material = Material.NETHERITE_CHESTPLATE; display = "§8Giáp Netherite"; }
+            default -> { return null; }
+        }
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.setDisplayName(display);
+        meta.getPersistentDataContainer().set(new NamespacedKey(this, "custom_item"), PersistentDataType.STRING, id.toLowerCase(Locale.ROOT));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private void registerCustomRecipes() {
+        for (NamespacedKey key : customRecipeKeys) Bukkit.removeRecipe(key);
+        customRecipeKeys.clear();
+        if (!on(Feature.CUSTOM_RECIPES)) return;
+        var section = getConfig().getConfigurationSection("itemRules.recipes");
+        if (section == null) return;
+        for (String id : section.getKeys(false)) {
+            var recipe = section.getConfigurationSection(id);
+            if (recipe == null) continue;
+            ItemStack result = customItem(recipe.getString("customItem", ""));
+            if (result == null) {
+                Material material = Material.matchMaterial(recipe.getString("result", ""));
+                if (material == null) continue;
+                result = new ItemStack(material, Math.max(1, recipe.getInt("amount", 1)));
+            }
+            List<String> shape = recipe.getStringList("shape");
+            var ingredients = recipe.getConfigurationSection("ingredients");
+            if (shape.isEmpty() || shape.size() > 3 || ingredients == null) continue;
+            NamespacedKey key = new NamespacedKey(this, "custom_" + id.toLowerCase(Locale.ROOT));
+            ShapedRecipe shaped = new ShapedRecipe(key, result);
+            try {
+                shaped.shape(shape.toArray(String[]::new));
+                boolean valid = true;
+                for (String symbol : ingredients.getKeys(false)) {
+                    Material material = Material.matchMaterial(ingredients.getString(symbol, ""));
+                    if (symbol.length() != 1 || material == null) { valid = false; break; }
+                    shaped.setIngredient(symbol.charAt(0), material);
+                }
+                if (valid && Bukkit.addRecipe(shaped)) customRecipeKeys.add(key);
+            } catch (IllegalArgumentException ignored) {
+                getLogger().warning("Bỏ qua công thức tùy chỉnh không hợp lệ: " + id);
+            }
+        }
+    }
+
     private void applyNow(Feature f) {
         if (f == Feature.NO_ELYTRA && on(f)) {
             for (Player player : getServer().getOnlinePlayers()) {
@@ -631,6 +703,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
                 player.setGliding(false);
             }
         }
+        if (f == Feature.BANNED_ITEMS && on(f)) getServer().getOnlinePlayers().forEach(this::removeBanned);
+        if (f == Feature.CUSTOM_RECIPES) registerCustomRecipes();
         if (f.cat == Cat.PLUGINS) getServer().getOnlinePlayers().forEach(smp::setup);
         if (f == Feature.NO_RAIN && on(f)) getServer().getWorlds().forEach(w -> w.setStorm(false));
         if (f == Feature.NIGHT_VISION) getServer().getOnlinePlayers().forEach(this::nightVision);
