@@ -18,10 +18,6 @@ commands:
     description: Điều khiển fake player bot
     usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|mode|pvptech|createkit|updatekit|deletekit|renamekit|kiticon|givekit|givekitall|givekitid|givekitallid|getkitid|randomgear|namepool|settings|help>
     permission: panel.admin
-permissions:
-  panel.admin:
-    default: op
-
   back:
     description: Quay lại vị trí chết hoặc trước khi dịch chuyển
     usage: /back
@@ -31,3 +27,6 @@ permissions:
   menti:
     description: Bật hoặc tắt ping nhắc tên
     usage: /menti
+permissions:
+  panel.admin:
+    default: op
