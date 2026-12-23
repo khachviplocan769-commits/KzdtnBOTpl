@@ -64,10 +64,11 @@ import org.bukkit.enchantments.Enchantment;
 public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter {
 
     enum Cat {
+        ORBITALS("Orbitals", "item/lightning_rod"), BOTS("Bots", "item/goat_horn"),
+        DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
-        PLUGINS("SMP Modes", "item/nether_star"), BOTS("Bots", "item/goat_horn"),
-        STRUCTURES("Structures", "item/stone_bricks");
+        PLUGINS("SMP Modes", "item/nether_star");
         final String title, sprite;
         Cat(String t, String s) { title = t; sprite = s; }
     }
@@ -563,6 +564,33 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 getServer().getOnlinePlayers().forEach(smp::setup);
                 p.sendMessage(text("Đã tải lại.", NamedTextColor.GREEN));
             }));
+            return list;
+        }
+        if (v.cat == Cat.ORBITALS) {
+            list.add(structureRow(p, "Orbital Nuke", Material.TNT,
+                "Pháo quỹ đạo Nuke trong Unstable SMP.",
+                "Vật phẩm cannon_nuke thuộc hệ thống Unstable. Đây là trang thông tin; không tự tạo tọa độ hay công trình."));
+            list.add(structureRow(p, "Orbital Stab", Material.TRIDENT,
+                "Pháo quỹ đạo Stab trong Unstable SMP.",
+                "Vật phẩm cannon_stab thuộc hệ thống Unstable."));
+            list.add(structureRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL,
+                "Pháo quỹ đạo Wither trong Unstable SMP.",
+                "Vật phẩm cannon_wither thuộc hệ thống Unstable."));
+            list.add(structureRow(p, "Orbital Dog", Material.BONE,
+                "Pháo quỹ đạo Dog trong Unstable SMP.",
+                "Vật phẩm cannon_dog thuộc hệ thống Unstable."));
+            return list;
+        }
+        if (v.cat == Cat.DIMENSIONS) {
+            list.add(structureRow(p, "Overworld", Material.GRASS_BLOCK,
+                "Chiều không gian chính của Minecraft.",
+                "Thế giới bề mặt, nơi người chơi thường bắt đầu hành trình."));
+            list.add(structureRow(p, "Nether", Material.NETHERRACK,
+                "Chiều không gian Nether.",
+                "Trong lore Unstable SMP, Nether có nền văn minh và lực lượng riêng."));
+            list.add(structureRow(p, "The End", Material.END_STONE,
+                "Chiều không gian The End.",
+                "Lore Unstable SMP có nền văn minh End và các khu định cư trên đảo ngoài."));
             return list;
         }
         if (v.cat == Cat.BOTS) {
