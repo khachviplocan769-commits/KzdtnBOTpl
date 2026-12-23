@@ -132,6 +132,9 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         bots = new BotModule(this);
         bots.enable();
         getCommand("team").setExecutor(bots);
+        getCommand("kbot").setExecutor(bots);
+        getConfig().options().copyDefaults(true);
+        saveConfig();
         smp = new SmpModule(this);
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);

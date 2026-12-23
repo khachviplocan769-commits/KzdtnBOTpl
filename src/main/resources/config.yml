@@ -1,2 +1,18 @@
-# Lưu trạng thái chức năng và mục yêu thích
 features: {}
+# Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
+bot:
+  equipArmor: true
+  usePotions: true
+  useBows: true
+  revengeMode: true
+  retreat: false
+  retreatHealthHearts: 4.0
+  autoTarget: true
+  targetPlayers: true
+  targetBots: true
+  targetMobs: false
+  ignoreCreative: true
+  botLeaveOnDeath: true
+  strafeInCombo: true
+  bunnyHopMode: "ON"
+  attackRange: 3.0
