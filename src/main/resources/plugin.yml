@@ -20,7 +20,7 @@ commands:
     permission: panel.admin
   smp:
     description: Quản lý vật phẩm và hồi sinh SMP
-    usage: /smp <give|revive>
+    usage: /smp <give|revive|infuse|spark>
     permission: panel.admin
   announce:
     description: Gửi thông báo tiêu đề đến toàn server
