@@ -1708,9 +1708,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         tagged.remove(p.getUniqueId());
         if (on(Feature.KEEP_INV)) {
             e.setKeepInventory(true);
-            e.setKeepLevel(true);
+            // Level SMP owns XP levels: inventory can be kept, but death must still reset levels.
+            e.setKeepLevel(!on(Feature.LEVEL));
             e.getDrops().clear();
-            e.setDroppedExp(0);
+            if (!on(Feature.LEVEL)) e.setDroppedExp(0);
         }
         if (on(Feature.HEADS) && p.getKiller() != null && !p.getKiller().equals(p)) {
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
