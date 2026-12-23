@@ -173,8 +173,9 @@ final class SmpModule implements Listener {
                 if (target != null) {
                     Location strike = target.getLocation().add(.5, 1, .5);
                     p.getWorld().strikeLightningEffect(strike);
-                    p.getNearbyEntities(4, 4, 4).stream().filter(LivingEntity.class::isInstance)
-                        .map(LivingEntity.class::cast).filter(t -> !t.equals(p)).forEach(t -> t.damage(6, p));
+                    strike.getWorld().getNearbyEntities(strike, 4, 4, 4).stream()
+                        .filter(LivingEntity.class::isInstance).map(LivingEntity.class::cast)
+                        .filter(t -> !t.equals(p)).forEach(t -> t.damage(6, p));
                 }
             }
             case "snout" -> p.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 240, 2));
