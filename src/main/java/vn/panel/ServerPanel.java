@@ -37,6 +37,7 @@ import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.object.ObjectContents;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
@@ -53,15 +54,22 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     }
 
     enum Feature {
-        NO_ELYTRA(Cat.COMBAT, Material.ELYTRA, "Cấm elytra", "Không thể bay lượn"),
+        ATTRIBUTE_SWAP(Cat.COMBAT, Material.IRON_SWORD, "Hoán đổi thuộc tính", "Theo dõi swap vũ khí trong cùng tick"),
+        NO_ELYTRA(Cat.COMBAT, Material.ELYTRA, "Cấm elytra", "Không được trang bị hoặc bay lượn"),
+        NO_BREACH_SWAP_HIT(Cat.COMBAT, Material.MACE, "Cấm đổi chùy Breach", "Chặn hit Mace ngay tick vừa đổi slot"),
         NO_BED(Cat.COMBAT, Material.RED_BED, "Cấm nổ giường", "Ở Nether và End"),
-        NO_CRYSTAL(Cat.COMBAT, Material.END_CRYSTAL, "Cấm crystal và anchor", "Không thể kích nổ"),
+        NO_CRYSTAL(Cat.COMBAT, Material.END_CRYSTAL, "Cấm Crystal & Neo", "Chặn đặt/nổ End Crystal và Respawn Anchor"),
         NO_MACE(Cat.COMBAT, Material.MACE, "Cấm mace", "Mace không gây sát thương"),
         NO_TOTEM(Cat.COMBAT, Material.TOTEM_OF_UNDYING, "Cấm totem", "Totem không cứu mạng"),
         NO_PVP(Cat.COMBAT, Material.SHIELD, "Tắt PvP", "Người chơi không đánh nhau"),
         COMBAT_LOG(Cat.COMBAT, Material.IRON_DOOR, "Combat log", "Thoát khi giao chiến sẽ chết", "giây", 10, 15, 30, 60),
         PEARL(Cat.COMBAT, Material.ENDER_PEARL, "Hồi chiêu ngọc ender", "Chờ giữa 2 lần ném", "giây", 5, 10, 20, 30),
-        DAMAGE_CAP(Cat.COMBAT, Material.ANVIL, "Giới hạn sát thương", "Trước khi tính giáp", "máu", 10, 14, 20, 30),
+        DAMAGE_CAP_SWORD(Cat.COMBAT, Material.DIAMOND_SWORD, "Giới hạn sát thương kiếm", "Sát thương tối đa từ kiếm", "máu", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_SPEAR(Cat.COMBAT, Material.TRIDENT, "Giới hạn sát thương giáo", "Sát thương tối đa từ giáo/trident", "máu", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_MACE(Cat.COMBAT, Material.MACE, "Giới hạn sát thương chùy", "Sát thương tối đa từ Mace", "máu", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_BOW(Cat.COMBAT, Material.BOW, "Giới hạn sát thương cung", "Sát thương tối đa từ Bow", "máu", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_CROSSBOW(Cat.COMBAT, Material.CROSSBOW, "Giới hạn sát thương nỏ", "Sát thương tối đa từ Crossbow", "máu", 4, 6, 8, 10, 12, 16),
+        DAMAGE_CAP_EXPLOSION(Cat.COMBAT, Material.TNT, "Giới hạn sát thương nổ", "Sát thương tối đa từ vụ nổ", "máu", 4, 6, 8, 10, 12, 16),
 
         NO_CREEPER(Cat.WORLD, Material.CREEPER_HEAD, "Creeper không phá", "Nổ không mất block"),
         NO_TNT(Cat.WORLD, Material.TNT, "TNT không phá", "Nổ không mất block"),
@@ -123,6 +131,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     private final Map<UUID, View> views = new HashMap<>();
     private final Set<UUID> frozen = new HashSet<>(), vanished = new HashSet<>();
     private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> weaponSwapTick = new HashMap<>();
+    private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
 
