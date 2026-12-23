@@ -158,6 +158,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         summonAt(owner.getLocation(), owner, s);
     }
 
+    private Level globalTechLevel() {
+        return enumValue(Level.class, plugin.getConfig().getString("bot.techLevel"), Level.NORMAL);
+    }
+
+    private void setGlobalTechLevel(Level level) {
+        plugin.getConfig().set("bot.techLevel", level.name());
+        plugin.saveConfig();
+        settings.values().forEach(s -> s.techLevel = level);
+        bots.values().forEach(bot -> bot.techLevel = level);
+    }
+
     private void summonAt(Location center, Player owner, Settings s) {
         int amount = Math.min(s.count, MAX_BOTS - bots.size());
         for (int i = 0; i < amount; i++) {
@@ -168,7 +179,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.team = s.botTeam;
             bot.level = s.level;
             bot.mode = s.mode;
-            bot.techLevel = s.techLevel;
+            bot.techLevel = globalTechLevel();
             applyModeFlags(bot);
             configureDefaultTechniques(bot);
             bot.apples = s.level.apples;
@@ -799,16 +810,25 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     CombatMode mode; Level level;
                     try { mode = CombatMode.valueOf(args[1].toUpperCase(Locale.ROOT)); level = Level.valueOf(args[2].toUpperCase(Locale.ROOT)); }
                     catch (IllegalArgumentException ex) { sender.sendMessage("Mode: SWORD, MACE, SPEAR, ELY, PEARL, CART; level: EASY, NORMAL, HARD, PERFECT."); return true; }
-                    plugin.getConfig().set("bot.mode", mode.name()); plugin.getConfig().set("bot.techLevel", level.name()); plugin.saveConfig();
-                    if (sender instanceof Player player) { Settings current = settings.computeIfAbsent(player.getUniqueId(), k -> new Settings(plugin)); current.mode = mode; current.techLevel = level; }
-                    sender.sendMessage("Mode mặc định: " + mode + " / " + level + ". Áp dụng cho bot spawn sau.");
+                    plugin.getConfig().set("bot.mode", mode.name());
+                    plugin.saveConfig();
+                    setGlobalTechLevel(level);
+                    if (sender instanceof Player player) {
+                        Settings current = settings.computeIfAbsent(player.getUniqueId(), k -> new Settings(plugin));
+                        current.mode = mode;
+                    }
+                    sender.sendMessage("Mode mặc định: " + mode + " / PvPTech " + level + ". Cấp độ áp dụng cho tất cả kỹ thuật PvP và tất cả bot.");
                 } else if (args.length == 4) {
                     Bot bot = findBot(args[1]);
                     if (bot == null) { sender.sendMessage("Không tìm thấy bot: " + args[1]); return true; }
-                    try { bot.mode = CombatMode.valueOf(args[2].toUpperCase(Locale.ROOT)); bot.techLevel = Level.valueOf(args[3].toUpperCase(Locale.ROOT)); }
-                    catch (IllegalArgumentException ex) { sender.sendMessage("Mode hoặc level không hợp lệ."); return true; }
+                    try { bot.mode = CombatMode.valueOf(args[2].toUpperCase(Locale.ROOT)); }
+                    catch (IllegalArgumentException ex) { sender.sendMessage("Mode không hợp lệ."); return true; }
+                    Level level;
+                    try { level = Level.valueOf(args[3].toUpperCase(Locale.ROOT)); }
+                    catch (IllegalArgumentException ex) { sender.sendMessage("Level phải là EASY, NORMAL, HARD hoặc PERFECT."); return true; }
+                    setGlobalTechLevel(level);
                     bot.techniques.clear(); configureDefaultTechniques(bot); equipModeItems(bot);
-                    sender.sendMessage("Đã đổi " + bot.mob.getName() + " sang " + bot.mode + " / " + bot.techLevel + ".");
+                    sender.sendMessage("Đã đổi " + bot.mob.getName() + " sang " + bot.mode + ". PvPTech toàn server: " + globalTechLevel() + ".");
                 } else return false;
             }
             case "pvptech" -> {
@@ -823,9 +843,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 catch (IllegalArgumentException ex) { sender.sendMessage("Kỹ thuật không hợp lệ. Dùng /kz pvptech list."); return true; }
                 if (!args[3].equalsIgnoreCase("on") && !args[3].equalsIgnoreCase("off")) return false;
                 if (args[3].equalsIgnoreCase("on")) bot.techniques.add(technique); else bot.techniques.remove(technique);
-                if (args.length == 5) try { bot.techLevel = Level.valueOf(args[4].toUpperCase(Locale.ROOT)); }
-                catch (IllegalArgumentException ex) { sender.sendMessage("Level phải là EASY, NORMAL, HARD hoặc PERFECT."); return true; }
-                sender.sendMessage("PvPTech " + technique + " " + (bot.techniques.contains(technique) ? "BẬT" : "TẮT") + " cho " + bot.mob.getName() + " (" + bot.techLevel + ").");
+                if (args.length == 5) {
+                    Level level;
+                    try { level = Level.valueOf(args[4].toUpperCase(Locale.ROOT)); }
+                    catch (IllegalArgumentException ex) { sender.sendMessage("Level phải là EASY, NORMAL, HARD hoặc PERFECT."); return true; }
+                    setGlobalTechLevel(level);
+                }
+                sender.sendMessage("PvPTech " + technique + " " + (bot.techniques.contains(technique) ? "BẬT" : "TẮT") + " cho " + bot.mob.getName() + " (cấp độ chung: " + globalTechLevel() + ").");
             }
             case "spawn" -> {
                 Location at = sender instanceof Player p ? p.getLocation() : getServer().getWorlds().get(0).getSpawnLocation();
@@ -1143,7 +1167,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             new Entry("Đội bot: " + s.botTeam, "Bấm để đổi", () -> s.botTeam = next(s.botTeam)),
             new Entry("Đội của bạn: " + mine, "Bấm để đổi", () -> teams.put(p.getUniqueId(), next(mine))),
             new Entry("Độ khó: " + s.level, "Bấm để đổi", () -> s.level = next(s.level)),
-            new Entry("PvPTech Level: " + s.techLevel, "EASY / NORMAL / HARD / PERFECT", () -> s.techLevel = next(s.techLevel)),
+            new Entry("PvPTech Level: " + globalTechLevel(), "Đổi một lần, áp dụng cho TẤT CẢ kỹ thuật PvP (Mace, Spear, Ely Mace, Ely Spear, Cart...) và mọi bot", () -> setGlobalTechLevel(next(globalTechLevel()))),
             new Entry("Mode MACE: " + (globalModeEnabled("mace") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("mace")),
             new Entry("Mode SPEAR: " + (globalModeEnabled("spear") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("spear")),
             new Entry("Mode CART: " + (globalModeEnabled("cart") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("cart")),
