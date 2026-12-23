@@ -66,7 +66,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     enum Cat {
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
-        PLUGINS("Plugins", "item/nether_star"), BOTS("Bots", "item/goat_horn");
+        PLUGINS("SMP Modes", "item/nether_star"), BOTS("Bots", "item/goat_horn");
         final String title, sprite;
         Cat(String t, String s) { title = t; sprite = s; }
     }
