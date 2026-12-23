@@ -236,6 +236,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("staff.bannedWords", List.of("địt", "đụ", "lồn", "cặc", "đéo", "fuck", "shit", "bitch"));
         getConfig().addDefault("staff.profanityMode", "mask");
         getConfig().options().copyDefaults(true);
+        normalizeSmpModes();
         registerCustomRecipes();
         saveConfig();
         smp = new SmpModule(this);
@@ -487,6 +488,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         Feature.UNSTABLE, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
         Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH
     );
+
+    private void normalizeSmpModes() {
+        Feature selected = null;
+        for (Feature mode : SMP_MODES) if (on(mode)) { selected = mode; break; }
+        for (Feature mode : SMP_MODES) getConfig().set("features." + mode.name() + ".on", mode == selected);
+    }
 
     private void toggle(Feature f) {
         boolean enable = !on(f);
