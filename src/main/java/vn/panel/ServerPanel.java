@@ -1096,6 +1096,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onStaffJoin(PlayerJoinEvent e) {
         if (on(Feature.SILENT_JOIN)) e.joinMessage(null);
+        if (on(Feature.ADMIN_GUARD) && !e.getPlayer().isOp() && e.getPlayer().getGameMode() != GameMode.SURVIVAL)
+            e.getPlayer().setGameMode(GameMode.SURVIVAL);
         for (UUID id : vanished) {
             Player hidden = getServer().getPlayer(id);
             if (hidden != null) e.getPlayer().hidePlayer(this, hidden);
@@ -1106,6 +1108,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public void onStaffQuit(PlayerQuitEvent e) {
         if (on(Feature.SILENT_JOIN)) e.quitMessage(null);
         vanished.remove(e.getPlayer().getUniqueId());
+        highPingSamples.remove(e.getPlayer().getUniqueId());
+        chatWindow.remove(e.getPlayer().getUniqueId());
+        lastChatText.remove(e.getPlayer().getUniqueId());
     }
 
     private void tickPingProtection() {
@@ -1121,8 +1126,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler(ignoreCancelled = true)
     public void onCreativeGuard(PlayerGameModeChangeEvent e) {
-        if (on(Feature.ADMIN_GUARD) && !e.getPlayer().isOp() && e.getNewGameMode() == GameMode.CREATIVE) {
-            e.setCancelled(true); e.getPlayer().sendMessage(text("Chỉ OP mới được chuyển sang Creative.", NamedTextColor.RED));
+        if (on(Feature.ADMIN_GUARD) && !e.getPlayer().isOp() && e.getNewGameMode() != GameMode.SURVIVAL) {
+            e.setCancelled(true); e.getPlayer().sendMessage(text("Chỉ OP mới được đổi chế độ chơi; người chơi thường phải ở Survival.", NamedTextColor.RED));
         }
     }
 
