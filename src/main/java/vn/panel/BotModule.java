@@ -27,7 +27,7 @@ import org.bukkit.entity.minecart.ExplosiveMinecart;
 
 import java.util.*;
 
-final class BotModule implements Listener, CommandExecutor {
+final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private final JavaPlugin plugin;
     private final KitManager kits;
@@ -116,6 +116,7 @@ final class BotModule implements Listener, CommandExecutor {
         Level techLevel = Level.NORMAL;
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
+        boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled;
         ItemStack head, shirt;
             }
 
@@ -168,6 +169,7 @@ final class BotModule implements Listener, CommandExecutor {
             bot.level = s.level;
             bot.mode = s.mode;
             bot.techLevel = s.techLevel;
+            applyModeFlags(bot);
             configureDefaultTechniques(bot);
             bot.apples = s.level.apples;
             bot.bow = s.bow && setting("useBows");
@@ -276,7 +278,7 @@ final class BotModule implements Listener, CommandExecutor {
         Player followTarget = bot.followTarget == null ? null : getServer().getPlayer(bot.followTarget);
         if (followTarget != null && followTarget.isOnline() && followTarget.getWorld().equals(mob.getWorld())) {
             double followDistance = mob.getLocation().distanceSquared(followTarget.getLocation());
-            if (followDistance > 9) {
+            if (followDistance > 2.25) {
                 face(bot, followTarget);
                 walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), followDistance > 36);
                 return;
@@ -312,7 +314,7 @@ final class BotModule implements Listener, CommandExecutor {
             Player owner = getServer().getPlayer(bot.owner);
             Settings s = settings.get(bot.owner);
             if (owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
-                    && owner.getLocation().distanceSquared(mob.getLocation()) > 16) {
+                    && owner.getLocation().distanceSquared(mob.getLocation()) > 2.25) {
                 if (lookTarget == null) face(bot, owner);
                 walk(bot, 1f, 0f, swim, true);
             } else {
@@ -372,27 +374,41 @@ final class BotModule implements Listener, CommandExecutor {
         }
     }
 
-    private void configureDefaultTechniques(Bot bot) {
-        switch (bot.mode) {
-            case MACE -> bot.techniques.addAll(EnumSet.of(Technique.STUN_SLAM, Technique.MACE_SWAP, Technique.JUMP_RESET));
-            case SPEAR -> bot.techniques.addAll(EnumSet.of(Technique.SPEAR_REACH, Technique.SPEAR_SWAP, Technique.JUMP_RESET));
-            case ELY -> bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.ELY_SPEAR, Technique.JUMP_RESET));
-            case PEARL -> bot.techniques.add(Technique.JUMP_RESET);
-            case CART -> bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
-            case SWORD -> { }
+    private boolean globalModeEnabled(String key) { return plugin.getConfig().getBoolean("bot.modes." + key, false); }
+
+    private void applyModeFlags(Bot bot) {
+        bot.maceEnabled = globalModeEnabled("mace");
+        bot.spearEnabled = globalModeEnabled("spear");
+        bot.cartEnabled = globalModeEnabled("cart");
+        bot.elyEnabled = globalModeEnabled("ely");
+    }
+
+    private void applyGlobalModes() {
+        for (Bot bot : bots.values()) {
+            applyModeFlags(bot);
+            if (bot.maceEnabled) bot.techniques.addAll(EnumSet.of(Technique.STUN_SLAM, Technique.MACE_SWAP, Technique.JUMP_RESET));
+            if (bot.spearEnabled) bot.techniques.addAll(EnumSet.of(Technique.SPEAR_REACH, Technique.SPEAR_SWAP, Technique.JUMP_RESET));
+            if (bot.elyEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.ELY_SPEAR, Technique.JUMP_RESET));
+            if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
+            equipModeItems(bot);
         }
+    }
+
+    private void configureDefaultTechniques(Bot bot) {
+        if (bot.maceEnabled) bot.techniques.addAll(EnumSet.of(Technique.STUN_SLAM, Technique.MACE_SWAP, Technique.JUMP_RESET));
+        if (bot.spearEnabled) bot.techniques.addAll(EnumSet.of(Technique.SPEAR_REACH, Technique.SPEAR_SWAP, Technique.JUMP_RESET));
+        if (bot.elyEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.ELY_SPEAR, Technique.JUMP_RESET));
+        if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
+        if (bot.mode == CombatMode.PEARL) bot.techniques.add(Technique.JUMP_RESET);
     }
 
     private void equipModeItems(Bot bot) {
         Player p = bot.mob;
-        switch (bot.mode) {
-            case MACE -> addIfAvailable(p, "MACE", 1);
-            case SPEAR -> addBestSpear(p);
-            case ELY -> { addIfAvailable(p, "ELYTRA", 1); addIfAvailable(p, "MACE", 1); addBestSpear(p); }
-            case PEARL -> addIfAvailable(p, "ENDER_PEARL", 8);
-            case CART -> { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
-            case SWORD -> { }
-        }
+        if (bot.maceEnabled || bot.elyEnabled) addIfAvailable(p, "MACE", 1);
+        if (bot.spearEnabled || bot.elyEnabled) addBestSpear(p);
+        if (bot.elyEnabled) addIfAvailable(p, "ELYTRA", 1);
+        if (bot.cartEnabled) { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
+        if (bot.mode == CombatMode.PEARL) addIfAvailable(p, "ENDER_PEARL", 8);
     }
 
     private void addIfAvailable(Player player, String materialName, int amount) {
@@ -432,7 +448,7 @@ final class BotModule implements Listener, CommandExecutor {
             return true;
         }
 
-        if (bot.mode == CombatMode.MACE || (bot.mode == CombatMode.ELY && hasTechnique(bot, Technique.ELY_MACE))) {
+        if (bot.maceEnabled || (bot.elyEnabled && hasTechnique(bot, Technique.ELY_MACE))) {
             Material mace = Material.matchMaterial("MACE");
             if (mace != null && mob.getInventory().contains(mace)) {
                 if (!hasTechnique(bot, Technique.MACE_SWAP) || bot.macePhase > 0) hold(mob, mace);
@@ -456,7 +472,7 @@ final class BotModule implements Listener, CommandExecutor {
             }
         }
 
-        if (bot.mode == CombatMode.SPEAR || (bot.mode == CombatMode.ELY && hasTechnique(bot, Technique.ELY_SPEAR))) {
+        if (bot.spearEnabled || (bot.elyEnabled && hasTechnique(bot, Technique.ELY_SPEAR))) {
             Material spear = bestSpear();
             if (spear != null && mob.getInventory().contains(spear)) {
                 boolean useSpear = !hasTechnique(bot, Technique.SPEAR_SWAP) || dist > 3.2;
@@ -477,7 +493,7 @@ final class BotModule implements Listener, CommandExecutor {
             }
         }
 
-        if (bot.mode == CombatMode.ELY && mob.getInventory().contains(Material.ELYTRA) && dist > 7) {
+        if (bot.elyEnabled && mob.getInventory().contains(Material.ELYTRA) && dist > 7) {
             mob.getEquipment().setChestplate(new ItemStack(Material.ELYTRA)); face(bot, enemy);
             if (mob.isOnGround()) {
                 Vector launch = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).normalize();
@@ -491,7 +507,7 @@ final class BotModule implements Listener, CommandExecutor {
             return true;
         }
 
-        if (bot.mode == CombatMode.CART) {
+        if (bot.cartEnabled) {
             boolean crossbow = hasTechnique(bot, Technique.CART_CROSSBOW);
             boolean bow = hasTechnique(bot, Technique.CART_BOW);
             if (dist > 7 && mob.hasLineOfSight(enemy) && bot.cooldown <= 0 && (crossbow || bow)) {
@@ -761,8 +777,9 @@ final class BotModule implements Listener, CommandExecutor {
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
             sender.sendMessage("§e/kz namepool list|add <name>|remove <name>|clear");
-            sender.sendMessage("§e/kz mode <mode> <level> | mode <bot> <mode> <level>");
-            sender.sendMessage("§e/kz pvptech <bot> <technique> <on|off> [level] | pvptech list");
+            sender.sendMessage("§e/kz modes: bật/tắt mace|spear|cart|ely trong settings chung");
+            sender.sendMessage("§e/kz pvptech list");
+
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
@@ -1060,6 +1077,49 @@ final class BotModule implements Listener, CommandExecutor {
         return null;
     }
 
+    private void toggleGlobalMode(String mode) {
+        plugin.getConfig().set("bot.modes." + mode, !globalModeEnabled(mode));
+        plugin.saveConfig();
+        applyGlobalModes();
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!command.getName().equalsIgnoreCase("kz")) return Collections.emptyList();
+        List<String> options;
+        if (args.length == 1) {
+            options = List.of("help", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
+                    "follow", "goto", "look", "settings", "mode", "pvptech", "createkit", "updatekit",
+                    "deletekit", "renamekit", "kiticon", "givekit", "givekitall", "givekitid",
+                    "givekitallid", "getkitid", "randomgear", "namepool");
+        } else {
+            String sub = args[0].toLowerCase(Locale.ROOT);
+            options = switch (sub) {
+                case "view" -> args.length == 2 ? List.of("inventory", "enderchest") : botNames();
+                case "kill", "follow", "look", "goto", "givekit", "givekitid", "randomgear" -> args.length == 2 ? botNames() : (sub.equals("follow") || sub.equals("look") ? onlineNamesAndStop() : Collections.emptyList());
+                case "movement" -> List.of("freeze", "unfreeze");
+                case "mode" -> args.length == 2 ? Arrays.stream(CombatMode.values()).map(Enum::name).toList() : List.of("EASY", "NORMAL", "HARD", "PERFECT");
+                case "pvptech" -> args.length == 2 ? List.of("list") : args.length == 3 ? Arrays.stream(Technique.values()).map(Enum::name).toList() : List.of("on", "off");
+                case "settings" -> args.length == 2 ? List.of("list", "count", "team", "level", "gear", "follow", "bow", "autoTarget", "targetPlayers", "targetBots", "targetMobs", "retreat", "attackRange") : List.of("true", "false");
+                case "namepool" -> args.length == 2 ? List.of("list", "add", "remove", "clear") : Collections.emptyList();
+                case "deletekit", "givekit" -> kits.names();
+                default -> Collections.emptyList();
+            };
+        }
+        String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
+        return options.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
+    }
+
+    private List<String> botNames() {
+        return bots.values().stream().map(b -> b.mob.getName()).toList();
+    }
+
+    private List<String> onlineNamesAndStop() {
+        List<String> names = new ArrayList<>(getServer().getOnlinePlayers().stream().map(Player::getName).toList());
+        names.add("stop");
+        return names;
+    }
+
     record Entry(String label, String info, Runnable click) {}
 
     List<Entry> entries(Player p) {
@@ -1071,8 +1131,11 @@ final class BotModule implements Listener, CommandExecutor {
             new Entry("Đội bot: " + s.botTeam, "Bấm để đổi", () -> s.botTeam = next(s.botTeam)),
             new Entry("Đội của bạn: " + mine, "Bấm để đổi", () -> teams.put(p.getUniqueId(), next(mine))),
             new Entry("Độ khó: " + s.level, "Bấm để đổi", () -> s.level = next(s.level)),
-            new Entry("PvP Mode: " + s.mode, "SWORD / MACE / SPEAR / ELY / PEARL / CART", () -> s.mode = next(s.mode)),
             new Entry("PvPTech Level: " + s.techLevel, "EASY / NORMAL / HARD / PERFECT", () -> s.techLevel = next(s.techLevel)),
+            new Entry("Mode MACE: " + (globalModeEnabled("mace") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("mace")),
+            new Entry("Mode SPEAR: " + (globalModeEnabled("spear") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("spear")),
+            new Entry("Mode CART: " + (globalModeEnabled("cart") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("cart")),
+            new Entry("Mode ELY: " + (globalModeEnabled("ely") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("ely")),
             new Entry("Trang bị: " + s.gear, "Bấm để đổi", () -> s.gear = next(s.gear)),
             new Entry("Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa", () -> s.bow = !s.bow),
             new Entry("Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch", () -> s.follow = !s.follow),
