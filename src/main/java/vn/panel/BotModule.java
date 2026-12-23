@@ -290,6 +290,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     bot.jumpResetTicks = 0;
                 } else bot.jumpResetTicks--;
             }
+            // Combat AI có thể vừa chọn kiếm/khiên/đồ hồi máu; ép tay bot rỗng
+            // trong toàn bộ trạng thái tàng hình, không chỉ lúc vừa thổi tù và.
+            if (Boolean.FALSE.equals(hornState.get(bot.team))) {
+                mob.clearActiveItem();
+                mob.getEquipment().setItemInMainHand(new ItemStack(Material.AIR));
+                mob.getEquipment().setItemInOffHand(new ItemStack(Material.AIR));
+            }
             bot.fake.doTick();
         }
     }
@@ -685,6 +692,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (armored) {
             bot.mob.removePotionEffect(PotionEffectType.INVISIBILITY);
             wear(bot);
+            // Khôi phục vũ khí sau khi thoát chế độ tàng hình.
+            eq.setItemInMainHand(new ItemStack(bot.sword));
+            eq.setItemInOffHand(new ItemStack(Material.AIR));
             if (!setting("usePotions")) return;
             throwPotion(bot, Color.RED,
                     new PotionEffect(PotionEffectType.STRENGTH, 90 * 20, 0),
@@ -695,6 +705,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             eq.setChestplate(null);
             eq.setLeggings(null);
             eq.setBoots(null);
+            // Tàng hình: tuyệt đối không cầm vật phẩm ở tay chính hoặc tay phụ.
+            bot.mob.clearActiveItem();
+            eq.setItemInMainHand(new ItemStack(Material.AIR));
+            eq.setItemInOffHand(new ItemStack(Material.AIR));
             if (setting("usePotions")) throwPotion(bot, Color.GRAY,
                     new PotionEffect(PotionEffectType.INVISIBILITY, 180 * 20, 0));
         }
