@@ -1,6 +1,13 @@
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:
+  # Cài đặt mặc định khi người chơi mở menu Bots lần đầu
+  count: 3
+  team: BLUE
+  level: PERFECT
+  gear: DIAMOND
+  follow: true
+  bow: true
   equipArmor: true
   usePotions: true
   useBows: true
