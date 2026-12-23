@@ -181,6 +181,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Set<UUID> mentionEnabled = ConcurrentHashMap.newKeySet();
     private final Set<UUID> coordsEnabled = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Inventory> doubleEnderInventories = new ConcurrentHashMap<>();
+    private final Map<UUID, String> onlinePlayerNames = new ConcurrentHashMap<>();
     private NamespacedKey villagerItemKey;
     private NamespacedKey villagerDiscountKey;
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
@@ -220,6 +221,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         smp = new SmpModule(this);
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
+        for (Player online : getServer().getOnlinePlayers()) {
+            lastActivity.put(online.getUniqueId(), System.currentTimeMillis());
+            onlinePlayerNames.put(online.getUniqueId(), online.getName());
+            mentionEnabled.add(online.getUniqueId());
+        }
         getServer().getScheduler().runTaskTimer(this, this::tickPlayerUtilities, 20L, 20L);
         getServer().getOnlinePlayers().forEach(smp::setup);
     }
@@ -302,7 +308,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private boolean storageInventory(Inventory inventory) {
-        return inventory != null && (inventory.getType() == InventoryType.ENDER_CHEST
+        return inventory != null && (doubleEnderInventories.containsValue(inventory)
+            || inventory.getType() == InventoryType.ENDER_CHEST
             || inventory.getHolder() instanceof org.bukkit.block.Container
             || inventory.getType() == InventoryType.SHULKER_BOX);
     }
@@ -1028,7 +1035,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         for (Player p : getServer().getOnlinePlayers()) {
             UUID id = p.getUniqueId();
             long idle = now - lastActivity.getOrDefault(id, now);
-            boolean afk = on(Feature.AFK_PROTECTION) && idle >= value(Feature.AFK_PROTECTION) * 60_000L;
+            boolean afk = (on(Feature.AFK_PROTECTION) || on(Feature.AFK_KICK))
+                && idle >= value(Feature.AFK_PROTECTION) * 60_000L;
             if (afk && on(Feature.AFK_KICK)) {
                 p.kick(Component.text("Bạn đã bị kick vì AFK quá lâu.", NamedTextColor.RED));
                 continue;
@@ -1055,21 +1063,24 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         markActive(e.getPlayer());
         if (!on(Feature.MENTIONS)) return;
         String raw = PlainTextComponentSerializer.plainText().serialize(e.message());
-        for (Player target : getServer().getOnlinePlayers()) {
-            if (target.equals(e.getPlayer()) || !mentionEnabled.contains(target.getUniqueId())) continue;
-            String pattern = "(?i)(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(target.getName()) + "(?![A-Za-z0-9_])";
+        for (var entry : onlinePlayerNames.entrySet()) {
+            UUID targetId = entry.getKey();
+            String targetName = entry.getValue();
+            if (targetId.equals(e.getPlayer().getUniqueId()) || !mentionEnabled.contains(targetId)) continue;
+            String pattern = "(?i)(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(targetName) + "(?![A-Za-z0-9_])";
             if (java.util.regex.Pattern.compile(pattern).matcher(raw).find()) {
                 getServer().getScheduler().runTask(this, () -> {
-                    if (target.isOnline()) target.playSound(target.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.5f);
+                    Player target = getServer().getPlayer(targetId);
+                    if (target != null) target.playSound(target.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.5f);
                 });
             }
         }
         e.renderer((source, displayName, message, viewer) -> {
             Component rendered = message;
-            for (Player target : getServer().getOnlinePlayers()) {
-                String pattern = "(?i)(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(target.getName()) + "(?![A-Za-z0-9_])";
+            for (String targetName : onlinePlayerNames.values()) {
+                String pattern = "(?i)(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(targetName) + "(?![A-Za-z0-9_])";
                 rendered = rendered.replaceText(net.kyori.adventure.text.TextReplacementConfig.builder()
-                    .match(pattern).replacement(Component.text(target.getName(), NamedTextColor.AQUA)
+                    .match(pattern).replacement(Component.text(targetName, NamedTextColor.AQUA)
                         .decorate(TextDecoration.BOLD)).build());
             }
             return displayName.append(Component.text(": ", NamedTextColor.GRAY)).append(rendered);
@@ -1215,6 +1226,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         lastActivity.put(e.getPlayer().getUniqueId(), System.currentTimeMillis());
+        onlinePlayerNames.put(e.getPlayer().getUniqueId(), e.getPlayer().getName());
         mentionEnabled.add(e.getPlayer().getUniqueId());
         nightVision(e.getPlayer());
         removeBanned(e.getPlayer());
@@ -1404,6 +1416,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
         lastActivity.remove(p.getUniqueId());
+        onlinePlayerNames.remove(p.getUniqueId());
         coordsEnabled.remove(p.getUniqueId());
         mentionEnabled.remove(p.getUniqueId());
         Inventory ender = doubleEnderInventories.remove(p.getUniqueId());
