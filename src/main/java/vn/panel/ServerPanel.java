@@ -165,7 +165,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         INFUSE(Cat.PLUGINS, Material.BREWING_STAND, "Infuse SMP", "Một ô Primary, một ô Support và Spark", "giây", 5, 10, 15, 20, 30),
         STRENGTH(Cat.PLUGINS, Material.DIAMOND_SWORD, "Strength SMP", "Season 4: giết tăng, chết giảm; giới hạn -3 đến +5", "điểm/kill", 1, 2, 3),
         LIFESTEAL(Cat.PLUGINS, Material.RED_DYE, "Lifesteal SMP", "Giết cướp tim, hết tim bị loại", "tim/kill", 1, 2, 3),
-        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng #1–#20, hạng cao có nhiều tim", "HP/bậc", 1, 2, 3);
+        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng #1–#20, hạng cao có nhiều tim", "HP/bậc", 1, 2, 3),
+        TRIM(Cat.PLUGINS, Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE, "Trim SMP", "Rèn kiếm bằng khuôn giáp; mỗi khuôn có kỹ năng riêng", "giây hồi chiêu", 15, 30, 45, 60, 90),
+        LEVEL(Cat.PLUGINS, Material.EXPERIENCE_BOTTLE, "Level SMP", "Cấp độ quyết định máu; chết mất cấp, người hạ gục nhận cấp", "cấp khởi đầu", 5, 10, 15, 20);
         final Cat cat; final Material icon; final String title, info, unit; final int[] values;
         Feature(Cat c, Material i, String t, String d) { this(c, i, t, d, null); }
         Feature(Cat c, Material i, String t, String d, String u, int... v) {
@@ -236,10 +238,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("staff.bannedWords", List.of("địt", "đụ", "lồn", "cặc", "đéo", "fuck", "shit", "bitch"));
         getConfig().addDefault("staff.profanityMode", "mask");
         getConfig().options().copyDefaults(true);
-        normalizeSmpModes();
         registerCustomRecipes();
         saveConfig();
         smp = new SmpModule(this);
+        smp.registerTrimRecipes();
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
         for (Player online : getServer().getOnlinePlayers()) {
@@ -371,6 +373,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("ability")) {
+            if (!(sender instanceof Player player)) { sender.sendMessage("Lệnh này chỉ dùng trong game."); return true; }
+            smp.activateTrim(player);
+            return true;
+        }
         if (cmd.getName().equalsIgnoreCase("smp")) {
             if (args.length == 3 && args[0].equalsIgnoreCase("infuse") && sender instanceof Player player) {
                 if (!smp.setInfusions(player, args[1], args[2])) sender.sendMessage("§cKhông hợp lệ. Dùng hai hiệu ứng khác nhau trong danh sách Infuse khi chế độ đang bật.");
@@ -511,25 +518,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     private static final List<Feature> SMP_MODES = List.of(
         Feature.UNSTABLE, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
-        Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH
+        Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH, Feature.TRIM, Feature.LEVEL
     );
-
-    private void normalizeSmpModes() {
-        Feature selected = null;
-        for (Feature mode : SMP_MODES) if (on(mode)) { selected = mode; break; }
-        for (Feature mode : SMP_MODES) getConfig().set("features." + mode.name() + ".on", mode == selected);
-    }
 
     private void toggle(Feature f) {
         boolean enable = !on(f);
-        if (SMP_MODES.contains(f) && enable) {
-            for (Feature mode : SMP_MODES) {
-                if (mode != f && on(mode)) {
-                    getConfig().set("features." + mode.name() + ".on", false);
-                    applyNow(mode);
-                }
-            }
-        }
         getConfig().set("features." + f.name() + ".on", enable);
         saveConfig();
         applyNow(f);
