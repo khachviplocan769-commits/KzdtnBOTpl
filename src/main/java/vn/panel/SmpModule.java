@@ -10,6 +10,18 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.Particle;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.WitherSkull;
+import org.bukkit.entity.Wolf;
+import org.bukkit.util.Vector;
 
 import java.io.File;
 import java.io.IOException;
@@ -19,11 +31,17 @@ final class SmpModule implements Listener {
     private final ServerPanel plugin;
     private final File file;
     private final YamlConfiguration data;
+    private final NamespacedKey itemKey;
+    private final Map<UUID, Long> abilityCooldowns = new HashMap<>();
+    private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
+    private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
+    private static final String[] INFUSIONS = { "EMERALD", "OCEAN", "SPEED", "FIRE", "INVISIBILITY", "THUNDER", "REGENERATION", "FROST", "FEATHER", "HASTE", "STRENGTH", "HEART" };
 
     SmpModule(ServerPanel plugin) {
         this.plugin = plugin;
         file = new File(plugin.getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
+        itemKey = new NamespacedKey(plugin, "smp_item");
     }
 
     int get(UUID id, String key, int def) { return data.getInt(id + "." + key, def); }
@@ -50,6 +68,8 @@ final class SmpModule implements Listener {
             plugin.on(ServerPanel.Feature.LIFESTEAL) ? (get(id, "hearts", 10) - 10) * 2 : 0);
         modifier(p, Attribute.MAX_HEALTH, "ranked",
             plugin.on(ServerPanel.Feature.RANKED) && rank > 0 ? 21 - rank : 0);
+        if (plugin.on(ServerPanel.Feature.BLISS)) p.sendActionBar(Component.text("Bliss Energy: " + get(id, "energy", 0) + "/10"));
+        if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(id, "hearts", 10) <= 0) p.setGameMode(GameMode.SPECTATOR);
     }
 
     private void modifier(Player p, Attribute attribute, String name, double amount) {
@@ -83,20 +103,157 @@ final class SmpModule implements Listener {
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
         Player victim = e.getPlayer(), killer = victim.getKiller();
-        if (killer == null || killer.equals(victim)) return;
-        UUID v = victim.getUniqueId(), k = killer.getUniqueId();
-        if (plugin.on(ServerPanel.Feature.STRENGTH)) {
-            set(v, "strength", Math.max(-3, get(v, "strength", 0) - 1));
-            set(k, "strength", Math.min(5, get(k, "strength", 0) + 1));
+        UUID v = victim.getUniqueId();
+        if (plugin.on(ServerPanel.Feature.STRENGTH)) set(v, "strength", Math.max(-3, get(v, "strength", 0) - 1));
+        if (plugin.on(ServerPanel.Feature.BLISS)) set(v, "energy", Math.max(0, get(v, "energy", 0) - 1));
+        if (killer != null && !killer.equals(victim)) {
+            UUID k = killer.getUniqueId();
+            if (plugin.on(ServerPanel.Feature.STRENGTH)) set(k, "strength", Math.min(5, get(k, "strength", 0) + 1));
+            if (plugin.on(ServerPanel.Feature.BLISS)) set(k, "energy", Math.min(10, get(k, "energy", 0) + plugin.value(ServerPanel.Feature.BLISS)));
+            if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(v, "hearts", 10) > 0) {
+                set(v, "hearts", get(v, "hearts", 10) - 1);
+                set(k, "hearts", Math.min(20, get(k, "hearts", 10) + 1));
+            }
+            if (plugin.on(ServerPanel.Feature.RANKED)) {
+                int vr = get(v, "rank", 0), kr = get(k, "rank", 0);
+                if (vr > 0 && (kr == 0 || vr < kr)) { set(k, "rank", vr); set(v, "rank", kr); }
+            }
+            if (plugin.on(ServerPanel.Feature.UNSTABLE)) killer.sendMessage(Component.text("Orbital kill confirmed."));
         }
-        if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(v, "hearts", 10) > 0) {
-            set(v, "hearts", get(v, "hearts", 10) - 1);
-            set(k, "hearts", Math.min(20, get(k, "hearts", 10) + 1));
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            setup(victim);
+            if (killer != null && !killer.equals(victim)) setup(killer);
+        });
+    }
+
+    ItemStack createItem(String id) {
+        Material material = id.startsWith("cannon_") ? Material.FISHING_ROD
+            : id.startsWith("gem_") ? Material.AMETHYST_SHARD
+            : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text("SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' '), NamedTextColor.LIGHT_PURPLE));
+        meta.lore(List.of(Component.text("Chuột phải để kích hoạt", NamedTextColor.GRAY)));
+        meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, id.toLowerCase(Locale.ROOT));
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    boolean give(Player target, String id) {
+        String normalized = id.toLowerCase(Locale.ROOT);
+        boolean valid = normalized.matches("cannon_(nuke|stab|wither|dog)")
+            || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
+            || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
+            || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
+        if (!valid) return false;
+        target.getInventory().addItem(createItem(normalized)).values().forEach(left -> target.getWorld().dropItemNaturally(target.getLocation(), left));
+        return true;
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onAbilityUse(PlayerInteractEvent e) {
+        if (!(e.getAction() == Action.RIGHT_CLICK_AIR || e.getAction() == Action.RIGHT_CLICK_BLOCK)) return;
+        ItemStack item = e.getItem();
+        if (item == null || !item.hasItemMeta()) return;
+        String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        if (id == null) return;
+        Player p = e.getPlayer();
+        if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
+        e.setCancelled(true);
+        long now = System.currentTimeMillis();
+        long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
+        int cooldown = id.startsWith("cannon_") ? plugin.value(ServerPanel.Feature.UNSTABLE)
+            : id.startsWith("infuse_") ? plugin.value(ServerPanel.Feature.INFUSE) : 5;
+        if (now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
+        if (id.startsWith("gem_")) {
+            UUID uuid = p.getUniqueId();
+            if (get(uuid, "energy", 0) < 3) { p.sendMessage(Component.text("Cần ít nhất 3 Bliss Energy.")); return; }
+            set(uuid, "energy", get(uuid, "energy", 0) - 3);
+            useGem(p, id.substring(4));
+        } else if (id.startsWith("glitch_")) useGlitch(p, id.substring(7));
+        else if (id.startsWith("infuse_")) useInfusion(p, id.substring(7));
+        else if (id.startsWith("cannon_")) useCannon(p, id.substring(7));
+        abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
+    }
+
+    private boolean activeFor(String id) {
+        if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.UNSTABLE);
+        if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
+        if (id.startsWith("glitch_")) return plugin.on(ServerPanel.Feature.GLITCH);
+        if (id.startsWith("infuse_")) return plugin.on(ServerPanel.Feature.INFUSE);
+        return false;
+    }
+
+    private void useGem(Player p, String gem) {
+        switch (gem.toUpperCase(Locale.ROOT)) {
+            case "ASTRA" -> p.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 60, 1));
+            case "FIRE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 400, 0));
+            case "FLUX" -> p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 300, 2));
+            case "LIFE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 200, 2));
+            case "PUFF" -> p.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 300, 3));
+            case "SPEED" -> p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 400, 3));
+            case "STRENGTH" -> p.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 300, 1));
+            case "WEALTH" -> p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 400, 2));
+            default -> { return; }
         }
-        if (plugin.on(ServerPanel.Feature.RANKED)) {
-            int vr = get(v, "rank", 0), kr = get(k, "rank", 0);
-            if (vr > 0 && (kr == 0 || vr < kr)) { set(k, "rank", vr); set(v, "rank", kr); }
+        p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 30, .5, .7, .5, .03);
+    }
+
+    private void useGlitch(Player p, String glitch) {
+        switch (glitch.toUpperCase(Locale.ROOT)) {
+            case "BLINK", "DASH", "RIFT" -> p.teleport(p.getLocation().add(p.getLocation().getDirection().multiply(glitch.equalsIgnoreCase("BLINK") ? 8 : 4)));
+            case "REWIND" -> p.teleport(p.getWorld().getSpawnLocation());
+            case "BLUE_SCREEN", "SILENCE" -> p.getNearbyEntities(8, 6, 8).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 100, 0)));
+            case "SWAP" -> p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().ifPresent(t -> { Location l=p.getLocation().clone(); p.teleport(t.getLocation()); t.teleport(l); });
+            case "XRAY" -> p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 400, 0));
+            case "VIRUS" -> p.getNearbyEntities(6, 4, 6).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.addPotionEffect(new PotionEffect(PotionEffectType.POISON, 160, 1)));
+            case "PHASE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 160, 0));
+            case "CLONE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 120, 2));
+            case "GRAVITY" -> p.getNearbyEntities(8, 8, 8).forEach(t -> t.setVelocity(new Vector(0, .8, 0)));
+            case "FREEZE", "TIME_STOP" -> p.getNearbyEntities(8, 6, 8).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> { t.setWalkSpeed(0); plugin.getServer().getScheduler().runTaskLater(plugin, () -> { if (t.isOnline()) t.setWalkSpeed(.2f); }, 60L); });
+            case "BOUNCE" -> p.setVelocity(new Vector(0, 1.5, 0));
+            case "SHOCK" -> p.getNearbyEntities(6, 4, 6).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.damage(4, p));
+            case "INVISIBILITY" -> p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 300, 0));
+            case "HEAL" -> p.setHealth(Math.min(p.getMaxHealth(), p.getHealth() + 8));
+            case "FIREWALL" -> p.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 300, 0));
+            case "PULL" -> p.getNearbyEntities(10, 6, 10).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.setVelocity(p.getLocation().toVector().subtract(t.getLocation().toVector()).normalize().multiply(1.4)));
+            case "PUSH" -> p.getNearbyEntities(8, 6, 8).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.setVelocity(t.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(1.5)));
+            default -> { }
         }
-        plugin.getServer().getScheduler().runTask(plugin, () -> { setup(killer); setup(victim); });
+        p.getWorld().spawnParticle(Particle.PORTAL, p.getLocation().add(0, 1, 0), 40, .5, .7, .5, .2);
+    }
+
+    private void useInfusion(Player p, String infusion) {
+        switch (infusion.toUpperCase(Locale.ROOT)) {
+            case "EMERALD" -> p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 400, 1));
+            case "OCEAN" -> p.addPotionEffect(new PotionEffect(PotionEffectType.DOLPHINS_GRACE, 400, 0));
+            case "SPEED" -> p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 400, 1));
+            case "FIRE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 400, 0));
+            case "INVISIBILITY" -> p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 200, 0));
+            case "THUNDER" -> p.getWorld().strikeLightningEffect(p.getTargetBlockExact(32) == null ? p.getLocation().add(p.getLocation().getDirection().multiply(8)) : p.getTargetBlockExact(32).getLocation());
+            case "REGENERATION" -> p.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 200, 1));
+            case "FROST" -> p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 300, 1));
+            case "FEATHER" -> p.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 400, 0));
+            case "HASTE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 400, 2));
+            case "STRENGTH" -> p.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 300, 1));
+            case "HEART" -> p.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 400, 2));
+            default -> { return; }
+        }
+        p.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, p.getLocation().add(0, 1, 0), 35, .5, .7, .5, .04);
+    }
+
+    private void useCannon(Player p, String type) {
+        Block targetBlock = p.getTargetBlockExact(64);
+        Location target = targetBlock == null ? p.getLocation().add(p.getLocation().getDirection().multiply(24)) : targetBlock.getLocation().add(.5, 1, .5);
+        switch (type.toLowerCase(Locale.ROOT)) {
+            case "nuke" -> {
+                for (int i=0;i<9;i++) { Location at=target.clone().add(ThreadLocalRandom.current().nextDouble(-4,5), 24+ThreadLocalRandom.current().nextInt(8), ThreadLocalRandom.current().nextDouble(-4,5)); TNTPrimed t=(TNTPrimed)at.getWorld().spawnEntity(at, EntityType.TNT); t.setFuseTicks(50); t.setYield(5f); t.setSource(p); }
+            }
+            case "stab" -> { Location at=target.clone().add(0,30,0); TNTPrimed t=(TNTPrimed)at.getWorld().spawnEntity(at,EntityType.TNT); t.setFuseTicks(35); t.setYield(8f); t.setSource(p); }
+            case "wither" -> { for(int i=-1;i<=1;i++){ WitherSkull skull=p.launchProjectile(WitherSkull.class); skull.setDirection(target.toVector().subtract(p.getEyeLocation().toVector()).normalize().add(new Vector(i*.08,0,0))); } }
+            case "dog" -> { for(int i=0;i<3;i++){ Wolf wolf=(Wolf)target.getWorld().spawnEntity(target.clone().add(i-1,0,0),EntityType.WOLF); wolf.setAngry(true); wolf.setTarget(p.getTargetEntity(24) instanceof LivingEntity l ? l : null); wolf.setOwner(p); } }
+            default -> { }
+        }
+        p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0,1,0), 40, .5,.5,.5,.08);
     }
 }
