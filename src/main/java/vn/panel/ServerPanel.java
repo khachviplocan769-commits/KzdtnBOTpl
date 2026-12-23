@@ -186,7 +186,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     record Row(Component name, String info, Runnable open, Feature feature) {}
 
     private static final int PER_PAGE = 7;
-    private static final TextColor ACCENT = TextColor.color(0xA78BFA);
+    private static final TextColor ACCENT = TextColor.color(0xFFD43B);
     private static final String[] FILTERS = {"Tất cả", "Bật", "Tắt", "Yêu thích"};
     private final Map<UUID, View> views = new HashMap<>();
     private final Set<UUID> frozen = new HashSet<>(), vanished = new HashSet<>();
@@ -701,13 +701,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
 
         String heading = v.pick.isEmpty() ? v.cat.title : "Chọn người chơi";
-        DialogBase base = DialogBase.builder(icon("item/nether_star", "KzdtnBOTpl  ›  " + heading, ACCENT))
+        DialogBase base = DialogBase.builder(icon("item/lightning_rod", "⚡ KZDTN PANEL  ›  " + heading, ACCENT))
             .pause(false)
             .canCloseWithEscape(true)
             .afterAction(DialogBase.DialogAfterAction.NONE)
             .body(List.of(DialogBody.plainMessage(Component.text(active + " / " + Feature.values().length
                 + " chức năng đang bật  ·  TPS " + String.format("%.1f", Math.min(20.0, getServer().getTPS()[0])),
-                NamedTextColor.GRAY), 390)))
+                NamedTextColor.GOLD), 390)))
             .inputs(List.of(DialogInput.text("q", Component.text("Tìm chức năng")).width(300).initial(v.search).maxLength(32).build()))
             .build();
         ActionButton close = ActionButton.create(Component.text("✕ Đóng"), null, 100,
