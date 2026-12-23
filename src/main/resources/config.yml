@@ -1,6 +1,10 @@
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:
+  # Giảm tải AI: bot ra quyết định mỗi 2 tick; quét mục tiêu dùng cache 5 tick.
+  performance:
+    ai-interval-ticks: 2
+    target-refresh-ticks: 5
   # Cài đặt mặc định khi người chơi mở menu Bots lần đầu
   count: 3
   team: BLUE
