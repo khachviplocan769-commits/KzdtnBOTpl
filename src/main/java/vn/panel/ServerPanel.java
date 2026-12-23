@@ -27,6 +27,7 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.time.Duration;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
@@ -833,6 +834,40 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
     }
 
+    private Map<String, Object> serializeMerchantRecipe(MerchantRecipe recipe) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("result", recipe.getResult());
+        data.put("ingredients", recipe.getIngredients());
+        data.put("uses", recipe.getUses());
+        data.put("maxUses", recipe.getMaxUses());
+        data.put("experienceReward", recipe.hasExperienceReward());
+        data.put("villagerExperience", recipe.getVillagerExperience());
+        data.put("priceMultiplier", recipe.getPriceMultiplier());
+        data.put("demand", recipe.getDemand());
+        data.put("specialPrice", recipe.getSpecialPrice());
+        return data;
+    }
+
+    @SuppressWarnings("unchecked")
+    private MerchantRecipe deserializeMerchantRecipe(Map<String, Object> data) {
+        ItemStack result = (ItemStack) data.get("result");
+        if (result == null) throw new IllegalArgumentException("Missing villager trade result");
+        MerchantRecipe recipe = new MerchantRecipe(result, ((Number) data.getOrDefault("uses", 0)).intValue(),
+            ((Number) data.getOrDefault("maxUses", 12)).intValue(),
+            (Boolean) data.getOrDefault("experienceReward", true),
+            ((Number) data.getOrDefault("villagerExperience", 0)).intValue(),
+            ((Number) data.getOrDefault("priceMultiplier", 0.05f)).floatValue());
+        Object rawIngredients = data.get("ingredients");
+        if (rawIngredients instanceof List<?> list) {
+            List<ItemStack> ingredients = list.stream().filter(ItemStack.class::isInstance)
+                .map(ItemStack.class::cast).toList();
+            recipe.setIngredients(ingredients);
+        }
+        recipe.setDemand(((Number) data.getOrDefault("demand", 0)).intValue());
+        recipe.setSpecialPrice(((Number) data.getOrDefault("specialPrice", 0)).intValue());
+        return recipe;
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onVillagerPickup(PlayerInteractEntityEvent e) {
         if (!on(Feature.VILLAGER_PICKUP) || !(e.getRightClicked() instanceof Villager villager)) return;
@@ -847,7 +882,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().set(path + ".experience", villager.getVillagerExperience());
         getConfig().set(path + ".adult", villager.isAdult());
         if (villager.customName() != null) getConfig().set(path + ".name", PlainTextComponentSerializer.plainText().serialize(villager.customName()));
-        getConfig().set(path + ".recipes", villager.getRecipes().stream().map(MerchantRecipe::serialize).toList());
+        getConfig().set(path + ".recipes", villager.getRecipes().stream().map(this::serializeMerchantRecipe).toList());
         saveConfig();
         ItemStack item = new ItemStack(Material.VILLAGER_SPAWN_EGG);
         ItemMeta meta = item.getItemMeta();
@@ -1123,7 +1158,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         for (Map<?, ?> raw : data.getMapList("recipes")) {
                             Map<String, Object> recipeData = new HashMap<>();
                             raw.forEach((key, value) -> recipeData.put(String.valueOf(key), value));
-                            recipes.add(MerchantRecipe.deserialize(recipeData));
+                            recipes.add(deserializeMerchantRecipe(recipeData));
                         }
                         villager.setRecipes(recipes);
                     } catch (IllegalArgumentException ex) {
