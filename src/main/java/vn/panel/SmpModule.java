@@ -1,6 +1,7 @@
 package vn.panel;
 
 import org.bukkit.*;
+import org.bukkit.block.Block;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -26,6 +27,9 @@ import org.bukkit.util.Vector;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 
 final class SmpModule implements Listener {
     private final ServerPanel plugin;
@@ -250,8 +254,8 @@ final class SmpModule implements Listener {
                 for (int i=0;i<9;i++) { Location at=target.clone().add(ThreadLocalRandom.current().nextDouble(-4,5), 24+ThreadLocalRandom.current().nextInt(8), ThreadLocalRandom.current().nextDouble(-4,5)); TNTPrimed t=(TNTPrimed)at.getWorld().spawnEntity(at, EntityType.TNT); t.setFuseTicks(50); t.setYield(5f); t.setSource(p); }
             }
             case "stab" -> { Location at=target.clone().add(0,30,0); TNTPrimed t=(TNTPrimed)at.getWorld().spawnEntity(at,EntityType.TNT); t.setFuseTicks(35); t.setYield(8f); t.setSource(p); }
-            case "wither" -> { for(int i=-1;i<=1;i++){ WitherSkull skull=p.launchProjectile(WitherSkull.class); skull.setDirection(target.toVector().subtract(p.getEyeLocation().toVector()).normalize().add(new Vector(i*.08,0,0))); } }
-            case "dog" -> { for(int i=0;i<3;i++){ Wolf wolf=(Wolf)target.getWorld().spawnEntity(target.clone().add(i-1,0,0),EntityType.WOLF); wolf.setAngry(true); wolf.setTarget(p.getTargetEntity(24) instanceof LivingEntity l ? l : null); wolf.setOwner(p); } }
+            case "wither" -> { for(int i=-1;i<=1;i++){ WitherSkull skull=p.launchProjectile(WitherSkull.class); skull.setVelocity(target.toVector().subtract(p.getEyeLocation().toVector()).normalize().add(new Vector(i*.08,0,0)).multiply(1.6)); } }
+            case "dog" -> { for(int i=0;i<3;i++){ Wolf wolf=(Wolf)target.getWorld().spawnEntity(target.clone().add(i-1,0,0),EntityType.WOLF); wolf.setAngry(true); wolf.setTarget(p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance).map(Player.class::cast).filter(t -> !t.equals(p)).findFirst().orElse(null)); wolf.setOwner(p); } }
             default -> { }
         }
         p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0,1,0), 40, .5,.5,.5,.08);
