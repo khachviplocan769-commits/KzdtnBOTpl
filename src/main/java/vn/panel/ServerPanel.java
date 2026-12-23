@@ -365,6 +365,23 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("smp")) {
+            if (!sender.isOp() || !sender.hasPermission("panel.admin")) { sender.sendMessage("§cChỉ OP được dùng lệnh này."); return true; }
+            if (args.length == 3 && args[0].equalsIgnoreCase("give")) {
+                Player target = getServer().getPlayerExact(args[1]);
+                if (target == null) { sender.sendMessage("§cKhông tìm thấy người chơi."); return true; }
+                if (!smp.give(target, args[2])) { sender.sendMessage("§cID không hợp lệ. Ví dụ: cannon_nuke, gem_fire, glitch_blink, infuse_speed."); return true; }
+                sender.sendMessage("§aĐã phát vật phẩm SMP cho " + target.getName() + "."); return true;
+            }
+            if (args.length == 2 && args[0].equalsIgnoreCase("revive")) {
+                Player target = getServer().getPlayerExact(args[1]);
+                if (target == null) { sender.sendMessage("§cNgười chơi cần hồi sinh phải đang online."); return true; }
+                if (!on(Feature.LIFESTEAL)) { sender.sendMessage("§cLifesteal SMP hiện không hoạt động."); return true; }
+                smp.revive(target); sender.sendMessage("§aĐã hồi sinh " + target.getName() + " với 3 tim."); return true;
+            }
+            sender.sendMessage("§e/smp give <player> <cannon_nuke|gem_fire|glitch_blink|infuse_speed>");
+            sender.sendMessage("§e/smp revive <player>"); return true;
+        }
         if (cmd.getName().equalsIgnoreCase("announce")) {
             if (!sender.isOp() || !sender.hasPermission("panel.admin")) { sender.sendMessage("§cChỉ OP được dùng lệnh này."); return true; }
             if (!on(Feature.ANNOUNCE)) { sender.sendMessage("§cThông báo đang tắt trong /panel > Staff."); return true; }
