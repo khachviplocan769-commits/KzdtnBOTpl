@@ -17,6 +17,8 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -45,12 +47,120 @@ final class SmpModule implements Listener {
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
     private static final String[] INFUSIONS = { "EMERALD", "OCEAN", "SPEED", "FIRE", "INVISIBILITY", "THUNDER", "REGENERATION", "FROST", "FEATHER", "HASTE", "STRENGTH", "HEART" };
+    private static final Map<String, Material> TRIM_TEMPLATES = Map.ofEntries(
+        Map.entry("sentry", Material.SENTRY_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("vex", Material.VEX_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("wild", Material.WILD_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("coast", Material.COAST_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("dune", Material.DUNE_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("wayfinder", Material.WAYFINDER_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("raiser", Material.RAISER_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("shaper", Material.SHAPER_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("silence", Material.SILENCE_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("ward", Material.WARD_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("eye", Material.EYE_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("spire", Material.SPIRE_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("flow", Material.FLOW_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("bolt", Material.BOLT_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("tide", Material.TIDE_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("snout", Material.SNOUT_ARMOR_TRIM_SMITHING_TEMPLATE),
+        Map.entry("rib", Material.RIB_ARMOR_TRIM_SMITHING_TEMPLATE), Map.entry("host", Material.HOST_ARMOR_TRIM_SMITHING_TEMPLATE)
+    );
+    private static final List<Material> SWORD_TYPES = List.of(Material.WOODEN_SWORD, Material.STONE_SWORD, Material.IRON_SWORD,
+        Material.GOLDEN_SWORD, Material.DIAMOND_SWORD, Material.NETHERITE_SWORD);
+    private static final List<Material> TRIM_MATERIALS = List.of(Material.AMETHYST_SHARD, Material.COPPER_INGOT,
+        Material.DIAMOND, Material.EMERALD, Material.GOLD_INGOT, Material.IRON_INGOT, Material.LAPIS_LAZULI,
+        Material.NETHERITE_INGOT, Material.QUARTZ, Material.REDSTONE);
 
     SmpModule(ServerPanel plugin) {
         this.plugin = plugin;
         file = new File(plugin.getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
         itemKey = new NamespacedKey(plugin, "smp_item");
+    }
+
+    void registerTrimRecipes() {
+        for (var entry : TRIM_TEMPLATES.entrySet()) {
+            String trim = entry.getKey();
+            for (Material sword : SWORD_TYPES) {
+                ItemStack result = new ItemStack(sword);
+                ItemMeta meta = result.getItemMeta();
+                meta.displayName(Component.text("Trim Sword: " + trim.toUpperCase(Locale.ROOT), NamedTextColor.AQUA));
+                meta.lore(List.of(Component.text("Khuôn: " + trim.toUpperCase(Locale.ROOT), NamedTextColor.GRAY),
+                    Component.text("Chuột phải hoặc /ability để kích hoạt", NamedTextColor.YELLOW)));
+                meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, "trim_sword_" + trim);
+                result.setItemMeta(meta);
+                NamespacedKey key = new NamespacedKey(plugin, "trim_" + trim + "_" + sword.name().toLowerCase(Locale.ROOT));
+                SmithingTransformRecipe recipe = new SmithingTransformRecipe(key, result,
+                    new RecipeChoice.ExactChoice(new ItemStack(entry.getValue())),
+                    new RecipeChoice.MaterialChoice(List.of(sword)),
+                    new RecipeChoice.MaterialChoice(TRIM_MATERIALS), true);
+                plugin.getServer().addRecipe(recipe);
+            }
+        }
+    }
+
+    boolean activateTrim(Player player) {
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        if (!hand.hasItemMeta()) { player.sendMessage(Component.text("Cầm kiếm Trim rồi dùng /ability.", NamedTextColor.RED)); return false; }
+        String id = hand.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        if (id == null || !id.startsWith("trim_sword_")) {
+            player.sendMessage(Component.text("Kiếm đang cầm không có khuôn Trim.", NamedTextColor.RED));
+            return false;
+        }
+        if (!plugin.on(ServerPanel.Feature.TRIM)) {
+            player.sendMessage(Component.text("Trim SMP hiện đang tắt.", NamedTextColor.RED));
+            return false;
+        }
+        long now = System.currentTimeMillis(), until = abilityCooldowns.getOrDefault(player.getUniqueId(), 0L);
+        if (now < until) {
+            player.sendActionBar(Component.text("Trim hồi chiêu: " + ((until - now + 999) / 1000) + " giây."));
+            return false;
+        }
+        useTrim(player, id.substring("trim_sword_".length()));
+        abilityCooldowns.put(player.getUniqueId(), now + plugin.value(ServerPanel.Feature.TRIM) * 1000L);
+        return true;
+    }
+
+    private void useTrim(Player p, String trim) {
+        List<Player> nearby = p.getNearbyEntities(10, 6, 10).stream().filter(Player.class::isInstance)
+            .map(Player.class::cast).filter(t -> !t.equals(p)).toList();
+        switch (trim.toLowerCase(Locale.ROOT)) {
+            case "dune" -> nearby.forEach(t -> {
+                t.setVelocity(p.getLocation().toVector().subtract(t.getLocation().toVector()).normalize().multiply(1.15).setY(.25));
+                t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 1));
+            });
+            case "silence" -> nearby.forEach(t -> {
+                t.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 100, 0));
+                t.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 3));
+                t.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 1));
+            });
+            case "raiser" -> p.setVelocity(p.getLocation().getDirection().multiply(1.2).setY(1.25));
+            case "rib" -> { p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 160, 1)); p.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 100, 1)); }
+            case "shaper" -> { p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 100, 0)); p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 160, 1)); }
+            case "spire" -> p.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 160, 3));
+            case "host" -> {
+                Player target = nearby.stream().findFirst().orElse(null);
+                if (target != null) {
+                    Vex vex = (Vex) p.getWorld().spawnEntity(p.getLocation().add(0, 1, 0), EntityType.VEX);
+                    vex.setTarget(target);
+                    plugin.getServer().getScheduler().runTaskLater(plugin, () -> { if (vex.isValid()) vex.remove(); }, 200L);
+                } else p.sendMessage(Component.text("Không có mục tiêu trong tầm gọi Vex."));
+            }
+            case "wayfinder", "flow" -> p.setVelocity(p.getLocation().getDirection().multiply(trim.equalsIgnoreCase("flow") ? 2.0 : 1.35).setY(.35));
+            case "ward" -> p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 200, 1));
+            case "eye" -> p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 400, 0));
+            case "coast" -> { p.addPotionEffect(new PotionEffect(PotionEffectType.DOLPHINS_GRACE, 200, 1)); p.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, 400, 0)); }
+            case "wild" -> p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 200, 2));
+            case "sentry" -> { p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 160, 0)); p.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 120, 0)); }
+            case "tide" -> nearby.forEach(t -> t.setVelocity(t.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(1.3).setY(.5)));
+            case "vex" -> { p.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 160, 2)); p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 80, 0)); }
+            case "bolt" -> {
+                Block target = p.getTargetBlockExact(24);
+                if (target != null) {
+                    Location strike = target.getLocation().add(.5, 1, .5);
+                    p.getWorld().strikeLightningEffect(strike);
+                    p.getNearbyEntities(4, 4, 4).stream().filter(LivingEntity.class::isInstance)
+                        .map(LivingEntity.class::cast).filter(t -> !t.equals(p)).forEach(t -> t.damage(6, p));
+                }
+            }
+            case "snout" -> p.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 240, 2));
+            default -> p.sendMessage(Component.text("Khuôn Trim chưa có kỹ năng.", NamedTextColor.RED));
+        }
+        p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 28, .5, .7, .5, .03);
+        p.sendMessage(Component.text("Đã kích hoạt " + trim.toUpperCase(Locale.ROOT) + " Trim!", NamedTextColor.AQUA));
     }
 
     int get(UUID id, String key, int def) { return data.getInt(id + "." + key, def); }
@@ -63,6 +173,13 @@ final class SmpModule implements Listener {
 
     void setup(Player p) {
         UUID id = p.getUniqueId();
+        if (plugin.on(ServerPanel.Feature.LEVEL) && !data.getBoolean(id + ".level_initialized", false)) {
+            p.setLevel(plugin.value(ServerPanel.Feature.LEVEL));
+            p.setExp(0f);
+            p.setTotalExperience(0);
+            data.set(id + ".level_initialized", true);
+            saveData();
+        }
         if (plugin.on(ServerPanel.Feature.RANKED) && get(id, "rank", 0) == 0) {
             Set<Integer> used = new HashSet<>();
             for (String k : data.getKeys(false)) used.add(data.getInt(k + ".rank"));
@@ -77,6 +194,8 @@ final class SmpModule implements Listener {
             plugin.on(ServerPanel.Feature.LIFESTEAL) ? (get(id, "hearts", 10) - 10) * 2 : 0);
         modifier(p, Attribute.MAX_HEALTH, "ranked",
             plugin.on(ServerPanel.Feature.RANKED) && rank > 0 ? (21 - rank) * plugin.value(ServerPanel.Feature.RANKED) : 0);
+        modifier(p, Attribute.MAX_HEALTH, "level",
+            plugin.on(ServerPanel.Feature.LEVEL) ? Math.max(2.0, Math.min(40, p.getLevel()) * 2.0) - 20.0 : 0);
         if (plugin.on(ServerPanel.Feature.BLISS)) p.sendActionBar(Component.text("Bliss Energy: " + get(id, "energy", 0) + "/10"));
         if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(id, "hearts", 10) <= 0) {
             data.set(id + ".eliminated", true);
@@ -115,6 +234,8 @@ final class SmpModule implements Listener {
     public void onRespawn(PlayerRespawnEvent e) {
         Player p = e.getPlayer();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (plugin.on(ServerPanel.Feature.LEVEL) && p.getLevel() <= 0) p.setLevel(1);
+            setup(p);
             if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(p.getUniqueId(), "hearts", 10) <= 0) {
                 data.set(p.getUniqueId() + ".eliminated", true);
                 saveData();
@@ -130,8 +251,22 @@ final class SmpModule implements Listener {
         int strengthStep = plugin.on(ServerPanel.Feature.STRENGTH) ? plugin.value(ServerPanel.Feature.STRENGTH) : 0;
         if (strengthStep > 0) set(v, "strength", Math.max(-3, get(v, "strength", 0) - strengthStep));
         if (plugin.on(ServerPanel.Feature.BLISS)) set(v, "energy", Math.max(0, get(v, "energy", 0) - 1));
+        int lostLevels = plugin.on(ServerPanel.Feature.LEVEL) ? Math.max(0, victim.getLevel()) : 0;
+        if (plugin.on(ServerPanel.Feature.LEVEL)) {
+            victim.setLevel(0);
+            victim.setExp(0f);
+            victim.setTotalExperience(0);
+            e.setDroppedExp(0);
+        }
         if (killer != null && !killer.equals(victim)) {
             UUID k = killer.getUniqueId();
+            if (plugin.on(ServerPanel.Feature.LEVEL) && lostLevels > 0) {
+                int gained = Math.min(lostLevels, Math.max(0, 40 - killer.getLevel()));
+                killer.setLevel(killer.getLevel() + gained);
+                killer.setExp(0f);
+                killer.setTotalExperience(0);
+                killer.sendMessage(Component.text("Bạn cướp được " + gained + " cấp Level SMP từ " + victim.getName() + ".", NamedTextColor.GREEN));
+            }
             if (strengthStep > 0) set(k, "strength", Math.min(5, get(k, "strength", 0) + strengthStep));
             if (plugin.on(ServerPanel.Feature.BLISS)) set(k, "energy", Math.min(10, get(k, "energy", 0) + plugin.value(ServerPanel.Feature.BLISS)));
             if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(v, "hearts", 10) > 0) {
@@ -319,6 +454,7 @@ final class SmpModule implements Listener {
         if (id == null) return;
         Player p = e.getPlayer();
         e.setCancelled(true);
+        if (id.startsWith("trim_sword_")) { activateTrim(p); return; }
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
@@ -341,6 +477,7 @@ final class SmpModule implements Listener {
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
         if (id.startsWith("glitch_")) return plugin.on(ServerPanel.Feature.GLITCH);
         if (id.startsWith("infuse_")) return plugin.on(ServerPanel.Feature.INFUSE);
+        if (id.startsWith("trim_sword_")) return plugin.on(ServerPanel.Feature.TRIM);
         return false;
     }
 
