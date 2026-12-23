@@ -290,12 +290,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     bot.jumpResetTicks = 0;
                 } else bot.jumpResetTicks--;
             }
-            // Combat AI có thể vừa chọn kiếm/khiên/đồ hồi máu; ép tay bot rỗng
-            // trong toàn bộ trạng thái tàng hình, không chỉ lúc vừa thổi tù và.
+            // Combat AI có thể vừa chọn vũ khí; đưa bot về slot trống mỗi tick
+            // để không cầm đồ trong toàn bộ trạng thái tàng hình.
             if (Boolean.FALSE.equals(hornState.get(bot.team))) {
-                mob.clearActiveItem();
-                mob.getEquipment().setItemInMainHand(new ItemStack(Material.AIR));
-                mob.getEquipment().setItemInOffHand(new ItemStack(Material.AIR));
+                selectEmptyHandSlot(mob);
+                clearOffhandPreservingItem(mob);
             }
             bot.fake.doTick();
         }
@@ -685,6 +684,43 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         targeted.forEach(t -> raiseShields(t, shooter));
     }
 
+    // Chuyển bot sang hotbar slot trống mà không làm mất vật phẩm đang cầm.
+    private void selectEmptyHandSlot(Player mob) {
+        var inv = mob.getInventory();
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack item = inv.getItem(slot);
+            if (item == null || item.getType().isAir()) {
+                mob.clearActiveItem();
+                inv.setHeldItemSlot(slot);
+                return;
+            }
+        }
+
+        // Nếu hotbar kín, cất vật phẩm tay chính vào ô trống trong túi đồ.
+        ItemStack held = inv.getItemInMainHand();
+        if (held != null && !held.getType().isAir()) {
+            for (int slot = 9; slot < inv.getStorageContents().length; slot++) {
+                ItemStack item = inv.getItem(slot);
+                if (item == null || item.getType().isAir()) {
+                    inv.setItem(slot, held.clone());
+                    inv.setItemInMainHand(new ItemStack(Material.AIR));
+                    return;
+                }
+            }
+        }
+    }
+
+    // Cất vật phẩm tay phụ vào túi đồ; nếu túi đã kín thì thả xuống đất để không còn cầm.
+    private void clearOffhandPreservingItem(Player mob) {
+        ItemStack offhand = mob.getInventory().getItemInOffHand();
+        if (offhand == null || offhand.getType().isAir()) return;
+        Map<Integer, ItemStack> leftovers = mob.getInventory().addItem(offhand.clone());
+        mob.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
+        for (ItemStack leftover : leftovers.values()) {
+            mob.getWorld().dropItemNaturally(mob.getLocation(), leftover);
+        }
+    }
+
     // ---------- Tù và (goat horn) ----------
 
     private void applyHorn(Bot bot, boolean armored) {
@@ -705,10 +741,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             eq.setChestplate(null);
             eq.setLeggings(null);
             eq.setBoots(null);
-            // Tàng hình: tuyệt đối không cầm vật phẩm ở tay chính hoặc tay phụ.
-            bot.mob.clearActiveItem();
-            eq.setItemInMainHand(new ItemStack(Material.AIR));
-            eq.setItemInOffHand(new ItemStack(Material.AIR));
+            // Tàng hình: chuyển sang ô hotbar trống và cất vật phẩm tay phụ.
+            selectEmptyHandSlot(bot.mob);
+            clearOffhandPreservingItem(bot.mob);
             if (setting("usePotions")) throwPotion(bot, Color.GRAY,
                     new PotionEffect(PotionEffectType.INVISIBILITY, 180 * 20, 0));
         }
