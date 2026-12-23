@@ -1,5 +1,2 @@
-# Nút trong mục Bot: "Tên nút": "lệnh không có dấu /"
-# Sửa tại đây nếu bản VexBot của bạn dùng lệnh khác.
-bot-buttons:
-  "Bảng điều khiển VexBot": "vexbot controlpanel"
-  "Lệnh VexBot": "vexbot"
+# Lưu trạng thái chức năng và mục yêu thích
+features: {}

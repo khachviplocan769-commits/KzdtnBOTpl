@@ -1,0 +1,362 @@
+package vn.panel;
+
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.command.*;
+import org.bukkit.entity.*;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.*;
+import org.bukkit.event.inventory.*;
+import org.bukkit.inventory.*;
+import org.bukkit.inventory.meta.*;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
+
+import java.util.*;
+
+final class BotModule implements Listener, CommandExecutor {
+
+    private final JavaPlugin plugin;
+
+    BotModule(JavaPlugin plugin) { this.plugin = plugin; }
+
+    private Server getServer() { return plugin.getServer(); }
+
+    enum Team {
+        RED(NamedTextColor.RED, Color.RED, Material.RED_WOOL),
+        BLUE(NamedTextColor.BLUE, Color.BLUE, Material.BLUE_WOOL),
+        GREEN(NamedTextColor.GREEN, Color.LIME, Material.LIME_WOOL),
+        YELLOW(NamedTextColor.YELLOW, Color.YELLOW, Material.YELLOW_WOOL);
+        final NamedTextColor text; final Color dye; final Material wool;
+        Team(NamedTextColor t, Color d, Material w) { text = t; dye = d; wool = w; }
+    }
+
+    // cooldown: tick giữa 2 đòn; crit: tỉ lệ nhảy chém; apples: số táo vàng
+    enum Level {
+        EASY(20, 0.1, 0, 1.0), NORMAL(14, 0.3, 2, 1.15), HARD(12, 0.6, 4, 1.3);
+        final int cooldown; final double crit; final int apples; final double speed;
+        Level(int c, double cr, int a, double s) { cooldown = c; crit = cr; apples = a; speed = s; }
+    }
+
+    enum Gear {
+        IRON(Material.IRON_SWORD, 15), DIAMOND(Material.DIAMOND_SWORD, 20), NETHERITE(Material.NETHERITE_SWORD, 20);
+        final Material sword; final double armor;
+        Gear(Material s, double a) { sword = s; armor = a; }
+    }
+
+    static final class Settings {
+        int count = 3;
+        Team botTeam = Team.BLUE;
+        Level level = Level.NORMAL;
+        Gear gear = Gear.DIAMOND;
+        boolean follow = true;
+        boolean bow = true;
+    }
+
+    static final class Bot {
+        Zombie mob; UUID owner; Team team; Level level;
+        int cooldown, apples, eating, shootDelay, strafe = 1;
+        boolean bow;
+        Material sword;
+        boolean crit;
+    }
+
+    static final class Menu implements InventoryHolder {
+        Inventory inv;
+        @Override public Inventory getInventory() { return inv; }
+    }
+
+    private static final int MAX_BOTS = 40;
+    private final Map<UUID, Bot> bots = new HashMap<>();
+    private final Map<UUID, Team> teams = new HashMap<>();
+    private final Map<UUID, Settings> settings = new HashMap<>();
+    private final Random random = new Random();
+    private boolean friendlyFire = false;
+
+    void enable() {
+        getServer().getPluginManager().registerEvents(this, plugin);
+        getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 2L);
+    }
+
+    void disable() {
+        bots.values().forEach(b -> b.mob.remove());
+        bots.clear();
+    }
+
+    private Team teamOf(Entity e) {
+        Bot bot = bots.get(e.getUniqueId());
+        if (bot != null) return bot.team;
+        if (e instanceof Player) return teams.getOrDefault(e.getUniqueId(), Team.RED);
+        return null;
+    }
+
+    private Component text(String s, NamedTextColor c) {
+        return Component.text(s, c).decoration(TextDecoration.ITALIC, false);
+    }
+
+    // ---------- Bot ----------
+
+    private void summon(Player owner, Settings s) {
+        int amount = Math.min(s.count, MAX_BOTS - bots.size());
+        for (int i = 0; i < amount; i++) {
+            Location loc = owner.getLocation().add(random.nextDouble() * 4 - 2, 0, random.nextDouble() * 4 - 2);
+            if (!loc.getBlock().isPassable()) loc = owner.getLocation();
+            Bot bot = new Bot();
+            bot.owner = owner.getUniqueId();
+            bot.team = s.botTeam;
+            bot.level = s.level;
+            bot.apples = s.level.apples;
+            bot.bow = s.bow;
+            bot.sword = s.gear.sword;
+            int number = bots.size() + 1;
+            bot.mob = owner.getWorld().spawn(loc, Zombie.class, z -> {
+                z.setAdult();
+                z.setShouldBurnInDay(false);
+                z.setPersistent(false);
+                z.setRemoveWhenFarAway(false);
+                z.setCanPickupItems(false);
+                z.customName(text("Bot " + number + " [" + s.botTeam + "]", s.botTeam.text));
+                z.setCustomNameVisible(true);
+                z.getAttribute(Attribute.ARMOR).setBaseValue(s.gear.armor);
+                z.getAttribute(Attribute.MAX_HEALTH).setBaseValue(20);
+                z.setHealth(20);
+                var eq = z.getEquipment();
+                ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+                SkullMeta skull = (SkullMeta) head.getItemMeta();
+                skull.setOwningPlayer(owner);
+                head.setItemMeta(skull);
+                ItemStack chest = new ItemStack(Material.LEATHER_CHESTPLATE);
+                LeatherArmorMeta dye = (LeatherArmorMeta) chest.getItemMeta();
+                dye.setColor(s.botTeam.dye);
+                chest.setItemMeta(dye);
+                eq.setHelmet(head);
+                eq.setChestplate(chest);
+                eq.setItemInMainHand(new ItemStack(s.gear.sword));
+            });
+            Bukkit.getMobGoals().removeAllGoals(bot.mob);
+            bots.put(bot.mob.getUniqueId(), bot);
+        }
+    }
+
+    private LivingEntity findEnemy(Bot bot) {
+        LivingEntity best = null;
+        double bestDist = 32 * 32;
+        for (LivingEntity e : bot.mob.getWorld().getLivingEntities()) {
+            Team t = teamOf(e);
+            if (t == null || t == bot.team || e.isDead()) continue;
+            if (e instanceof Player p && (p.getGameMode() == GameMode.CREATIVE
+                    || p.getGameMode() == GameMode.SPECTATOR)) continue;
+            double d = e.getLocation().distanceSquared(bot.mob.getLocation());
+            if (d < bestDist) { bestDist = d; best = e; }
+        }
+        return best;
+    }
+
+    // chạy mỗi 2 tick
+    private void tick() {
+        for (Bot bot : new ArrayList<>(bots.values())) {
+            Zombie mob = bot.mob;
+            if (!mob.isValid()) continue;
+            bot.cooldown -= 2;
+            bot.shootDelay -= 2;
+            if (mob.isInWater()) mob.setVelocity(mob.getVelocity().setY(0.15));
+
+            if (bot.eating > 0) {
+                bot.eating -= 2;
+                if (bot.eating <= 0) {
+                    mob.setHealth(Math.min(20, mob.getHealth() + 10));
+                    mob.getEquipment().setItemInOffHand(null);
+                }
+            } else if (mob.getHealth() < 8 && bot.apples > 0) {
+                bot.apples--;
+                bot.eating = 32;
+                mob.getEquipment().setItemInOffHand(new ItemStack(Material.GOLDEN_APPLE));
+            }
+
+            LivingEntity enemy = findEnemy(bot);
+            if (enemy == null) {
+                Player owner = getServer().getPlayer(bot.owner);
+                Settings s = settings.get(bot.owner);
+                if (owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
+                        && owner.getLocation().distanceSquared(mob.getLocation()) > 16) {
+                    mob.getPathfinder().moveTo(owner, 1.2);
+                } else {
+                    mob.getPathfinder().stopPathfinding();
+                }
+                continue;
+            }
+
+            mob.lookAt(enemy);
+            double dist = mob.getLocation().distance(enemy.getLocation());
+            Vector toEnemy = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).setY(0);
+            if (toEnemy.lengthSquared() > 0.01) toEnemy.normalize();
+
+            if (bot.eating > 0) { // lùi lại khi ăn táo
+                mob.getPathfinder().moveTo(mob.getLocation().subtract(toEnemy.clone().multiply(5)), 1.2);
+                continue;
+            }
+            if (bot.bow && dist > 8 && mob.hasLineOfSight(enemy)) {
+                hold(mob, Material.BOW);
+                mob.getPathfinder().stopPathfinding();
+                if (bot.shootDelay <= 0) {
+                    Vector aim = enemy.getEyeLocation().toVector()
+                            .subtract(mob.getEyeLocation().toVector());
+                    aim.setY(aim.getY() + dist * 0.12); // bù độ rơi của tên
+                    Arrow arrow = mob.launchProjectile(Arrow.class, aim.normalize().multiply(1.8));
+                    arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+                    mob.swingMainHand();
+                    bot.shootDelay = bot.level.cooldown * 3;
+                }
+                continue;
+            }
+            hold(mob, bot.sword);
+            if (dist > 3) {
+                mob.getPathfinder().moveTo(enemy, bot.level.speed);
+                continue;
+            }
+            // cận chiến: đi vòng quanh đối thủ
+            mob.getPathfinder().stopPathfinding();
+            if (random.nextInt(8) == 0) bot.strafe = -bot.strafe;
+            if (bot.level != Level.EASY && mob.isOnGround()) {
+                Vector side = new Vector(-toEnemy.getZ(), 0, toEnemy.getX()).multiply(0.18 * bot.strafe);
+                mob.setVelocity(side.setY(mob.getVelocity().getY()));
+            }
+            if (bot.cooldown <= 0 && mob.hasLineOfSight(enemy)) {
+                if (!bot.crit && mob.isOnGround() && random.nextDouble() < bot.level.crit) {
+                    bot.crit = true;
+                    mob.setVelocity(mob.getVelocity().setY(0.42));
+                    bot.cooldown = 6; // chém lúc đang rơi
+                } else {
+                    mob.swingMainHand();
+                    mob.attack(enemy);
+                    bot.crit = false;
+                    bot.cooldown = bot.level.cooldown;
+                }
+            }
+        }
+    }
+
+    private void hold(Zombie mob, Material type) {
+        if (mob.getEquipment().getItemInMainHand().getType() != type) {
+            mob.getEquipment().setItemInMainHand(new ItemStack(type));
+        }
+    }
+
+    // ---------- Sự kiện ----------
+
+    @EventHandler(ignoreCancelled = true)
+    public void onDamage(EntityDamageByEntityEvent e) {
+        Entity attacker = e.getDamager();
+        if (attacker instanceof Projectile pr && pr.getShooter() instanceof Entity s) attacker = s;
+        if (attacker.equals(e.getEntity())) return;
+        Team a = teamOf(attacker), b = teamOf(e.getEntity());
+        if (a != null && a == b && !friendlyFire) { e.setCancelled(true); return; }
+        Bot bot = bots.get(attacker.getUniqueId());
+        if (bot != null && bot.crit && !bot.mob.isOnGround()) e.setDamage(e.getDamage() * 1.5);
+    }
+
+    @EventHandler
+    public void onTarget(EntityTargetEvent e) {
+        if (bots.containsKey(e.getEntity().getUniqueId())) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onDeath(EntityDeathEvent e) {
+        if (bots.remove(e.getEntity().getUniqueId()) != null) {
+            e.getDrops().clear();
+            e.setDroppedExp(0);
+        }
+    }
+
+    @EventHandler
+    public void onRemove(EntityRemoveFromWorldEvent e) {
+        bots.remove(e.getEntity().getUniqueId());
+    }
+
+    // ---------- Lệnh và menu ----------
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player p)) return true;
+        if (command.getName().equalsIgnoreCase("team")) {
+            if (args.length != 1) return false;
+            try {
+                Team t = Team.valueOf(args[0].toUpperCase(Locale.ROOT));
+                teams.put(p.getUniqueId(), t);
+                p.sendMessage(text("Bạn đã vào đội " + t, t.text));
+            } catch (IllegalArgumentException ex) {
+                return false;
+            }
+            return true;
+        }
+        open(p);
+        return true;
+    }
+
+    private void button(Menu m, int slot, Material type, String name, String lore) {
+        ItemStack item = new ItemStack(type);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(text(name, NamedTextColor.LIGHT_PURPLE));
+        meta.lore(List.of(text(lore, NamedTextColor.GRAY)));
+        meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
+        item.setItemMeta(meta);
+        m.inv.setItem(slot, item);
+    }
+
+    void open(Player p) {
+        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings());
+        Team mine = teamOf(p);
+        Menu m = new Menu();
+        m.inv = Bukkit.createInventory(m, 27, Component.text("Unstable Bots"));
+        button(m, 10, Material.ZOMBIE_HEAD, "Số bot: " + s.count, "Bấm để đổi (1-10)");
+        button(m, 11, s.botTeam.wool, "Đội bot: " + s.botTeam, "Bấm để đổi");
+        button(m, 12, Material.BLAZE_POWDER, "Độ khó: " + s.level, "Bấm để đổi");
+        button(m, 13, s.gear.sword, "Trang bị: " + s.gear, "Bấm để đổi");
+        button(m, 14, mine.wool, "Đội của bạn: " + mine, "Bấm để đổi");
+        button(m, 15, Material.LEAD, "Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch");
+        button(m, 16, Material.SHIELD, "Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cả server");
+        button(m, 19, Material.BOW, "Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa");
+        button(m, 21, Material.EMERALD, "TRIỆU HỒI", "Đang có " + bots.size() + "/" + MAX_BOTS + " bot");
+        button(m, 23, Material.BARRIER, "XÓA BOT CỦA BẠN", "Xóa hết bot bạn gọi");
+        p.openInventory(m.inv);
+    }
+
+    private <E extends Enum<E>> E next(E v) {
+        E[] all = v.getDeclaringClass().getEnumConstants();
+        return all[(v.ordinal() + 1) % all.length];
+    }
+
+    @EventHandler
+    public void onClick(InventoryClickEvent e) {
+        if (!(e.getInventory().getHolder() instanceof Menu)) return;
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player p) || !p.hasPermission("panel.admin")) return;
+        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings());
+        switch (e.getRawSlot()) {
+            case 10 -> s.count = s.count % 10 + 1;
+            case 11 -> s.botTeam = next(s.botTeam);
+            case 12 -> s.level = next(s.level);
+            case 13 -> s.gear = next(s.gear);
+            case 14 -> teams.put(p.getUniqueId(), next(teamOf(p)));
+            case 15 -> s.follow = !s.follow;
+            case 16 -> friendlyFire = !friendlyFire;
+            case 19 -> s.bow = !s.bow;
+            case 21 -> summon(p, s);
+            case 23 -> new ArrayList<>(bots.values()).stream()
+                    .filter(b -> b.owner.equals(p.getUniqueId()))
+                    .forEach(b -> { bots.remove(b.mob.getUniqueId()); b.mob.remove(); });
+            default -> { return; }
+        }
+        getServer().getScheduler().runTask(plugin, () -> open(p));
+    }
+
+    @EventHandler
+    public void onDrag(InventoryDragEvent e) {
+        if (e.getInventory().getHolder() instanceof Menu) e.setCancelled(true);
+    }
+}

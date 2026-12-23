@@ -2,12 +2,14 @@ name: ServerPanel
 version: 1.0.0
 main: vn.panel.ServerPanel
 api-version: '1.21'
-softdepend: [VexBot]
 commands:
   panel:
     description: Mở bảng điều khiển
     aliases: [sp]
     permission: panel.admin
+  team:
+    description: Chọn đội
+    usage: /team <red|blue|green|yellow>
 permissions:
   panel.admin:
     default: op

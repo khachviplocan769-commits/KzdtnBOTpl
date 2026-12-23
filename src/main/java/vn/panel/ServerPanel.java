@@ -87,10 +87,20 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     private final Set<UUID> searching = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Long> tagged = new HashMap<>();
 
+    private BotModule bots;
+
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        bots = new BotModule(this);
+        bots.enable();
+        getCommand("team").setExecutor(bots);
         getServer().getPluginManager().registerEvents(this, this);
+    }
+
+    @Override
+    public void onDisable() {
+        if (bots != null) bots.disable();
     }
 
     private boolean on(Feature f) { return getConfig().getBoolean("features." + f.name() + ".on"); }
@@ -153,8 +163,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
 
         List<Object> list = new ArrayList<>();
         if (v.cat == Cat.BOTS && v.search.isEmpty()) {
-            var section = getConfig().getConfigurationSection("bot-buttons");
-            if (section != null) list.addAll(section.getKeys(false));
+            list.add("bots");
         } else {
             for (Feature f : Feature.values()) {
                 boolean match;
@@ -183,9 +192,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
                 put(panel, slot, f, f.icon, (fav.contains(f.name()) ? "★ " : "") + f.title,
                     on(f), lore.toArray(String[]::new));
             } else {
-                String name = (String) list.get(i);
-                put(panel, slot, "bot:" + name, Material.ZOMBIE_HEAD, name, false,
-                    "/" + getConfig().getString("bot-buttons." + name));
+                put(panel, slot, "bots", Material.ZOMBIE_HEAD, "Quản lý bot", false,
+                    "Triệu hồi, chia đội, độ khó");
             }
         }
         if (list.isEmpty()) {
@@ -238,11 +246,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
             else if (action.equals("prev")) v.page = Math.max(0, v.page - 1);
             else if (action.equals("next")) v.page++;
             else if (action.equals("filter")) { v.filter = (v.filter + 1) % FILTERS.length; v.page = 0; }
-            else if (action instanceof String s && s.startsWith("bot:")) {
-                p.closeInventory();
-                p.performCommand(getConfig().getString("bot-buttons." + s.substring(4), "vexbot"));
-                return;
-            }
+            else if (action.equals("bots")) { bots.open(p); return; }
             open(p);
         });
     }
