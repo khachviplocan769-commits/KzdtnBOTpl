@@ -1,16 +1,51 @@
 name: build
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kzdtnbotpl-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build and Paper smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '9.2.0' }
-      - run: gradle jar --stacktrace
-      - uses: actions/upload-artifact@v4
-        with: { name: KzdtnBOTpl, path: build/libs/KzdtnBOTpl.jar }
-      - name: Chạy thử trên server Paper
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.0'
+
+      - name: Build plugin
+        run: gradle --no-daemon clean jar --stacktrace
+
+      - name: Verify JAR exists
+        run: test -s build/libs/KzdtnBOTpl.jar
+
+      - name: Run Paper smoke test
         run: bash .github/smoke.sh
+
+      - name: Upload plugin JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: KzdtnBOTpl
+          path: build/libs/KzdtnBOTpl.jar
+          if-no-files-found: error
+          retention-days: 14
