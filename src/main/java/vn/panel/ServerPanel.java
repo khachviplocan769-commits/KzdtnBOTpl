@@ -472,6 +472,14 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     // ---------- Chức năng ----------
 
     private void applyNow(Feature f) {
+        if (f == Feature.NO_ELYTRA && on(f)) {
+            for (Player player : getServer().getOnlinePlayers()) {
+                ItemStack chest = player.getInventory().getChestplate();
+                if (chest != null && chest.getType() == Material.ELYTRA) player.getInventory().setChestplate(null);
+                player.getInventory().remove(Material.ELYTRA);
+                player.setGliding(false);
+            }
+        }
         if (f.cat == Cat.PLUGINS) getServer().getOnlinePlayers().forEach(smp::setup);
         if (f == Feature.NO_RAIN && on(f)) getServer().getWorlds().forEach(w -> w.setStorm(false));
         if (f == Feature.NIGHT_VISION) getServer().getOnlinePlayers().forEach(this::nightVision);
@@ -540,6 +548,11 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     @EventHandler
     public void onInteract(PlayerInteractEvent e) {
         var block = e.getClickedBlock();
+        if (on(Feature.NO_CRYSTAL) && e.getAction().isRightClick()
+                && e.getItem() != null && e.getItem().getType() == Material.END_CRYSTAL) {
+            e.setCancelled(true);
+            return;
+        }
         if (block == null) return;
         if (e.getAction() == Action.PHYSICAL) {
             if (on(Feature.NO_TRAMPLE) && block.getType() == Material.FARMLAND) e.setCancelled(true);
@@ -576,6 +589,8 @@ public final class ServerPanel extends JavaPlugin implements Listener {
             e.setCancelled(true);
             return;
         }
+        Feature cap = damageCapFeature(e, source);
+        if (cap != null && on(cap)) e.setDamage(Math.min(e.getDamage(), value(cap)));
         if (!(e.getEntity() instanceof Player victim)) return;
         if (source instanceof Player attacker && !attacker.equals(victim)) {
             if (on(Feature.NO_PVP)) { e.setCancelled(true); return; }
@@ -587,7 +602,29 @@ public final class ServerPanel extends JavaPlugin implements Listener {
                 victim.sendActionBar(text("Đang giao chiến, đừng thoát!", NamedTextColor.RED));
             }
         }
-        if (on(Feature.DAMAGE_CAP)) e.setDamage(Math.min(e.getDamage(), value(Feature.DAMAGE_CAP)));
+
+    }
+
+    private Feature damageCapFeature(EntityDamageByEntityEvent event, Entity source) {
+        if (event.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                || event.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION)
+            return Feature.DAMAGE_CAP_EXPLOSION;
+        if (event.getDamager() instanceof Projectile projectile) {
+            Material weapon = projectileWeapons.get(projectile.getUniqueId());
+            if (weapon == Material.BOW) return Feature.DAMAGE_CAP_BOW;
+            if (weapon == Material.CROSSBOW) return Feature.DAMAGE_CAP_CROSSBOW;
+            if (weapon == Material.TRIDENT || (weapon != null && weapon.name().endsWith("_SPEAR")))
+                return Feature.DAMAGE_CAP_SPEAR;
+        }
+        if (source instanceof Player player) {
+            Material weapon = player.getInventory().getItemInMainHand().getType();
+            if (weapon == Material.MACE) return Feature.DAMAGE_CAP_MACE;
+            if (weapon == Material.BOW) return Feature.DAMAGE_CAP_BOW;
+            if (weapon == Material.CROSSBOW) return Feature.DAMAGE_CAP_CROSSBOW;
+            if (weapon == Material.TRIDENT || weapon.name().endsWith("_SPEAR")) return Feature.DAMAGE_CAP_SPEAR;
+            if (weapon.name().endsWith("_SWORD")) return Feature.DAMAGE_CAP_SWORD;
+        }
+        return null;
     }
 
     @EventHandler
