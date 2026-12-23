@@ -521,7 +521,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     @EventHandler
     public void onWeaponSwap(PlayerItemHeldEvent e) {
         if (on(Feature.ATTRIBUTE_SWAP) || on(Feature.NO_BREACH_SWAP_HIT))
-            weaponSwapTick.put(e.getPlayer().getUniqueId(), Bukkit.getScheduler().getCurrentTick());
+            weaponSwapTick.put(e.getPlayer().getUniqueId(), Bukkit.getCurrentTick());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -586,7 +586,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
                 && attacker.getInventory().getItemInMainHand().getType() == Material.MACE
                 && attacker.getInventory().getItemInMainHand().getEnchantments().keySet().stream()
                     .anyMatch(enchantment -> "breach".equals(enchantment.getKey().getKey()))
-                && weaponSwapTick.getOrDefault(attacker.getUniqueId(), -1) == Bukkit.getScheduler().getCurrentTick()) {
+                && weaponSwapTick.getOrDefault(attacker.getUniqueId(), -1) == Bukkit.getCurrentTick()) {
             e.setCancelled(true);
             return;
         }
