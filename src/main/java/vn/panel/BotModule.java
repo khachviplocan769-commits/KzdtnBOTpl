@@ -74,11 +74,6 @@ final class BotModule implements Listener, CommandExecutor {
         boolean crit;
     }
 
-    static final class Menu implements InventoryHolder {
-        Inventory inv;
-        @Override public Inventory getInventory() { return inv; }
-    }
-
     private static final int MAX_BOTS = 40;
     private final Map<UUID, Bot> bots = new HashMap<>();
     private final Map<UUID, Team> teams = new HashMap<>();
@@ -446,71 +441,34 @@ final class BotModule implements Listener, CommandExecutor {
             }
             return true;
         }
-        open(p);
         return true;
     }
 
-    private void button(Menu m, int slot, Material type, String name, String lore) {
-        ItemStack item = new ItemStack(type);
-        ItemMeta meta = item.getItemMeta();
-        meta.displayName(text(name, NamedTextColor.LIGHT_PURPLE));
-        meta.lore(List.of(text(lore, NamedTextColor.GRAY)));
-        meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
-        item.setItemMeta(meta);
-        m.inv.setItem(slot, item);
-    }
+    record Entry(String label, String info, Runnable click) {}
 
-    void open(Player p) {
+    List<Entry> entries(Player p) {
         Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings());
         Team mine = teamOf(p);
-        Menu m = new Menu();
-        m.inv = Bukkit.createInventory(m, 27, Component.text("Unstable Bots"));
-        button(m, 10, Material.ZOMBIE_HEAD, "Số bot: " + s.count, "Bấm để đổi (1-10)");
-        button(m, 11, s.botTeam.wool, "Đội bot: " + s.botTeam, "Bấm để đổi");
-        button(m, 12, Material.BLAZE_POWDER, "Độ khó: " + s.level, "Bấm để đổi");
-        button(m, 13, s.gear.sword, "Trang bị: " + s.gear, "Bấm để đổi");
-        button(m, 14, mine.wool, "Đội của bạn: " + mine, "Bấm để đổi");
-        button(m, 15, Material.LEAD, "Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch");
-        button(m, 16, Material.SHIELD, "Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cả server");
-        button(m, 19, Material.BOW, "Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa");
-        button(m, 25, Material.GOAT_HORN, "Lấy tù và", "Thổi để ra lệnh cho bot cùng đội");
-        button(m, 21, Material.EMERALD, "TRIỆU HỒI", "Đang có " + bots.size() + "/" + MAX_BOTS + " bot");
-        button(m, 23, Material.BARRIER, "XÓA BOT CỦA BẠN", "Xóa hết bot bạn gọi");
-        p.openInventory(m.inv);
+        return List.of(
+            new Entry("Triệu hồi (" + bots.size() + "/" + MAX_BOTS + ")", "Gọi bot theo cài đặt bên dưới", () -> summon(p, s)),
+            new Entry("Số bot: " + s.count, "1-10", () -> s.count = s.count % 10 + 1),
+            new Entry("Đội bot: " + s.botTeam, "Bấm để đổi", () -> s.botTeam = next(s.botTeam)),
+            new Entry("Đội của bạn: " + mine, "Bấm để đổi", () -> teams.put(p.getUniqueId(), next(mine))),
+            new Entry("Độ khó: " + s.level, "Bấm để đổi", () -> s.level = next(s.level)),
+            new Entry("Trang bị: " + s.gear, "Bấm để đổi", () -> s.gear = next(s.gear)),
+            new Entry("Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa", () -> s.bow = !s.bow),
+            new Entry("Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch", () -> s.follow = !s.follow),
+            new Entry("Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cả server", () -> friendlyFire = !friendlyFire),
+            new Entry("Lấy tù và", "Ra lệnh cho bot cùng đội", () -> p.getInventory().addItem(new ItemStack(Material.GOAT_HORN))),
+            new Entry("Xóa bot của bạn", "Xóa hết bot bạn gọi", () -> new ArrayList<>(bots.values()).stream()
+                .filter(x -> x.owner.equals(p.getUniqueId()))
+                .forEach(x -> { bots.remove(x.mob.getUniqueId()); x.mob.remove(); })));
     }
+
+    String teamName(Player p) { return teamOf(p).name(); }
 
     private <E extends Enum<E>> E next(E v) {
         E[] all = v.getDeclaringClass().getEnumConstants();
         return all[(v.ordinal() + 1) % all.length];
-    }
-
-    @EventHandler
-    public void onClick(InventoryClickEvent e) {
-        if (!(e.getInventory().getHolder() instanceof Menu)) return;
-        e.setCancelled(true);
-        if (!(e.getWhoClicked() instanceof Player p) || !p.hasPermission("panel.admin")) return;
-        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings());
-        switch (e.getRawSlot()) {
-            case 10 -> s.count = s.count % 10 + 1;
-            case 11 -> s.botTeam = next(s.botTeam);
-            case 12 -> s.level = next(s.level);
-            case 13 -> s.gear = next(s.gear);
-            case 14 -> teams.put(p.getUniqueId(), next(teamOf(p)));
-            case 15 -> s.follow = !s.follow;
-            case 16 -> friendlyFire = !friendlyFire;
-            case 19 -> s.bow = !s.bow;
-            case 25 -> p.getInventory().addItem(new ItemStack(Material.GOAT_HORN));
-            case 21 -> summon(p, s);
-            case 23 -> new ArrayList<>(bots.values()).stream()
-                    .filter(b -> b.owner.equals(p.getUniqueId()))
-                    .forEach(b -> { bots.remove(b.mob.getUniqueId()); b.mob.remove(); });
-            default -> { return; }
-        }
-        getServer().getScheduler().runTask(plugin, () -> open(p));
-    }
-
-    @EventHandler
-    public void onDrag(InventoryDragEvent e) {
-        if (e.getInventory().getHolder() instanceof Menu) e.setCancelled(true);
     }
 }

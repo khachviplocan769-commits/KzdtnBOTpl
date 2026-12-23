@@ -12,6 +12,7 @@ import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.*;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.event.player.*;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.inventory.*;
@@ -23,15 +24,32 @@ import org.bukkit.potion.PotionEffectType;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.input.DialogInput;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.event.ClickCallback;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.object.ObjectContents;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
 
 public final class ServerPanel extends JavaPlugin implements Listener {
 
     enum Cat {
-        HOME("Trang chủ", Material.OAK_DOOR), COMBAT("Chiến đấu", Material.IRON_SWORD),
-        WORLD("Thế giới", Material.GRASS_BLOCK), PLAYERS("Người chơi", Material.PLAYER_HEAD),
-        BOTS("Bot", Material.ZOMBIE_HEAD);
-        final String title; final Material icon;
-        Cat(String t, Material i) { title = t; icon = i; }
+        HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
+        WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
+        PLUGINS("Plugins", "item/nether_star"), BOTS("Bots", "item/goat_horn");
+        final String title, sprite;
+        Cat(String t, String s) { title = t; sprite = s; }
     }
 
     enum Feature {
@@ -60,8 +78,29 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         NO_HUNGER(Cat.PLAYERS, Material.COOKED_BEEF, "Không đói", "Thanh đói không giảm"),
         NO_FALL(Cat.PLAYERS, Material.FEATHER, "Không sát thương rơi", "Rơi không mất máu"),
         NIGHT_VISION(Cat.PLAYERS, Material.GOLDEN_CARROT, "Nhìn trong đêm", "Hiệu ứng cho mọi người"),
-        WELCOME(Cat.PLAYERS, Material.OAK_SIGN, "Lời chào", "Chào người vào server");
+        WELCOME(Cat.PLAYERS, Material.OAK_SIGN, "Lời chào", "Chào người vào server"),
 
+        NO_NETHERITE(Cat.ITEMS, Material.NETHERITE_INGOT, "Cấm netherite", "Không nâng cấp đồ netherite"),
+        NO_EGAP(Cat.ITEMS, Material.ENCHANTED_GOLDEN_APPLE, "Cấm táo vàng phù phép", "Không ăn được"),
+        GAPPLE(Cat.ITEMS, Material.GOLDEN_APPLE, "Hồi chiêu táo vàng", "Chờ giữa 2 lần ăn", "giây", 5, 10, 20, 30),
+        NO_DURABILITY(Cat.ITEMS, Material.DIAMOND_PICKAXE, "Đồ không hỏng", "Không mất độ bền"),
+        NO_ENCHANT(Cat.ITEMS, Material.ENCHANTING_TABLE, "Cấm phù phép", "Không dùng bàn phù phép"),
+        NO_CHORUS(Cat.ITEMS, Material.CHORUS_FRUIT, "Cấm chorus", "Không ăn được"),
+        NO_SPLASH(Cat.ITEMS, Material.SPLASH_POTION, "Cấm thuốc ném", "Người chơi không ném được"),
+        NO_SHULKER(Cat.ITEMS, Material.SHULKER_BOX, "Cấm shulker box", "Không đặt được"),
+
+        NO_FIRE(Cat.WORLD, Material.FLINT_AND_STEEL, "Lửa không lan", "Block không cháy lan"),
+
+        CHAT_LOCK(Cat.STAFF, Material.BARRIER, "Khóa chat", "Chỉ OP được chat"),
+        CHAT_SLOW(Cat.STAFF, Material.CLOCK, "Chat chậm", "Chờ giữa 2 tin nhắn", "giây", 3, 5, 10, 30),
+        MAINTENANCE(Cat.STAFF, Material.REDSTONE_TORCH, "Bảo trì", "Chỉ OP vào được"),
+        SILENT_JOIN(Cat.STAFF, Material.FEATHER, "Ẩn thông báo vào/thoát", "Không hiện trong chat"),
+        NO_BREAK(Cat.STAFF, Material.BEDROCK, "Cấm phá block", "Trừ OP"),
+        NO_PLACE(Cat.STAFF, Material.BRICKS, "Cấm đặt block", "Trừ OP"),
+
+        STRENGTH(Cat.PLUGINS, Material.DIAMOND_SWORD, "Strength SMP", "Giết +1, chết -1 sức mạnh (-3 đến +5)"),
+        LIFESTEAL(Cat.PLUGINS, Material.RED_DYE, "Lifesteal SMP", "Giết để cướp 1 tim"),
+        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng 1-20, hạng cao nhiều tim");
         final Cat cat; final Material icon; final String title, info, unit; final int[] values;
         Feature(Cat c, Material i, String t, String d) { this(c, i, t, d, null); }
         Feature(Cat c, Material i, String t, String d, String u, int... v) {
@@ -69,25 +108,23 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         }
     }
 
-    static final class Panel implements InventoryHolder {
-        Inventory inv;
-        final Map<Integer, Object> slots = new HashMap<>();
-        @Override public Inventory getInventory() { return inv; }
-    }
-
     static final class View {
         Cat cat = Cat.HOME;
-        int page, filter; // 0 tất cả, 1 bật, 2 tắt, 3 yêu thích
-        String search = "";
+        int page, filter;
+        String search = "", pick = "";
     }
 
-    private static final int[] CAT_SLOTS = {0, 9, 18, 27, 36};
-    private static final String[] FILTERS = {"Tất cả", "Đang bật", "Đang tắt", "Yêu thích"};
-    private final Map<UUID, View> views = new HashMap<>();
-    private final Set<UUID> searching = ConcurrentHashMap.newKeySet();
-    private final Map<UUID, Long> tagged = new HashMap<>();
+    /** Một dòng trong danh sách; star/gear/toggle chỉ có ở chức năng bật/tắt. */
+    record Row(Component name, String info, Runnable open, Feature feature) {}
 
+    private static final int PER_PAGE = 7;
+    private static final TextColor ACCENT = TextColor.color(0xA78BFA);
+    private static final String[] FILTERS = {"Tất cả", "Bật", "Tắt", "Yêu thích"};
+    private final Map<UUID, View> views = new HashMap<>();
+    private final Set<UUID> frozen = new HashSet<>(), vanished = new HashSet<>();
+    private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
     private BotModule bots;
+    private SmpModule smp;
 
     @Override
     public void onEnable() {
@@ -95,7 +132,10 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         bots = new BotModule(this);
         bots.enable();
         getCommand("team").setExecutor(bots);
+        smp = new SmpModule(this);
+        getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getOnlinePlayers().forEach(smp::setup);
     }
 
     @Override
@@ -103,7 +143,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         if (bots != null) bots.disable();
     }
 
-    private boolean on(Feature f) { return getConfig().getBoolean("features." + f.name() + ".on"); }
+    boolean on(Feature f) { return getConfig().getBoolean("features." + f.name() + ".on"); }
 
     private int value(Feature f) { return getConfig().getInt("features." + f.name() + ".value", f.values[1]); }
 
@@ -115,6 +155,11 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         return Component.text(s, c).decoration(TextDecoration.ITALIC, false);
     }
 
+    private Component icon(String sprite, String label, TextColor color) {
+        return Component.object(ObjectContents.sprite(Key.key("minecraft", "items"), Key.key("minecraft", sprite)))
+            .append(Component.text(" " + label, color));
+    }
+
     // ---------- Giao diện ----------
 
     @Override
@@ -124,154 +169,291 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         return true;
     }
 
-    private void put(Panel panel, int slot, Object action, Material type, String name,
-                     boolean glow, String... lore) {
-        ItemStack item = new ItemStack(type);
-        ItemMeta meta = item.getItemMeta();
-        meta.displayName(text(name, NamedTextColor.LIGHT_PURPLE));
-        List<Component> lines = new ArrayList<>();
-        for (String l : lore) lines.add(text(l, NamedTextColor.GRAY));
-        meta.lore(lines);
-        meta.setEnchantmentGlintOverride(glow);
-        meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
-        item.setItemMeta(meta);
-        panel.inv.setItem(slot, item);
-        if (action != null) panel.slots.put(slot, action);
+    private ActionButton button(Player p, Component label, String tip, int width, Runnable run) {
+        return ActionButton.create(label, tip == null ? null : Component.text(tip), width,
+            DialogAction.customClick((response, audience) -> getServer().getScheduler().runTask(this, () -> {
+                if (!p.isOnline() || !p.hasPermission("panel.admin")) return;
+                View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
+                String typed = response.getText("q");
+                if (typed != null && !typed.trim().toLowerCase().equals(v.search)) {
+                    v.search = typed.trim().toLowerCase();
+                    v.page = 0;
+                }
+                if (run != null) run.run();
+                if (p.getOpenInventory().getType() == InventoryType.CRAFTING) open(p);
+            }), ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build()));
+    }
+
+    private Row toggleRow(Feature f) {
+        String sprite = f.icon.isBlock() ? "item/paper" : "item/" + f.icon.name().toLowerCase();
+        return new Row(icon(sprite, f.title, NamedTextColor.WHITE), f.info, () -> toggle(f), f);
+    }
+
+    private Row row(String label, String info, Runnable run) {
+        return new Row(Component.text(label, NamedTextColor.WHITE), info, run, null);
+    }
+
+    private void toggle(Feature f) {
+        getConfig().set("features." + f.name() + ".on", !on(f));
+        saveConfig();
+        applyNow(f);
+    }
+
+    private List<Row> rows(Player p, View v) {
+        List<Row> list = new ArrayList<>();
+        Set<String> fav = favorites(p);
+        if (!v.pick.isEmpty()) {
+            for (Player t : getServer().getOnlinePlayers()) {
+                list.add(row(t.getName(), "Chọn người chơi này", () -> useOn(p, t, v.pick)));
+            }
+            return list;
+        }
+        if (!v.search.isEmpty() || v.filter != 0) {
+            for (Feature f : Feature.values()) {
+                if (!v.search.isEmpty() && !(f.title + " " + f.info).toLowerCase().contains(v.search)) continue;
+                if (v.search.isEmpty() && v.cat != Cat.HOME && f.cat != v.cat) continue;
+                if (v.filter == 1 && !on(f) || v.filter == 2 && on(f)) continue;
+                if (v.filter == 3 && !fav.contains(f.name())) continue;
+                list.add(toggleRow(f));
+            }
+            return list;
+        }
+        if (v.cat == Cat.HOME) {
+            for (Feature f : Feature.values()) if (fav.contains(f.name())) list.add(toggleRow(f));
+            list.add(row("Tra cứu người chơi", "Máu, đội, hạng, sức mạnh, tim", () -> v.pick = "look"));
+            list.add(row("Trợ giúp", "Cách dùng bảng", () -> p.sendMessage(text(
+                "/panel mở bảng. ★ yêu thích, ⚙ đổi mức, công tắc bật/tắt. /team chọn đội. Tù và điều khiển bot.",
+                NamedTextColor.YELLOW))));
+            list.add(row("Tải lại cấu hình", "Đọc lại config.yml", () -> {
+                reloadConfig();
+                getServer().getOnlinePlayers().forEach(smp::setup);
+                p.sendMessage(text("Đã tải lại.", NamedTextColor.GREEN));
+            }));
+            return list;
+        }
+        if (v.cat == Cat.BOTS) {
+            for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click()));
+            return list;
+        }
+        if (v.cat == Cat.STAFF) {
+            list.add(row("Tàng hình: " + (vanished.contains(p.getUniqueId()) ? "BẬT" : "TẮT"), "Ẩn bạn khỏi người khác", () -> vanish(p)));
+            list.add(row("Đóng băng người chơi", "Bấm lại để thả", () -> v.pick = "freeze"));
+            list.add(row("Xem túi đồ", "Mở túi đồ người chơi", () -> v.pick = "inv"));
+            list.add(row("Hồi máu tất cả", "Máu và thức ăn", () -> getServer().getOnlinePlayers().forEach(t -> {
+                var max = t.getAttribute(Attribute.MAX_HEALTH);
+                if (!t.isDead() && max != null) t.setHealth(max.getValue());
+                t.setFoodLevel(20);
+            })));
+            list.add(row("Dọn đồ rơi", "Xóa mọi vật phẩm dưới đất", () -> getServer().getWorlds()
+                .forEach(w -> w.getEntitiesByClass(Item.class).forEach(Entity::remove))));
+        }
+        if (v.cat == Cat.PLUGINS) {
+            list.add(row("Hồi sinh (Lifesteal)", "Cho 3 tim", () -> v.pick = "revive"));
+        }
+        for (Feature f : Feature.values()) if (f.cat == v.cat) list.add(toggleRow(f));
+        return list;
+    }
+
+    private void useOn(Player admin, Player t, String mode) {
+        View v = views.get(admin.getUniqueId());
+        v.pick = "";
+        switch (mode) {
+            case "inv" -> { admin.closeDialog(); admin.openInventory(t.getInventory()); }
+            case "freeze" -> {
+                if (!frozen.remove(t.getUniqueId())) frozen.add(t.getUniqueId());
+                admin.sendMessage(text(t.getName() + (frozen.contains(t.getUniqueId()) ? " bị đóng băng" : " được thả"), NamedTextColor.AQUA));
+            }
+            case "revive" -> smp.revive(t);
+            default -> admin.sendMessage(text(t.getName() + ": máu " + (int) t.getHealth()
+                + ", đội " + bots.teamName(t)
+                + ", hạng " + smp.get(t.getUniqueId(), "rank", 0)
+                + ", sức mạnh " + smp.get(t.getUniqueId(), "strength", 0)
+                + ", tim " + smp.get(t.getUniqueId(), "hearts", 10), NamedTextColor.YELLOW));
+        }
+    }
+
+    private void vanish(Player p) {
+        boolean hide = !vanished.remove(p.getUniqueId());
+        if (hide) vanished.add(p.getUniqueId());
+        for (Player other : getServer().getOnlinePlayers()) {
+            if (hide) other.hidePlayer(this, p); else other.showPlayer(this, p);
+        }
     }
 
     private void open(Player p) {
         View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
+        List<Row> list = rows(p, v);
         Set<String> fav = favorites(p);
+        int pages = Math.max(1, (list.size() + PER_PAGE - 1) / PER_PAGE);
+        v.page = Math.max(0, Math.min(v.page, pages - 1));
         long active = Arrays.stream(Feature.values()).filter(this::on).count();
-        Panel panel = new Panel();
-        String title = v.search.isEmpty() ? v.cat.title : "Tìm: " + v.search;
-        panel.inv = Bukkit.createInventory(panel, 54, Component.text("Panel » " + title));
 
-        for (int i = 0; i < Cat.values().length; i++) {
-            Cat c = Cat.values()[i];
-            put(panel, CAT_SLOTS[i], c, c.icon, c.title, c == v.cat, "Bấm để mở");
-        }
-        for (int row = 0; row < 6; row++) put(panel, row * 9 + 1, null, Material.GRAY_STAINED_GLASS_PANE, " ", false);
-
-        put(panel, 4, null, Material.BEACON, "Server Panel", false,
-            active + "/" + Feature.values().length + " chức năng đang bật",
-            String.format("TPS %.1f", Math.min(20.0, getServer().getTPS()[0])),
-            getServer().getOnlinePlayers().size() + " người online");
-        put(panel, 7, "search", Material.SPYGLASS, "Tìm chức năng", false,
-            "Bấm rồi gõ vào chat", "Chuột phải: xóa tìm kiếm");
-        put(panel, 8, "close", Material.BARRIER, "Đóng", false);
-
-        List<Object> list = new ArrayList<>();
-        if (v.cat == Cat.BOTS && v.search.isEmpty()) {
-            list.add("bots");
-        } else {
-            for (Feature f : Feature.values()) {
-                boolean match;
-                if (!v.search.isEmpty()) match = (f.title + " " + f.info).toLowerCase().contains(v.search);
-                else if (v.cat == Cat.HOME) match = fav.contains(f.name());
-                else match = f.cat == v.cat;
-                if (v.filter == 1) match &= on(f);
-                if (v.filter == 2) match &= !on(f);
-                if (v.filter == 3) match &= fav.contains(f.name());
-                if (match) list.add(f);
-            }
-        }
-
-        int perPage = 28;
-        int pages = Math.max(1, (list.size() + perPage - 1) / perPage);
-        v.page = Math.min(v.page, pages - 1);
-        for (int i = v.page * perPage, n = 0; i < list.size() && n < perPage; i++, n++) {
-            int slot = (n / 7 + 1) * 9 + 2 + n % 7;
-            if (list.get(i) instanceof Feature f) {
-                List<String> lore = new ArrayList<>(List.of(f.info,
-                    on(f) ? "● ĐANG BẬT" : "○ ĐANG TẮT"));
-                if (f.values.length > 0) lore.add("Mức: " + value(f) + " " + f.unit);
-                lore.add("Trái: bật/tắt");
-                if (f.values.length > 0) lore.add("Phải: đổi mức");
-                lore.add("Shift: " + (fav.contains(f.name()) ? "bỏ yêu thích" : "yêu thích"));
-                put(panel, slot, f, f.icon, (fav.contains(f.name()) ? "★ " : "") + f.title,
-                    on(f), lore.toArray(String[]::new));
+        List<ActionButton> buttons = new ArrayList<>();
+        Cat[] cats = Cat.values();
+        for (int i = 0; i < cats.length; i++) {
+            Cat c = cats[i];
+            buttons.add(button(p, icon(c.sprite, c.title, c == v.cat ? ACCENT : NamedTextColor.GRAY), null, 90,
+                () -> { v.cat = c; v.page = 0; v.filter = 0; v.search = ""; v.pick = ""; }));
+            int index = v.page * PER_PAGE + i;
+            Row r = i < PER_PAGE && index < list.size() ? list.get(index) : null;
+            if (i == PER_PAGE) {   // hàng cuối: lọc và chuyển trang
+                buttons.add(button(p, Component.text("Lọc: " + FILTERS[v.filter] + "  |  " + (v.page + 1) + "/" + pages, ACCENT), null, 190,
+                    () -> { v.filter = (v.filter + 1) % FILTERS.length; v.page = 0; v.pick = ""; }));
+                buttons.add(button(p, Component.text("‹"), "Trang trước", 20, () -> v.page--));
+                buttons.add(button(p, Component.text("›"), "Trang sau", 20, () -> v.page++));
+                buttons.add(button(p, Component.text("Tìm"), "Tìm theo ô phía trên", 44, null));
+            } else if (r == null) {
+                for (int w : new int[] {190, 20, 20, 44}) buttons.add(button(p, Component.empty(), null, w, null));
             } else {
-                put(panel, slot, "bots", Material.ZOMBIE_HEAD, "Quản lý bot", false,
-                    "Triệu hồi, chia đội, độ khó");
+                Feature f = r.feature();
+                buttons.add(button(p, r.name(), r.info(), 190, r.open()));
+                if (f == null) {
+                    buttons.add(button(p, Component.empty(), null, 20, null));
+                    buttons.add(button(p, Component.empty(), null, 20, null));
+                    buttons.add(button(p, Component.text("›", NamedTextColor.GRAY), r.info(), 44, r.open()));
+                } else {
+                    boolean starred = fav.contains(f.name());
+                    buttons.add(button(p, Component.text(starred ? "★" : "☆", starred ? NamedTextColor.GOLD : NamedTextColor.GRAY),
+                        "Yêu thích", 20, () -> {
+                            Set<String> mine = favorites(p);
+                            if (!mine.remove(f.name())) mine.add(f.name());
+                            getConfig().set("favorites." + p.getUniqueId(), new ArrayList<>(mine));
+                            saveConfig();
+                        }));
+                    boolean adjustable = f.values.length > 0;
+                    buttons.add(button(p, Component.text("⚙", adjustable ? NamedTextColor.WHITE : NamedTextColor.DARK_GRAY),
+                        adjustable ? "Mức: " + value(f) + " " + f.unit : "Không có cài đặt", 20, adjustable ? () -> {
+                            int n = 0;
+                            while (n < f.values.length && f.values[n] != value(f)) n++;
+                            getConfig().set("features." + f.name() + ".value", f.values[(n + 1) % f.values.length]);
+                            saveConfig();
+                        } : null));
+                    buttons.add(button(p, on(f) ? Component.text("━⬤", ACCENT) : Component.text("⬤━", NamedTextColor.DARK_GRAY),
+                        on(f) ? "Đang bật" : "Đang tắt", 44, () -> toggle(f)));
+                }
             }
         }
-        if (list.isEmpty()) {
-            put(panel, 22, null, Material.PAPER, "Chưa có gì ở đây", false,
-                "Shift + bấm một chức năng để yêu thích");
-        }
 
-        put(panel, 47, "prev", Material.ARROW, "Trang trước", false);
-        put(panel, 49, "filter", Material.HOPPER, "Lọc: " + FILTERS[v.filter], false, "Bấm để đổi");
-        put(panel, 51, "next", Material.ARROW, "Trang sau", false, "Trang " + (v.page + 1) + "/" + pages);
-        p.openInventory(panel.inv);
+        String heading = v.pick.isEmpty() ? v.cat.title : "Chọn người chơi";
+        DialogBase base = DialogBase.builder(icon("item/nether_star", "KzdtnBOTpl  ›  " + heading, ACCENT))
+            .pause(false)
+            .canCloseWithEscape(true)
+            .afterAction(DialogBase.DialogAfterAction.NONE)
+            .body(List.of(DialogBody.plainMessage(Component.text(active + " / " + Feature.values().length
+                + " chức năng đang bật  ·  TPS " + String.format("%.1f", Math.min(20.0, getServer().getTPS()[0])),
+                NamedTextColor.GRAY), 390)))
+            .inputs(List.of(DialogInput.text("q", Component.text("Tìm chức năng")).width(300).initial(v.search).maxLength(32).build()))
+            .build();
+        ActionButton close = ActionButton.create(Component.text("✕ Đóng"), null, 100,
+            DialogAction.customClick((response, audience) -> audience.closeDialog(),
+                ClickCallback.Options.builder().build()));
+        p.showDialog(Dialog.create(d -> d.empty().base(base)
+            .type(DialogType.multiAction(buttons).columns(5).exitAction(close).build())));
     }
 
-    @EventHandler
-    public void onClick(InventoryClickEvent e) {
-        if (!(e.getInventory().getHolder() instanceof Panel panel)) return;
-        e.setCancelled(true);
-        if (!(e.getWhoClicked() instanceof Player p) || !p.hasPermission("panel.admin")) return;
-        Object action = panel.slots.get(e.getRawSlot());
-        if (action == null) return;
-        View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
-        boolean shift = e.isShiftClick(), right = e.isRightClick();
+    // ---------- Chức năng mới ----------
 
-        getServer().getScheduler().runTask(this, () -> {
-            if (action instanceof Cat c) {
-                v.cat = c; v.page = 0; v.search = ""; v.filter = 0;
-            } else if (action instanceof Feature f) {
-                if (shift) {
-                    Set<String> fav = favorites(p);
-                    if (!fav.remove(f.name())) fav.add(f.name());
-                    getConfig().set("favorites." + p.getUniqueId(), new ArrayList<>(fav));
-                } else if (right && f.values.length > 0) {
-                    int i = 0;
-                    while (i < f.values.length && f.values[i] != value(f)) i++;
-                    getConfig().set("features." + f.name() + ".value", f.values[(i + 1) % f.values.length]);
-                } else {
-                    getConfig().set("features." + f.name() + ".on", !on(f));
-                    applyNow(f);
-                }
-                saveConfig();
-            } else if (action.equals("search")) {
-                if (right) { v.search = ""; }
-                else {
-                    p.closeInventory();
-                    searching.add(p.getUniqueId());
-                    p.sendMessage(text("Gõ từ cần tìm vào chat:", NamedTextColor.YELLOW));
-                    return;
-                }
-            } else if (action.equals("close")) { p.closeInventory(); return; }
-            else if (action.equals("prev")) v.page = Math.max(0, v.page - 1);
-            else if (action.equals("next")) v.page++;
-            else if (action.equals("filter")) { v.filter = (v.filter + 1) % FILTERS.length; v.page = 0; }
-            else if (action.equals("bots")) { bots.open(p); return; }
-            open(p);
-        });
-    }
-
-    @EventHandler
-    public void onDrag(InventoryDragEvent e) {
-        if (e.getInventory().getHolder() instanceof Panel) e.setCancelled(true);
-    }
-
-    @EventHandler
-    public void onChat(AsyncChatEvent e) {
+    @EventHandler(ignoreCancelled = true)
+    public void onEat(PlayerItemConsumeEvent e) {
+        Material m = e.getItem().getType();
         Player p = e.getPlayer();
-        if (!searching.remove(p.getUniqueId())) return;
-        e.setCancelled(true);
-        String query = PlainTextComponentSerializer.plainText().serialize(e.message()).trim().toLowerCase();
-        getServer().getScheduler().runTask(this, () -> {
-            View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
-            v.search = query; v.page = 0; v.filter = 0;
-            open(p);
-        });
+        if ((on(Feature.NO_EGAP) && m == Material.ENCHANTED_GOLDEN_APPLE)
+                || (on(Feature.NO_CHORUS) && m == Material.CHORUS_FRUIT)) e.setCancelled(true);
+        else if (on(Feature.GAPPLE) && m == Material.GOLDEN_APPLE) {
+            if (p.hasCooldown(m)) e.setCancelled(true);
+            else p.setCooldown(m, value(Feature.GAPPLE) * 20);
+        }
+    }
+
+    @EventHandler
+    public void onSmith(PrepareSmithingEvent e) {
+        ItemStack out = e.getResult();
+        if (on(Feature.NO_NETHERITE) && out != null && out.getType().name().startsWith("NETHERITE_")) e.setResult(null);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onDurability(PlayerItemDamageEvent e) {
+        if (on(Feature.NO_DURABILITY)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onEnchant(PrepareItemEnchantEvent e) {
+        if (on(Feature.NO_ENCHANT)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onThrow(PlayerLaunchProjectileEvent e) {
+        if (on(Feature.NO_SPLASH) && e.getProjectile() instanceof ThrownPotion) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent e) {
+        if ((on(Feature.NO_PLACE) && !e.getPlayer().isOp())
+                || (on(Feature.NO_SHULKER) && Tag.SHULKER_BOXES.isTagged(e.getBlockPlaced().getType()))) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent e) {
+        if (on(Feature.NO_BREAK) && !e.getPlayer().isOp()) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBurn(BlockBurnEvent e) {
+        if (on(Feature.NO_FIRE)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onFireSpread(BlockSpreadEvent e) {
+        if (on(Feature.NO_FIRE) && e.getSource().getType() == Material.FIRE) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onTalk(AsyncChatEvent e) {
+        Player p = e.getPlayer();
+        if (p.isOp()) return;
+        if (on(Feature.CHAT_LOCK)) {
+            e.setCancelled(true);
+            p.sendMessage(text("Chat đang bị khóa.", NamedTextColor.RED));
+        } else if (on(Feature.CHAT_SLOW)) {
+            long now = System.currentTimeMillis();
+            if (now - lastChat.getOrDefault(p.getUniqueId(), 0L) < value(Feature.CHAT_SLOW) * 1000L) {
+                e.setCancelled(true);
+                p.sendMessage(text("Bạn chat quá nhanh.", NamedTextColor.RED));
+            } else lastChat.put(p.getUniqueId(), now);
+        }
+    }
+
+    @EventHandler
+    public void onLogin(PlayerLoginEvent e) {
+        if (on(Feature.MAINTENANCE) && !e.getPlayer().isOp()) {
+            e.disallow(PlayerLoginEvent.Result.KICK_OTHER, text("Server đang bảo trì.", NamedTextColor.RED));
+        }
+    }
+
+    @EventHandler
+    public void onStaffJoin(PlayerJoinEvent e) {
+        if (on(Feature.SILENT_JOIN)) e.joinMessage(null);
+        for (UUID id : vanished) {
+            Player hidden = getServer().getPlayer(id);
+            if (hidden != null) e.getPlayer().hidePlayer(this, hidden);
+        }
+    }
+
+    @EventHandler
+    public void onStaffQuit(PlayerQuitEvent e) {
+        if (on(Feature.SILENT_JOIN)) e.quitMessage(null);
+        vanished.remove(e.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMove(PlayerMoveEvent e) {
+        if (frozen.contains(e.getPlayer().getUniqueId()) && e.hasChangedPosition()) e.setCancelled(true);
     }
 
     // ---------- Chức năng ----------
 
     private void applyNow(Feature f) {
+        if (f.cat == Cat.PLUGINS) getServer().getOnlinePlayers().forEach(smp::setup);
         if (f == Feature.NO_RAIN && on(f)) getServer().getWorlds().forEach(w -> w.setStorm(false));
         if (f == Feature.NIGHT_VISION) getServer().getOnlinePlayers().forEach(this::nightVision);
     }
@@ -355,7 +537,6 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
-        searching.remove(p.getUniqueId());
         Long until = tagged.remove(p.getUniqueId());
         if (on(Feature.COMBAT_LOG) && until != null && until > System.currentTimeMillis()
                 && e.getReason() == PlayerQuitEvent.QuitReason.DISCONNECTED) {
