@@ -930,7 +930,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             getServer().getScheduler().runTask(this, () -> enforceAmountLimit(p));
         }
         if (on(Feature.NO_ELYTRA)) {
-        ItemStack cursor = e.getCursor(), current = e.getCurrentItem();
         ItemStack cursor = e.getCursor();
         if (cursor != null && cursor.getType() == Material.ELYTRA
                 && e.getSlotType() == InventoryType.SlotType.ARMOR) e.setCancelled(true);
