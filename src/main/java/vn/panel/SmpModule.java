@@ -72,7 +72,7 @@ final class SmpModule implements Listener {
         modifier(p, Attribute.MAX_HEALTH, "lifesteal",
             plugin.on(ServerPanel.Feature.LIFESTEAL) ? (get(id, "hearts", 10) - 10) * 2 : 0);
         modifier(p, Attribute.MAX_HEALTH, "ranked",
-            plugin.on(ServerPanel.Feature.RANKED) && rank > 0 ? 21 - rank : 0);
+            plugin.on(ServerPanel.Feature.RANKED) && rank > 0 ? (21 - rank) * plugin.value(ServerPanel.Feature.RANKED) : 0);
         if (plugin.on(ServerPanel.Feature.BLISS)) p.sendActionBar(Component.text("Bliss Energy: " + get(id, "energy", 0) + "/10"));
         if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(id, "hearts", 10) <= 0) p.setGameMode(GameMode.SPECTATOR);
     }
@@ -113,15 +113,17 @@ final class SmpModule implements Listener {
     public void onDeath(PlayerDeathEvent e) {
         Player victim = e.getPlayer(), killer = victim.getKiller();
         UUID v = victim.getUniqueId();
-        if (plugin.on(ServerPanel.Feature.STRENGTH)) set(v, "strength", Math.max(-3, get(v, "strength", 0) - 1));
+        int strengthStep = plugin.on(ServerPanel.Feature.STRENGTH) ? plugin.value(ServerPanel.Feature.STRENGTH) : 0;
+        if (strengthStep > 0) set(v, "strength", Math.max(-3, get(v, "strength", 0) - strengthStep));
         if (plugin.on(ServerPanel.Feature.BLISS)) set(v, "energy", Math.max(0, get(v, "energy", 0) - 1));
         if (killer != null && !killer.equals(victim)) {
             UUID k = killer.getUniqueId();
-            if (plugin.on(ServerPanel.Feature.STRENGTH)) set(k, "strength", Math.min(5, get(k, "strength", 0) + 1));
+            if (strengthStep > 0) set(k, "strength", Math.min(5, get(k, "strength", 0) + strengthStep));
             if (plugin.on(ServerPanel.Feature.BLISS)) set(k, "energy", Math.min(10, get(k, "energy", 0) + plugin.value(ServerPanel.Feature.BLISS)));
             if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(v, "hearts", 10) > 0) {
-                set(v, "hearts", get(v, "hearts", 10) - 1);
-                set(k, "hearts", Math.min(20, get(k, "hearts", 10) + 1));
+                int heartStep = plugin.value(ServerPanel.Feature.LIFESTEAL);
+                set(v, "hearts", Math.max(0, get(v, "hearts", 10) - heartStep));
+                set(k, "hearts", Math.min(20, get(k, "hearts", 10) + heartStep));
             }
             if (plugin.on(ServerPanel.Feature.RANKED)) {
                 int vr = get(v, "rank", 0), kr = get(k, "rank", 0);
