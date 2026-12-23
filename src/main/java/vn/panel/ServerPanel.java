@@ -170,6 +170,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, Integer> weaponSwapTick = new HashMap<>();
     private final Map<Location, UUID> placedFluids = new HashMap<>();
     private NamespacedKey villagerItemKey;
+    private NamespacedKey villagerDiscountKey;
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
@@ -177,6 +178,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public void onEnable() {
         villagerItemKey = new NamespacedKey(this, "stored_villager");
+        villagerDiscountKey = new NamespacedKey(this, "discounted_villager");
         saveDefaultConfig();
         bots = new BotModule(this);
         bots.enable();
@@ -881,6 +883,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().set(path + ".level", villager.getVillagerLevel());
         getConfig().set(path + ".experience", villager.getVillagerExperience());
         getConfig().set(path + ".adult", villager.isAdult());
+        getConfig().set(path + ".discounted", villager.getPersistentDataContainer().has(villagerDiscountKey, PersistentDataType.BYTE));
         if (villager.customName() != null) getConfig().set(path + ".name", PlainTextComponentSerializer.plainText().serialize(villager.customName()));
         getConfig().set(path + ".recipes", villager.getRecipes().stream().map(this::serializeMerchantRecipe).toList());
         saveConfig();
@@ -896,7 +899,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler(ignoreCancelled = true)
     public void onVillagerTrade(PlayerInteractEntityEvent e) {
-        if (!on(Feature.CHEAP_TRADES) || !(e.getRightClicked() instanceof Villager villager)) return;
+        if (!on(Feature.CHEAP_TRADES) || !(e.getRightClicked() instanceof Villager villager)
+                || villager.getPersistentDataContainer().has(villagerDiscountKey, PersistentDataType.BYTE)) return;
         getServer().getScheduler().runTask(this, () -> {
             List<MerchantRecipe> discounted = new ArrayList<>();
             int percent = Math.max(0, Math.min(100, value(Feature.CHEAP_TRADES)));
@@ -916,6 +920,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 discounted.add(recipe);
             }
             villager.setRecipes(discounted);
+            villager.getPersistentDataContainer().set(villagerDiscountKey, PersistentDataType.BYTE, (byte) 1);
         });
     }
 
@@ -1161,6 +1166,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                             recipes.add(deserializeMerchantRecipe(recipeData));
                         }
                         villager.setRecipes(recipes);
+                        if (data.getBoolean("discounted", false)) villager.getPersistentDataContainer().set(villagerDiscountKey, PersistentDataType.BYTE, (byte) 1);
                     } catch (IllegalArgumentException ex) {
                         getLogger().warning("Dữ liệu dân làng lưu không hợp lệ: " + token);
                     }
