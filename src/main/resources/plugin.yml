@@ -21,6 +21,9 @@ commands:
   smp:
     description: Quản lý vật phẩm và hồi sinh SMP
     usage: /smp <give|revive|infuse|spark>
+  ability:
+    description: Kích hoạt kỹ năng kiếm Trim SMP
+    usage: /ability
   announce:
     description: Gửi thông báo tiêu đề đến toàn server
     usage: /announce <tiêu đề> [nội dung]
