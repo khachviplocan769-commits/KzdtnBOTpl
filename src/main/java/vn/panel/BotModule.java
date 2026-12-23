@@ -116,7 +116,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Level techLevel = Level.NORMAL;
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
-        boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled;
+        boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
         ItemStack head, shirt;
             }
 
@@ -376,11 +376,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private boolean globalModeEnabled(String key) { return plugin.getConfig().getBoolean("bot.modes." + key, false); }
 
+    private boolean globalElyTechniqueEnabled(String key) {
+        return plugin.getConfig().getBoolean("bot.modes." + key, globalModeEnabled("ely"));
+    }
+
     private void applyModeFlags(Bot bot) {
         bot.maceEnabled = globalModeEnabled("mace");
         bot.spearEnabled = globalModeEnabled("spear");
         bot.cartEnabled = globalModeEnabled("cart");
         bot.elyEnabled = globalModeEnabled("ely");
+        bot.elyMaceEnabled = bot.elyEnabled && globalElyTechniqueEnabled("ely-mace");
+        bot.elySpearEnabled = bot.elyEnabled && globalElyTechniqueEnabled("ely-spear");
     }
 
     private void applyGlobalModes() {
@@ -388,7 +394,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             applyModeFlags(bot);
             if (bot.maceEnabled) bot.techniques.addAll(EnumSet.of(Technique.STUN_SLAM, Technique.MACE_SWAP, Technique.JUMP_RESET));
             if (bot.spearEnabled) bot.techniques.addAll(EnumSet.of(Technique.SPEAR_REACH, Technique.SPEAR_SWAP, Technique.JUMP_RESET));
-            if (bot.elyEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.ELY_SPEAR, Technique.JUMP_RESET));
+            if (bot.elyMaceEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.JUMP_RESET));
+            if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
             if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
             equipModeItems(bot);
         }
@@ -397,7 +404,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private void configureDefaultTechniques(Bot bot) {
         if (bot.maceEnabled) bot.techniques.addAll(EnumSet.of(Technique.STUN_SLAM, Technique.MACE_SWAP, Technique.JUMP_RESET));
         if (bot.spearEnabled) bot.techniques.addAll(EnumSet.of(Technique.SPEAR_REACH, Technique.SPEAR_SWAP, Technique.JUMP_RESET));
-        if (bot.elyEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.ELY_SPEAR, Technique.JUMP_RESET));
+        if (bot.elyMaceEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.JUMP_RESET));
+        if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
         if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
         if (bot.mode == CombatMode.PEARL) bot.techniques.add(Technique.JUMP_RESET);
     }
@@ -407,8 +415,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         for (Material material : List.of(Material.MACE, Material.ELYTRA, Material.ENDER_PEARL, Material.TNT_MINECART, Material.CROSSBOW, Material.BOW)) p.getInventory().remove(material);
         Material spearType = bestSpear();
         if (spearType != null) p.getInventory().remove(spearType);
-        if (bot.maceEnabled || bot.elyEnabled) addIfAvailable(p, "MACE", 1);
-        if (bot.spearEnabled || bot.elyEnabled) addBestSpear(p);
+        if (bot.maceEnabled || bot.elyMaceEnabled) addIfAvailable(p, "MACE", 1);
+        if (bot.spearEnabled || bot.elySpearEnabled) addBestSpear(p);
         if (bot.elyEnabled) addIfAvailable(p, "ELYTRA", 1);
         if (bot.cartEnabled) { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
         if (bot.mode == CombatMode.PEARL) addIfAvailable(p, "ENDER_PEARL", 8);
@@ -451,7 +459,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return true;
         }
 
-        if (bot.maceEnabled || (bot.elyEnabled && hasTechnique(bot, Technique.ELY_MACE))) {
+        if (bot.maceEnabled || bot.elyMaceEnabled) {
             Material mace = Material.matchMaterial("MACE");
             if (mace != null && mob.getInventory().contains(mace)) {
                 if (!hasTechnique(bot, Technique.MACE_SWAP) || bot.macePhase > 0) hold(mob, mace);
@@ -475,7 +483,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
         }
 
-        if (bot.spearEnabled || (bot.elyEnabled && hasTechnique(bot, Technique.ELY_SPEAR))) {
+        if (bot.spearEnabled || bot.elySpearEnabled) {
             Material spear = bestSpear();
             if (spear != null && mob.getInventory().contains(spear)) {
                 boolean useSpear = !hasTechnique(bot, Technique.SPEAR_SWAP) || dist > 3.2;
@@ -1139,6 +1147,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             new Entry("Mode SPEAR: " + (globalModeEnabled("spear") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("spear")),
             new Entry("Mode CART: " + (globalModeEnabled("cart") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("cart")),
             new Entry("Mode ELY: " + (globalModeEnabled("ely") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("ely")),
+            new Entry("ELY MACE: " + (globalElyTechniqueEnabled("ely-mace") ? "BẬT" : "TẮT"), "Bật/tắt kỹ thuật Mace khi dùng Elytra", () -> toggleGlobalMode("ely-mace")),
+            new Entry("ELY SPEAR: " + (globalElyTechniqueEnabled("ely-spear") ? "BẬT" : "TẮT"), "Bật/tắt kỹ thuật Spear khi dùng Elytra", () -> toggleGlobalMode("ely-spear")),
             new Entry("Trang bị: " + s.gear, "Bấm để đổi", () -> s.gear = next(s.gear)),
             new Entry("Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa", () -> s.bow = !s.bow),
             new Entry("Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch", () -> s.follow = !s.follow),
