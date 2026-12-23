@@ -490,6 +490,11 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         nightVision(e.getPlayer());
+        if (on(Feature.NO_ELYTRA)) {
+            ItemStack chest = e.getPlayer().getInventory().getChestplate();
+            if (chest != null && chest.getType() == Material.ELYTRA) e.getPlayer().getInventory().setChestplate(null);
+            e.getPlayer().getInventory().remove(Material.ELYTRA);
+        }
         if (on(Feature.WELCOME)) {
             e.getPlayer().sendMessage(text("Chào mừng " + e.getPlayer().getName() + "!", NamedTextColor.GOLD));
         }
@@ -506,6 +511,33 @@ public final class ServerPanel extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onWeaponSwap(PlayerItemHeldEvent e) {
+        if (on(Feature.ATTRIBUTE_SWAP) || on(Feature.NO_BREACH_SWAP_HIT))
+            weaponSwapTick.put(e.getPlayer().getUniqueId(), Bukkit.getScheduler().getCurrentTick());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onShootBow(EntityShootBowEvent e) {
+        if (e.getEntity() instanceof Player && e.getProjectile() instanceof Projectile projectile)
+            projectileWeapons.put(projectile.getUniqueId(), e.getBow().getType());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryClick(InventoryClickEvent e) {
+        if (!on(Feature.NO_ELYTRA)) return;
+        ItemStack cursor = e.getCursor(), current = e.getCurrentItem();
+        if ((cursor != null && cursor.getType() == Material.ELYTRA)
+                || (current != null && current.getType() == Material.ELYTRA && e.getSlotType() == InventoryType.SlotType.ARMOR))
+            e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryDrag(InventoryDragEvent e) {
+        if (!on(Feature.NO_ELYTRA) || e.getOldCursor() == null || e.getOldCursor().getType() != Material.ELYTRA) return;
+        if (e.getRawSlots().stream().anyMatch(slot -> slot >= 5 && slot <= 8)) e.setCancelled(true);
+    }
+
+    @EventHandler
     public void onInteract(PlayerInteractEvent e) {
         var block = e.getClickedBlock();
         if (block == null) return;
@@ -516,15 +548,14 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         World.Environment env = block.getWorld().getEnvironment();
         if ((on(Feature.NO_BED) && Tag.BEDS.isTagged(block.getType()) && env != World.Environment.NORMAL)
-            || (on(Feature.NO_CRYSTAL) && block.getType() == Material.RESPAWN_ANCHOR
-                && env != World.Environment.NETHER)) {
+            || (on(Feature.NO_CRYSTAL) && block.getType() == Material.RESPAWN_ANCHOR)
+            || (on(Feature.NO_CRYSTAL) && e.getItem() != null && e.getItem().getType() == Material.END_CRYSTAL)) {
             e.setCancelled(true);
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onDamage(EntityDamageEvent e) {
-        if (on(Feature.NO_CRYSTAL) && e.getEntity() instanceof EnderCrystal) e.setCancelled(true);
         if (on(Feature.NO_FALL) && e.getEntity() instanceof Player
                 && e.getCause() == EntityDamageEvent.DamageCause.FALL) e.setCancelled(true);
     }
@@ -536,6 +567,12 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         if (on(Feature.NO_MACE) && source instanceof LivingEntity l && e.getDamager() == source
                 && l.getEquipment() != null
                 && l.getEquipment().getItemInMainHand().getType() == Material.MACE) {
+            e.setCancelled(true);
+            return;
+        }
+        if (source instanceof Player attacker && on(Feature.NO_BREACH_SWAP_HIT)
+                && attacker.getInventory().getItemInMainHand().getType() == Material.MACE
+                && weaponSwapTick.getOrDefault(attacker.getUniqueId(), -1) == Bukkit.getScheduler().getCurrentTick()) {
             e.setCancelled(true);
             return;
         }
@@ -578,10 +615,19 @@ public final class ServerPanel extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onExplode(EntityExplodeEvent e) {
+        if (on(Feature.NO_CRYSTAL) && e.getEntity() instanceof EnderCrystal) {
+            e.setCancelled(true);
+            return;
+        }
         if ((on(Feature.NO_CREEPER) && e.getEntity() instanceof Creeper)
             || (on(Feature.NO_TNT) && e.getEntity() instanceof TNTPrimed)) {
             e.blockList().clear();
         }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onAnchorExplode(BlockExplodeEvent e) {
+        if (on(Feature.NO_CRYSTAL) && e.getBlock().getType() == Material.RESPAWN_ANCHOR) e.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
