@@ -30,7 +30,7 @@ final class FakeBot extends ServerPlayer {
         GameProfile profile = skin == null ? new GameProfile(UUID.randomUUID(), name)
                 : new GameProfile(UUID.randomUUID(), name, ((CraftPlayer) skin).getHandle().getGameProfile().properties());
         FakeBot bot = new FakeBot(server, level, profile);
-        net.minecraft.network.Connection connection = net.minecraft.network.Connection.connectLocal(new java.net.InetSocketAddress("127.0.0.1", 0));
+        net.minecraft.network.Connection connection = net.minecraft.network.Connection.connectToLocalServer(new java.net.InetSocketAddress("127.0.0.1", 0));
         server.getPlayerList().placeNewPlayer(connection, bot, CommonListenerCookie.createInitial(profile, false));
         bot.getBukkitEntity().teleport(at);
         return bot;
