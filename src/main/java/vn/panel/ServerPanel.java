@@ -95,6 +95,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         LOCK_NETHER(Cat.WORLD, Material.NETHERRACK, "Khóa Nether", "Không qua cổng Nether"),
         LOCK_END(Cat.WORLD, Material.END_STONE, "Khóa End", "Không qua cổng End"),
 
+        AFK_PROTECTION(Cat.PLAYERS, Material.CLOCK, "Bảo vệ AFK", "Miễn sát thương khi đứng yên", "phút", 1, 3, 5, 10, 15, 30),
+        AFK_KICK(Cat.PLAYERS, Material.IRON_DOOR, "Kick AFK", "Tự kick khi AFK quá thời gian"),
+        BACK(Cat.PLAYERS, Material.COMPASS, "Lệnh /back", "Quay lại vị trí chết hoặc trước khi dịch chuyển"),
+        MENTIONS(Cat.PLAYERS, Material.NAME_TAG, "Nhắc tên trong chat", "Tô sáng tên và phát ping; /menti bật/tắt"),
+        COORDS(Cat.PLAYERS, Material.MAP, "HUD tọa độ", "/coords bật/tắt tọa độ và hướng nhìn trên hotbar"),
+        DEATH_CHEST(Cat.PLAYERS, Material.CHEST, "Rương khi chết", "Gom đồ rơi vào rương tại vị trí chết"),
+        DOUBLE_ENDER(Cat.PLAYERS, Material.ENDER_CHEST, "Rương Ender đôi", "Kho Ender 54 ô riêng cho từng người chơi"),
         KEEP_INV(Cat.PLAYERS, Material.CHEST, "Giữ đồ khi chết", "Giữ cả kinh nghiệm"),
         HEADS(Cat.PLAYERS, Material.PLAYER_HEAD, "Rớt đầu người chơi", "Khi bị người khác giết"),
         DEATH_POS(Cat.PLAYERS, Material.COMPASS, "Báo tọa độ chết", "Chỉ người chết thấy"),
@@ -169,6 +176,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> weaponSwapTick = new HashMap<>();
     private final Map<Location, UUID> placedFluids = new HashMap<>();
+    private final Map<UUID, Long> lastActivity = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> backLocations = new ConcurrentHashMap<>();
+    private final Set<UUID> mentionEnabled = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> coordsEnabled = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Inventory> doubleEnderInventories = new ConcurrentHashMap<>();
     private NamespacedKey villagerItemKey;
     private NamespacedKey villagerDiscountKey;
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
@@ -208,6 +220,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         smp = new SmpModule(this);
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getScheduler().runTaskTimer(this, this::tickPlayerUtilities, 20L, 20L);
         getServer().getOnlinePlayers().forEach(smp::setup);
     }
 
@@ -324,6 +337,36 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("back") || cmd.getName().equalsIgnoreCase("coords")
+                || cmd.getName().equalsIgnoreCase("menti")) {
+            if (!(sender instanceof Player player)) { sender.sendMessage("Lệnh này chỉ dùng trong game."); return true; }
+            switch (cmd.getName().toLowerCase(Locale.ROOT)) {
+                case "back" -> {
+                    if (!on(Feature.BACK)) { player.sendMessage("§cLệnh /back đang tắt."); return true; }
+                    Location destination = backLocations.remove(player.getUniqueId());
+                    if (destination == null || destination.getWorld() == null) {
+                        player.sendMessage("§cKhông có vị trí trước đó để quay lại."); return true;
+                    }
+                    player.teleportAsync(destination).thenAccept(ok -> getServer().getScheduler().runTask(this,
+                        () -> player.sendMessage(ok ? "§aĐã quay lại vị trí trước đó." : "§cKhông thể quay lại vị trí đó.")));
+                }
+                case "coords" -> {
+                    if (!on(Feature.COORDS)) { player.sendMessage("§cHUD tọa độ đang tắt."); return true; }
+                    if (!coordsEnabled.remove(player.getUniqueId())) {
+                        coordsEnabled.add(player.getUniqueId());
+                        player.sendMessage("§aĐã bật HUD tọa độ. Dùng /coords lần nữa để tắt.");
+                    } else player.sendMessage("§eĐã tắt HUD tọa độ.");
+                }
+                case "menti" -> {
+                    if (!on(Feature.MENTIONS)) { player.sendMessage("§cNhắc tên trong chat đang tắt."); return true; }
+                    if (!mentionEnabled.remove(player.getUniqueId())) {
+                        mentionEnabled.add(player.getUniqueId());
+                        player.sendMessage("§aĐã bật ping khi được nhắc tên. /menti để tắt.");
+                    } else player.sendMessage("§eĐã tắt ping nhắc tên.");
+                }
+            }
+            return true;
+        }
         if (cmd.getName().equalsIgnoreCase("kzitem")) {
             if (!sender.hasPermission("panel.admin")) { sender.sendMessage("§cBạn không có quyền."); return true; }
             if (args.length != 3 || !args[0].equalsIgnoreCase("give")) {
@@ -975,6 +1018,99 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler(ignoreCancelled = true)
     public void onMove(PlayerMoveEvent e) {
         if (frozen.contains(e.getPlayer().getUniqueId()) && e.hasChangedPosition()) e.setCancelled(true);
+        if (e.hasChangedPosition()) markActive(e.getPlayer());
+    }
+
+    private void markActive(Player p) { lastActivity.put(p.getUniqueId(), System.currentTimeMillis()); }
+
+    private void tickPlayerUtilities() {
+        long now = System.currentTimeMillis();
+        for (Player p : getServer().getOnlinePlayers()) {
+            UUID id = p.getUniqueId();
+            long idle = now - lastActivity.getOrDefault(id, now);
+            boolean afk = on(Feature.AFK_PROTECTION) && idle >= value(Feature.AFK_PROTECTION) * 60_000L;
+            if (afk && on(Feature.AFK_KICK)) {
+                p.kick(Component.text("Bạn đã bị kick vì AFK quá lâu.", NamedTextColor.RED));
+                continue;
+            }
+            if (coordsEnabled.contains(id) && on(Feature.COORDS)) {
+                Location l = p.getLocation();
+                String[] directions = {"Nam", "Tây", "Bắc", "Đông"};
+                String facing = directions[Math.floorMod(Math.round(l.getYaw() / 90f), 4)];
+                p.sendActionBar(Component.text(String.format(Locale.US, "X: %d  Y: %d  Z: %d  |  %s",
+                    l.getBlockX(), l.getBlockY(), l.getBlockZ(), facing), NamedTextColor.AQUA));
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onAfkDamage(EntityDamageEvent e) {
+        if (e.getEntity() instanceof Player p && on(Feature.AFK_PROTECTION)
+                && System.currentTimeMillis() - lastActivity.getOrDefault(p.getUniqueId(), System.currentTimeMillis())
+                    >= value(Feature.AFK_PROTECTION) * 60_000L) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onActivityChat(AsyncChatEvent e) {
+        markActive(e.getPlayer());
+        if (!on(Feature.MENTIONS)) return;
+        String raw = PlainTextComponentSerializer.plainText().serialize(e.message());
+        for (Player target : getServer().getOnlinePlayers()) {
+            if (target.equals(e.getPlayer()) || !mentionEnabled.contains(target.getUniqueId())) continue;
+            String pattern = "(?i)(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(target.getName()) + "(?![A-Za-z0-9_])";
+            if (java.util.regex.Pattern.compile(pattern).matcher(raw).find()) {
+                getServer().getScheduler().runTask(this, () -> {
+                    if (target.isOnline()) target.playSound(target.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1.5f);
+                });
+            }
+        }
+        e.renderer((source, displayName, message, viewer) -> {
+            Component rendered = message;
+            for (Player target : getServer().getOnlinePlayers()) {
+                String pattern = "(?i)(?<![A-Za-z0-9_])" + java.util.regex.Pattern.quote(target.getName()) + "(?![A-Za-z0-9_])";
+                rendered = rendered.replaceText(net.kyori.adventure.text.TextReplacementConfig.builder()
+                    .match(pattern).replacement(Component.text(target.getName(), NamedTextColor.AQUA)
+                        .decorate(TextDecoration.BOLD)).build());
+            }
+            return displayName.append(Component.text(": ", NamedTextColor.GRAY)).append(rendered);
+        });
+    }
+
+    @EventHandler
+    public void onPlayerCommandActivity(PlayerCommandPreprocessEvent e) { markActive(e.getPlayer()); }
+
+    @EventHandler
+    public void onPlayerInteractActivity(PlayerInteractEvent e) { markActive(e.getPlayer()); }
+
+    @EventHandler
+    public void onBackTeleport(PlayerTeleportEvent e) {
+        if (on(Feature.BACK) && e.getCause() != PlayerTeleportEvent.TeleportCause.UNKNOWN
+                && e.getFrom().getWorld() != null) backLocations.put(e.getPlayer().getUniqueId(), e.getFrom().clone());
+    }
+
+    @EventHandler
+    public void onDoubleEnderOpen(PlayerInteractEvent e) {
+        if (!on(Feature.DOUBLE_ENDER) || e.getAction() != Action.RIGHT_CLICK_BLOCK
+                || e.getClickedBlock() == null || e.getClickedBlock().getType() != Material.ENDER_CHEST) return;
+        e.setCancelled(true);
+        Player p = e.getPlayer();
+        Inventory inv = doubleEnderInventories.computeIfAbsent(p.getUniqueId(), id -> {
+            Inventory created = Bukkit.createInventory(null, 54, Component.text("Rương Ender đôi"));
+            List<?> saved = getConfig().getList("playerData.doubleEnder." + id, List.of());
+            for (int i = 0; i < Math.min(54, saved.size()); i++)
+                if (saved.get(i) instanceof ItemStack item) created.setItem(i, item.clone());
+            return created;
+        });
+        p.openInventory(inv);
+    }
+
+    @EventHandler
+    public void onDoubleEnderClose(InventoryCloseEvent e) {
+        if (!(e.getPlayer() instanceof Player p)) return;
+        Inventory inv = doubleEnderInventories.get(p.getUniqueId());
+        if (inv == null || inv != e.getInventory()) return;
+        getConfig().set("playerData.doubleEnder." + p.getUniqueId(), Arrays.asList(inv.getContents()));
+        saveConfig();
     }
 
     // ---------- Chức năng ----------
@@ -1078,6 +1214,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
+        lastActivity.put(e.getPlayer().getUniqueId(), System.currentTimeMillis());
+        mentionEnabled.add(e.getPlayer().getUniqueId());
         nightVision(e.getPlayer());
         removeBanned(e.getPlayer());
         enforceAmountLimit(e.getPlayer());
@@ -1265,6 +1403,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
+        lastActivity.remove(p.getUniqueId());
+        coordsEnabled.remove(p.getUniqueId());
+        mentionEnabled.remove(p.getUniqueId());
+        Inventory ender = doubleEnderInventories.remove(p.getUniqueId());
+        if (ender != null) {
+            getConfig().set("playerData.doubleEnder." + p.getUniqueId(), Arrays.asList(ender.getContents()));
+            saveConfig();
+        }
         Long until = tagged.remove(p.getUniqueId());
         if (on(Feature.COMBAT_LOG) && until != null && until > System.currentTimeMillis()
                 && e.getReason() == PlayerQuitEvent.QuitReason.DISCONNECTED) {
@@ -1337,6 +1483,22 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
         Player p = e.getPlayer();
+        Location death = p.getLocation().clone();
+        if (on(Feature.BACK)) backLocations.put(p.getUniqueId(), death);
+        if (on(Feature.DEATH_CHEST) && !on(Feature.KEEP_INV) && !e.getDrops().isEmpty()) {
+            Location chestLoc = death.getBlock().getType().isAir() ? death.getBlock().getLocation()
+                : death.getBlock().getRelative(org.bukkit.block.BlockFace.UP).getLocation();
+            if (chestLoc.getBlock().getType().isAir()) {
+                chestLoc.getBlock().setType(Material.CHEST);
+                if (chestLoc.getBlock().getState() instanceof org.bukkit.block.Chest chest) {
+                    Map<Integer, ItemStack> overflow = chest.getBlockInventory().addItem(
+                        e.getDrops().stream().map(ItemStack::clone).toArray(ItemStack[]::new));
+                    e.getDrops().clear();
+                    overflow.values().forEach(item -> p.getWorld().dropItemNaturally(chestLoc, item));
+                    chest.update(true, false);
+                }
+            }
+        }
         tagged.remove(p.getUniqueId());
         if (on(Feature.KEEP_INV)) {
             e.setKeepInventory(true);
