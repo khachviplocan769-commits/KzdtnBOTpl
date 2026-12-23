@@ -250,7 +250,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this, this::tickPlayerUtilities, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
-        getServer().getOnlinePlayers().forEach(smp::setup);
+        smp.modeChanged();
     }
 
     @Override
