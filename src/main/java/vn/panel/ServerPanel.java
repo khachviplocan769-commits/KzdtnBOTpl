@@ -513,8 +513,7 @@ public final class ServerPanel extends JavaPlugin implements Listener {
         BookMeta book = e.getNewBookMeta();
         int maxPages = value(Feature.BOOK_LIMIT);
         int maxChars = getConfig().getInt("itemRules.maxBookPageCharacters", 1024);
-        if (book.getPageCount() > maxPages || book.getPages().stream()
-                .anyMatch(page -> PlainTextComponentSerializer.plainText().serialize(page).length() > maxChars)) {
+        if (book.getPageCount() > maxPages || book.getPages().stream().anyMatch(page -> page.length() > maxChars)) {
             e.setCancelled(true);
             e.getPlayer().sendMessage(text("Sách vượt giới hạn số trang hoặc ký tự.", NamedTextColor.RED));
         }
