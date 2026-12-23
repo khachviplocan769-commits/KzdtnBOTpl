@@ -29,8 +29,10 @@ import java.util.*;
 final class BotModule implements Listener, CommandExecutor {
 
     private final JavaPlugin plugin;
+    private final KitManager kits;
+    private final Map<UUID, String> lastEditedKit = new HashMap<>();
 
-    BotModule(JavaPlugin plugin) { this.plugin = plugin; }
+    BotModule(JavaPlugin plugin) { this.plugin = plugin; this.kits = new KitManager(plugin); }
 
     private Server getServer() { return plugin.getServer(); }
 
@@ -550,6 +552,9 @@ final class BotModule implements Listener, CommandExecutor {
             sender.sendMessage("§e/kz view inventory|enderchest <name> | movement freeze|unfreeze");
             sender.sendMessage("§e/kz follow <bot> <player|stop> | goto <bot> <x> <y> <z> | look <bot> <player|stop>");
             sender.sendMessage("§e/kz settings list | settings <key> <value> | clear");
+            sender.sendMessage("§e/kz createkit|updatekit <name> | deletekit list|<kit> | renamekit <kit> <newName>");
+            sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
+            sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
@@ -638,6 +643,117 @@ final class BotModule implements Listener, CommandExecutor {
                     bot.followTarget = null;
                     sender.sendMessage("Đã đặt điểm đến cho " + bot.mob.getName() + ".");
                 } catch (NumberFormatException ex) { return false; }
+            }
+            case "createkit" -> {
+                if (args.length != 2 || !(sender instanceof Player player)) return false;
+                try {
+                    if (!kits.createFromPlayer(args[1], player)) sender.sendMessage("Kit đã tồn tại: " + args[1]);
+                    else { lastEditedKit.put(player.getUniqueId(), args[1]); sender.sendMessage("Đã tạo kit " + args[1] + " và lưu vào plugins/KzdtnBOTpl/kits/"); }
+                } catch (IllegalArgumentException | java.io.IOException ex) { sender.sendMessage("Không thể tạo kit: " + ex.getMessage()); }
+            }
+            case "updatekit" -> {
+                if (args.length != 2 || !(sender instanceof Player player)) return false;
+                try {
+                    if (!kits.updateFromPlayer(args[1], player)) sender.sendMessage("Không tìm thấy kit: " + args[1]);
+                    else { lastEditedKit.put(player.getUniqueId(), args[1]); sender.sendMessage("Đã cập nhật kit " + args[1]); }
+                } catch (IllegalArgumentException | java.io.IOException ex) { sender.sendMessage("Không thể cập nhật kit: " + ex.getMessage()); }
+            }
+            case "deletekit" -> {
+                if (args.length != 2 || args[1].equalsIgnoreCase("list")) {
+                    sender.sendMessage("§6Kits: " + String.join(", ", kits.names()));
+                } else sender.sendMessage(kits.delete(args[1]) ? "Đã xóa kit " + args[1] : "Không tìm thấy hoặc không thể xóa kit.");
+            }
+            case "renamekit" -> {
+                if (args.length != 3) return false;
+                sender.sendMessage(kits.rename(args[1], args[2]) ? "Đã đổi tên kit " + args[1] + " thành " + args[2] : "Không thể đổi tên: kit không tồn tại, tên mới đã dùng hoặc không hợp lệ.");
+            }
+            case "kiticon" -> {
+                if (!(sender instanceof Player player)) return false;
+                String kit = lastEditedKit.get(player.getUniqueId());
+                if (kit == null) { sender.sendMessage("Hãy /kz createkit hoặc /kz updatekit trước."); return true; }
+                try {
+                    if (kits.setIcon(kit, player.getInventory().getItemInMainHand())) sender.sendMessage("Đã đặt biểu tượng cho kit " + kit);
+                    else sender.sendMessage("Không tìm thấy kit " + kit);
+                } catch (java.io.IOException ex) { sender.sendMessage("Không thể lưu biểu tượng: " + ex.getMessage()); }
+            }
+            case "givekit" -> {
+                if (args.length == 2 && args[1].equalsIgnoreCase("list")) {
+                    sender.sendMessage("§6Kits: " + String.join(", ", kits.names()));
+                    return true;
+                }
+                if (args.length < 2 || args.length > 3) return false;
+                String kit = args[1];
+                if (args.length == 3) {
+                    Player targetPlayer = getServer().getPlayerExact(args[2]);
+                    if (targetPlayer != null) sender.sendMessage(kits.give(kit, targetPlayer.getInventory()) ? "Đã phát kit " + kit + " cho " + targetPlayer.getName() : "Không tìm thấy kit.");
+                    else {
+                        Bot targetBot = findBot(args[2]);
+                        if (targetBot == null) sender.sendMessage("Không tìm thấy player/bot: " + args[2]);
+                        else sender.sendMessage(kits.give(kit, targetBot.mob.getInventory()) ? "Đã phát kit " + kit + " cho bot " + args[2] : "Không tìm thấy kit.");
+                    }
+                } else if (sender instanceof Player player) {
+                    sender.sendMessage(kits.give(kit, player.getInventory()) ? "Đã nhận kit " + kit : "Không tìm thấy kit.");
+                } else return false;
+            }
+            case "givekitall" -> {
+                if (args.length > 2) return false;
+                List<String> available = kits.names();
+                if (available.isEmpty()) { sender.sendMessage("Chưa có kit nào."); return true; }
+                int given = 0;
+                for (Bot bot : bots.values()) {
+                    String kit = args.length == 2 ? args[1] : available.get(random.nextInt(available.size()));
+                    if (kits.give(kit, bot.mob.getInventory())) given++;
+                }
+                sender.sendMessage("Đã phát kit cho " + given + " bot.");
+            }
+            case "givekitid" -> {
+                if (args.length == 2) {
+                    if (!(sender instanceof Player player)) return false;
+                    String kit = kits.nameById(args[1]);
+                    sender.sendMessage(kit != null && kits.give(kit, player.getInventory()) ? "Đã nhận kit " + kit : "Kit ID không hợp lệ.");
+                } else if (args.length == 3) {
+                    String kit = kits.nameById(args[2]);
+                    if (kit == null) { sender.sendMessage("Kit ID không hợp lệ."); return true; }
+                    Player targetPlayer = getServer().getPlayerExact(args[1]);
+                    if (targetPlayer != null) sender.sendMessage(kits.give(kit, targetPlayer.getInventory()) ? "Đã phát kit cho " + targetPlayer.getName() : "Không thể phát kit.");
+                    else {
+                        Bot targetBot = findBot(args[1]);
+                        sender.sendMessage(targetBot != null && kits.give(kit, targetBot.mob.getInventory()) ? "Đã phát kit cho bot." : "Không tìm thấy player/bot.");
+                    }
+                } else return false;
+            }
+            case "givekitallid" -> {
+                if (args.length != 2) return false;
+                String kit = kits.nameById(args[1]);
+                if (kit == null) { sender.sendMessage("Kit ID không hợp lệ."); return true; }
+                int given = 0;
+                for (Bot bot : bots.values()) if (kits.give(kit, bot.mob.getInventory())) given++;
+                sender.sendMessage("Đã phát kit " + kit + " cho " + given + " bot.");
+            }
+            case "getkitid" -> {
+                if (args.length > 2) return false;
+                if (args.length == 1) {
+                    sender.sendMessage("§6Danh sách kit:");
+                    for (String name : kits.names()) sender.sendMessage("§e" + name + " §7ID: §f" + kits.id(name));
+                } else {
+                    String id = kits.id(args[1]);
+                    sender.sendMessage(id == null ? "Không tìm thấy kit." : "Kit " + args[1] + " ID: " + id);
+                }
+            }
+            case "randomgear" -> {
+                if (args.length != 2) return false;
+                List<String> available = kits.names();
+                if (available.isEmpty()) { sender.sendMessage("Chưa có kit nào để random."); return true; }
+                int given = 0;
+                if (args[1].equalsIgnoreCase("all")) {
+                    for (Bot bot : bots.values()) if (kits.give(available.get(random.nextInt(available.size())), bot.mob.getInventory())) given++;
+                } else {
+                    for (String targetName : args[1].split(",")) {
+                        Bot bot = findBot(targetName);
+                        if (bot != null && kits.give(available.get(random.nextInt(available.size())), bot.mob.getInventory())) given++;
+                    }
+                }
+                sender.sendMessage("Đã random kit cho " + given + " bot.");
             }
             case "movement" -> {
                 if (args.length != 2) return false;
