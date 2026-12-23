@@ -87,6 +87,8 @@ final class SmpModule implements Listener {
 
     void revive(Player t) {
         set(t.getUniqueId(), "hearts", 3);
+        data.set(t.getUniqueId() + ".eliminated", false);
+        saveData();
         setup(t);
         t.setGameMode(GameMode.SURVIVAL);
         t.teleport(t.getWorld().getSpawnLocation());
@@ -100,6 +102,8 @@ final class SmpModule implements Listener {
         Player p = e.getPlayer();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(p.getUniqueId(), "hearts", 10) <= 0) {
+                data.set(p.getUniqueId() + ".eliminated", true);
+                saveData();
                 p.setGameMode(GameMode.SPECTATOR);
             }
         });
@@ -122,6 +126,14 @@ final class SmpModule implements Listener {
             if (plugin.on(ServerPanel.Feature.RANKED)) {
                 int vr = get(v, "rank", 0), kr = get(k, "rank", 0);
                 if (vr > 0 && (kr == 0 || vr < kr)) { set(k, "rank", vr); set(v, "rank", kr); }
+            }
+            if (plugin.on(ServerPanel.Feature.GLITCH)) {
+                long stored = Arrays.stream(killer.getInventory().getContents()).filter(Objects::nonNull).filter(this::normalizedGlitch).count();
+                if (stored < plugin.value(ServerPanel.Feature.GLITCH) && ThreadLocalRandom.current().nextDouble() < 0.30) {
+                    String glitch = GLITCHES[ThreadLocalRandom.current().nextInt(GLITCHES.length)].toLowerCase(Locale.ROOT);
+                    killer.getInventory().addItem(createItem("glitch_" + glitch)).values().forEach(left -> killer.getWorld().dropItemNaturally(killer.getLocation(), left));
+                    killer.sendMessage(Component.text("Bạn tìm được Glitch: " + glitch.toUpperCase(Locale.ROOT), NamedTextColor.LIGHT_PURPLE));
+                }
             }
             if (plugin.on(ServerPanel.Feature.UNSTABLE)) killer.sendMessage(Component.text("Orbital kill confirmed."));
         }
@@ -187,6 +199,18 @@ final class SmpModule implements Listener {
         useInfusion(player, support);
         player.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, player.getLocation().add(0,1,0), 60, .8,.8,.8,.08);
         abilityCooldowns.put(player.getUniqueId(), now + plugin.value(ServerPanel.Feature.INFUSE) * 1000L);
+    }
+
+    void modeChanged() {
+        for (Player player : plugin.getServer().getOnlinePlayers()) {
+            UUID id = player.getUniqueId();
+            if (!plugin.on(ServerPanel.Feature.LIFESTEAL) && data.getBoolean(id + ".eliminated", false)) {
+                data.set(id + ".eliminated", false);
+                if (player.getGameMode() == GameMode.SPECTATOR) player.setGameMode(GameMode.SURVIVAL);
+            }
+            setup(player);
+        }
+        saveData();
     }
 
     void tick() {
