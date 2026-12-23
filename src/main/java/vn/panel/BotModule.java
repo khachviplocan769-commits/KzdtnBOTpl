@@ -1107,7 +1107,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {
                 case "view" -> args.length == 2 ? List.of("inventory", "enderchest") : botNames();
-                case "kill", "follow", "look", "goto", "givekit", "givekitid", "randomgear" -> args.length == 2 ? botNames() : (sub.equals("follow") || sub.equals("look") ? onlineNamesAndStop() : Collections.emptyList());
+                case "kill", "follow", "look", "goto", "givekitid", "randomgear" -> args.length == 2 ? botNames() : (sub.equals("follow") || sub.equals("look") ? onlineNamesAndStop() : Collections.emptyList());
                 case "movement" -> List.of("freeze", "unfreeze");
                 case "mode" -> args.length == 2 ? Arrays.stream(CombatMode.values()).map(Enum::name).toList() : List.of("EASY", "NORMAL", "HARD", "PERFECT");
                 case "pvptech" -> args.length == 2 ? List.of("list") : args.length == 3 ? Arrays.stream(Technique.values()).map(Enum::name).toList() : List.of("on", "off");
