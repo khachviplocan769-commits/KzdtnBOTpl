@@ -22,6 +22,7 @@ final class NamePoolManager {
         file = new File(folder, "names.txt");
         load(plugin);
         seedUnstableNames(plugin, folder);
+        seedFullPool(plugin, folder);
     }
 
     /*
@@ -61,6 +62,57 @@ final class NamePoolManager {
                 plugin.getLogger().info("Added Unstable SMP roster names to namepool (" + roster.size() + " curated entries).");
             } catch (IOException ex) {
                 plugin.getLogger().warning("Could not write namepool seed marker: " + ex.getMessage());
+            }
+        }
+    }
+
+    /*
+     * Expand the default pool to 500 names once. This uses a separate marker
+     * so existing installations that already received the Unstable roster are
+     * upgraded too. Existing player-added names are retained.
+     */
+    private void seedFullPool(JavaPlugin plugin, File folder) {
+        File marker = new File(folder, ".namepool-500-seeded");
+        if (marker.exists()) return;
+
+        String[] first = {
+                "Rav", "Zyn", "Vex", "Kry", "Ari", "Nox", "Lun", "Dra",
+                "Kai", "Syl", "Tor", "Myr", "Azu", "Fen", "Nyx", "Vor",
+                "Eri", "Lux", "Ash", "Zen", "Blitz", "Volt", "Frost", "Storm"
+        };
+        String[] second = {
+                "Zen", "Rex", "Wolf", "Byte", "Void", "Nova", "Flare", "Dash",
+                "Fang", "Mist", "Echo", "Spark", "Claw", "Rune", "Drift", "Wing",
+                "Peak", "Core", "Wave", "Fox", "Bolt", "Shade", "Rush", "Star"
+        };
+
+        synchronized (this) {
+            int generated = 0;
+            outer:
+            for (int a = 0; a < first.length; a++) {
+                for (int b = 0; b < second.length; b++) {
+                    for (int suffix = 0; suffix < 100; suffix++) {
+                        if (names.size() >= MAX_NAMES) break outer;
+                        String name = "Kz" + first[a] + second[b]
+                                + (suffix < 10 ? "0" : "") + suffix;
+                        if (valid(name) && !contains(name)) {
+                            names.add(name);
+                            generated++;
+                        }
+                    }
+                }
+            }
+
+            if (!save()) {
+                plugin.getLogger().severe("Could not expand namepool to 500 names.");
+                return;
+            }
+            try {
+                Files.writeString(marker.toPath(), "seeded\\n", StandardCharsets.UTF_8);
+                plugin.getLogger().info("Namepool initialized: " + names.size()
+                        + "/" + MAX_NAMES + " names (" + generated + " generated).");
+            } catch (IOException ex) {
+                plugin.getLogger().warning("Could not write 500-name seed marker: " + ex.getMessage());
             }
         }
     }
