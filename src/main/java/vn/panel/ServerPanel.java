@@ -1107,9 +1107,18 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         Player p = e.getPlayer();
         Inventory inv = doubleEnderInventories.computeIfAbsent(p.getUniqueId(), id -> {
             Inventory created = Bukkit.createInventory(null, 54, Component.text("Rương Ender đôi"));
-            List<?> saved = getConfig().getList("playerData.doubleEnder." + id, List.of());
-            for (int i = 0; i < Math.min(54, saved.size()); i++)
-                if (saved.get(i) instanceof ItemStack item) created.setItem(i, item.clone());
+            String path = "playerData.doubleEnder." + id;
+            if (getConfig().contains(path)) {
+                List<?> saved = getConfig().getList(path, List.of());
+                for (int i = 0; i < Math.min(54, saved.size()); i++)
+                    if (saved.get(i) instanceof ItemStack item) created.setItem(i, item.clone());
+            } else {
+                // First enable: preserve the player's existing vanilla 27-slot Ender Chest.
+                ItemStack[] oldContents = p.getEnderChest().getContents();
+                for (int i = 0; i < Math.min(27, oldContents.length); i++)
+                    if (oldContents[i] != null) created.setItem(i, oldContents[i].clone());
+                p.getEnderChest().clear();
+            }
             return created;
         });
         p.openInventory(inv);
