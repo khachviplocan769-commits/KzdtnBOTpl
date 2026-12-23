@@ -12,7 +12,7 @@ commands:
     usage: /team <red|blue|green|yellow>
   kz:
     description: Điều khiển fake player bot
-    usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|settings|help>
+    usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|createkit|updatekit|deletekit|renamekit|kiticon|givekit|givekitall|givekitid|givekitallid|getkitid|randomgear|settings|help>
     permission: panel.admin
 permissions:
   panel.admin:
