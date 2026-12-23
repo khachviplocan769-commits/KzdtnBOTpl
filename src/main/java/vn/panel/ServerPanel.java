@@ -44,6 +44,14 @@ import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Villager;
+import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
 import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.inventory.meta.PotionMeta;
@@ -118,6 +126,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         POTION_RULES(Cat.ITEMS, Material.POTION, "Luật thuốc", "Thời lượng hiệu ứng tùy chỉnh theo từng loại thuốc"),
 
         NO_FIRE(Cat.WORLD, Material.FLINT_AND_STEEL, "Lửa không lan", "Block không cháy lan"),
+        LIQUID_PROTECTION(Cat.WORLD, Material.WATER_BUCKET, "Chống múc chất lỏng", "Chỉ người đặt mới được múc lại nước/lava", "giây", 30, 60, 300, 600, 1800),
+        APPLE_DROP_RATE(Cat.WORLD, Material.APPLE, "Tỉ lệ rớt táo", "Phần trăm lá cây rớt táo", "%", 0, 5, 10, 25, 50, 75, 100),
+        ARMOR_STAND_ARMS(Cat.WORLD, Material.ARMOR_STAND, "Giá đỡ giáp có tay", "Giá đỡ giáp mới đặt sẽ có tay"),
+        AUTO_SMELT(Cat.WORLD, Material.FURNACE, "Tự nung", "Quặng đào được rơi thành nguyên liệu đã nung"),
+        LOCK_BUILDING(Cat.WORLD, Material.BARRIER, "Khóa xây dựng", "Chặn tất cả người chơi đặt và phá block"),
+        CHEAP_TRADES(Cat.WORLD, Material.EMERALD, "Giao dịch rẻ", "Giảm giá vật phẩm trao đổi với dân làng"),
+        VILLAGER_PICKUP(Cat.WORLD, Material.VILLAGER_SPAWN_EGG, "Dân làng bấm được", "Thu dân làng thành vật phẩm và đặt lại, giữ nghề/giao dịch"),
 
         CHAT_LOCK(Cat.STAFF, Material.BARRIER, "Khóa chat", "Chỉ OP được chat"),
         CHAT_SLOW(Cat.STAFF, Material.CLOCK, "Chat chậm", "Chờ giữa 2 tin nhắn", "giây", 3, 5, 10, 30),
@@ -152,6 +167,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Set<UUID> frozen = new HashSet<>(), vanished = new HashSet<>();
     private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> weaponSwapTick = new HashMap<>();
+    private final Map<Location, UUID> placedFluids = new HashMap<>();
+    private final NamespacedKey villagerItemKey = new NamespacedKey(this, "stored_villager");
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
@@ -180,6 +197,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("itemRules.craftedOnce", new LinkedHashMap<String, Boolean>());
         getConfig().addDefault("itemRules.extendedPotions", new LinkedHashMap<String, Object>());
         getConfig().addDefault("itemRules.potionDurations", new LinkedHashMap<String, Integer>());
+        getConfig().addDefault("worldRules.liquidProtectionSeconds", 300);
+        getConfig().addDefault("worldRules.appleDropPercent", 10);
+        getConfig().addDefault("worldRules.tradeDiscountPercent", 50);
+        getConfig().addDefault("worldRules.storedVillagers", new LinkedHashMap<String, Object>());
         getConfig().options().copyDefaults(true);
         registerCustomRecipes();
         saveConfig();
@@ -743,12 +764,133 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler(ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
         if ((on(Feature.NO_PLACE) && !e.getPlayer().isOp())
-                || (on(Feature.NO_SHULKER) && Tag.SHULKER_BOXES.isTagged(e.getBlockPlaced().getType()))) e.setCancelled(true);
+                || (on(Feature.LOCK_BUILDING))
+                || (on(Feature.NO_SHULKER) && Tag.SHULKER_BOXES.isTagged(e.getBlockPlaced().getType()))) {
+            e.setCancelled(true);
+            return;
+        }
+        if (on(Feature.ARMOR_STAND_ARMS) && e.getItemInHand().getType() == Material.ARMOR_STAND) {
+            Location location = e.getBlockPlaced().getLocation().add(0.5, 0.0, 0.5);
+            getServer().getScheduler().runTask(this, () -> location.getWorld().getNearbyEntities(location, 1, 1, 1)
+                .stream().filter(ArmorStand.class::isInstance).map(ArmorStand.class::cast)
+                .min(Comparator.comparingDouble(entity -> entity.getLocation().distanceSquared(location)))
+                .ifPresent(stand -> stand.setArms(true)));
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onBreak(BlockBreakEvent e) {
-        if (on(Feature.NO_BREAK) && !e.getPlayer().isOp()) e.setCancelled(true);
+        if ((on(Feature.NO_BREAK) && !e.getPlayer().isOp()) || on(Feature.LOCK_BUILDING)) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBucketEmpty(PlayerBucketEmptyEvent e) {
+        if (!on(Feature.LIQUID_PROTECTION)) return;
+        Material bucket = e.getBucket();
+        if (bucket != Material.WATER_BUCKET && bucket != Material.LAVA_BUCKET) return;
+        Location placed = e.getBlockClicked().getRelative(e.getBlockFace()).getLocation();
+        UUID owner = e.getPlayer().getUniqueId();
+        int seconds = getConfig().getInt("worldRules.liquidProtectionSeconds", value(Feature.LIQUID_PROTECTION));
+        placedFluids.put(placed, owner);
+        getServer().getScheduler().runTaskLater(this, () -> placedFluids.remove(placed, owner), Math.max(1, seconds) * 20L);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBucketFill(PlayerBucketFillEvent e) {
+        if (!on(Feature.LIQUID_PROTECTION)) return;
+        Location fluid = e.getBlockClicked().getLocation();
+        UUID owner = placedFluids.get(fluid);
+        if (owner != null && !owner.equals(e.getPlayer().getUniqueId())) {
+            e.setCancelled(true);
+            e.getPlayer().sendMessage(text("Bạn không thể múc chất lỏng do người khác đặt.", NamedTextColor.RED));
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onLeavesDrop(BlockDropItemEvent e) {
+        if (!on(Feature.APPLE_DROP_RATE) || !Tag.LEAVES.isTagged(e.getBlockState().getType())) return;
+        e.getItems().removeIf(item -> item.getItemStack().getType() == Material.APPLE);
+        int chance = getConfig().getInt("worldRules.appleDropPercent", value(Feature.APPLE_DROP_RATE));
+        if (chance > 0 && ThreadLocalRandom.current().nextInt(100) < Math.min(100, chance)) {
+            e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation(), new ItemStack(Material.APPLE));
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onAutoSmelt(BlockDropItemEvent e) {
+        if (!on(Feature.AUTO_SMELT) || e.getPlayer().getInventory().getItemInMainHand().containsEnchantment(Enchantment.SILK_TOUCH)) return;
+        Material source = e.getBlockState().getType();
+        Material cooked = switch (source) {
+            case IRON_ORE, DEEPSLATE_IRON_ORE -> Material.IRON_INGOT;
+            case GOLD_ORE, DEEPSLATE_GOLD_ORE, NETHER_GOLD_ORE -> Material.GOLD_INGOT;
+            case COPPER_ORE, DEEPSLATE_COPPER_ORE -> Material.COPPER_INGOT;
+            case ANCIENT_DEBRIS -> Material.NETHERITE_SCRAP;
+            case RAW_IRON_BLOCK -> Material.IRON_BLOCK;
+            case RAW_GOLD_BLOCK -> Material.GOLD_BLOCK;
+            case RAW_COPPER_BLOCK -> Material.COPPER_BLOCK;
+            default -> null;
+        };
+        if (cooked == null) return;
+        for (Item drop : e.getItems()) {
+            ItemStack stack = drop.getItemStack();
+            if (stack.getType() == Material.RAW_IRON || stack.getType() == Material.RAW_GOLD
+                    || stack.getType() == Material.RAW_COPPER || stack.getType() == Material.ANCIENT_DEBRIS
+                    || stack.getType() == Material.RAW_IRON_BLOCK || stack.getType() == Material.RAW_GOLD_BLOCK
+                    || stack.getType() == Material.RAW_COPPER_BLOCK) {
+                drop.setItemStack(new ItemStack(cooked, stack.getAmount()));
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onVillagerPickup(PlayerInteractEntityEvent e) {
+        if (!on(Feature.VILLAGER_PICKUP) || !(e.getRightClicked() instanceof Villager villager)) return;
+        if (!e.getPlayer().getInventory().getItemInMainHand().getType().isAir()
+                || !e.getPlayer().getInventory().getItemInOffHand().getType().isAir()) return;
+        e.setCancelled(true);
+        String token = UUID.randomUUID().toString();
+        String path = "worldRules.storedVillagers." + token;
+        getConfig().set(path + ".type", villager.getVillagerType().name());
+        getConfig().set(path + ".profession", villager.getProfession().name());
+        getConfig().set(path + ".level", villager.getVillagerLevel());
+        getConfig().set(path + ".experience", villager.getVillagerExperience());
+        getConfig().set(path + ".adult", villager.isAdult());
+        if (villager.customName() != null) getConfig().set(path + ".name", PlainTextComponentSerializer.plainText().serialize(villager.customName()));
+        getConfig().set(path + ".recipes", villager.getRecipes().stream().map(MerchantRecipe::serialize).toList());
+        saveConfig();
+        ItemStack item = new ItemStack(Material.VILLAGER_SPAWN_EGG);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text("Dân làng đã thu", NamedTextColor.GREEN));
+        meta.getPersistentDataContainer().set(villagerItemKey, PersistentDataType.STRING, token);
+        item.setItemMeta(meta);
+        Map<Integer, ItemStack> leftover = e.getPlayer().getInventory().addItem(item);
+        leftover.values().forEach(stack -> e.getPlayer().getWorld().dropItemNaturally(e.getPlayer().getLocation(), stack));
+        villager.remove();
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onVillagerTrade(PlayerInteractEntityEvent e) {
+        if (!on(Feature.CHEAP_TRADES) || !(e.getRightClicked() instanceof Villager villager)) return;
+        getServer().getScheduler().runTask(this, () -> {
+            List<MerchantRecipe> discounted = new ArrayList<>();
+            int percent = Math.max(0, Math.min(100, getConfig().getInt("worldRules.tradeDiscountPercent", 50)));
+            for (MerchantRecipe old : villager.getRecipes()) {
+                MerchantRecipe recipe = new MerchantRecipe(old.getResult(), old.getUses(), old.getMaxUses(),
+                    old.hasExperienceReward(), old.getVillagerExperience(), old.getPriceMultiplier());
+                recipe.setIngredients(old.getIngredients().stream().map(ItemStack::clone).toList());
+                recipe.setDemand(old.getDemand());
+                recipe.setSpecialPrice(old.getSpecialPrice());
+                List<ItemStack> ingredients = new ArrayList<>(recipe.getIngredients());
+                if (!ingredients.isEmpty()) {
+                    ItemStack first = ingredients.get(0).clone();
+                    first.setAmount(Math.max(1, (int) Math.ceil(first.getAmount() * percent / 100.0)));
+                    ingredients.set(0, first);
+                    recipe.setIngredients(ingredients);
+                }
+                discounted.add(recipe);
+            }
+            villager.setRecipes(discounted);
+        });
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -960,6 +1102,41 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     @EventHandler
     public void onInteract(PlayerInteractEvent e) {
+        if (on(Feature.VILLAGER_PICKUP) && e.getAction().isRightClick() && e.getClickedBlock() != null) {
+            ItemStack held = e.getItem();
+            if (held != null && held.getType() == Material.VILLAGER_SPAWN_EGG && held.hasItemMeta()
+                    && held.getItemMeta().getPersistentDataContainer().has(villagerItemKey, PersistentDataType.STRING)) {
+                String token = held.getItemMeta().getPersistentDataContainer().get(villagerItemKey, PersistentDataType.STRING);
+                String path = "worldRules.storedVillagers." + token;
+                var data = getConfig().getConfigurationSection(path);
+                if (data != null) {
+                    Location spawn = e.getClickedBlock().getRelative(e.getBlockFace()).getLocation().add(0.5, 0, 0.5);
+                    Villager villager = (Villager) spawn.getWorld().spawnEntity(spawn, EntityType.VILLAGER);
+                    try {
+                        villager.setVillagerType(Villager.Type.valueOf(data.getString("type", "PLAINS")));
+                        villager.setProfession(Villager.Profession.valueOf(data.getString("profession", "NONE")));
+                        villager.setVillagerLevel(Math.max(1, Math.min(5, data.getInt("level", 1))));
+                        villager.setVillagerExperience(data.getInt("experience", 0));
+                        if (!data.getBoolean("adult", true)) villager.setBaby();
+                        if (data.contains("name")) villager.customName(Component.text(data.getString("name")));
+                        List<MerchantRecipe> recipes = new ArrayList<>();
+                        for (Map<?, ?> raw : data.getMapList("recipes")) {
+                            Map<String, Object> recipeData = new HashMap<>();
+                            raw.forEach((key, value) -> recipeData.put(String.valueOf(key), value));
+                            recipes.add(MerchantRecipe.deserialize(recipeData));
+                        }
+                        villager.setRecipes(recipes);
+                    } catch (IllegalArgumentException ex) {
+                        getLogger().warning("Dữ liệu dân làng lưu không hợp lệ: " + token);
+                    }
+                    getConfig().set(path, null);
+                    saveConfig();
+                    if (held.getAmount() <= 1) e.getPlayer().getInventory().setItem(e.getHand(), null);
+                    else held.setAmount(held.getAmount() - 1);
+                    e.setCancelled(true);
+                }
+            }
+        }
         var block = e.getClickedBlock();
         if (on(Feature.NO_CRYSTAL) && e.getAction().isRightClick()
                 && e.getItem() != null && e.getItem().getType() == Material.END_CRYSTAL) {
