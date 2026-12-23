@@ -17,6 +17,8 @@ import java.util.UUID;
 /** Người chơi giả: server coi như người thật, còn phím bấm do plugin quyết định. */
 final class FakeBot extends ServerPlayer {
 
+    private BotClientConnection botConnection;
+
     private FakeBot(MinecraftServer server, ServerLevel level, GameProfile profile) {
         super(server, level, profile, ClientInformation.createDefault());
     }
@@ -31,6 +33,7 @@ final class FakeBot extends ServerPlayer {
                 : new GameProfile(UUID.randomUUID(), name, ((CraftPlayer) skin).getHandle().getGameProfile().properties());
         FakeBot bot = new FakeBot(server, level, profile);
         BotClientConnection connection = new BotClientConnection();
+        bot.botConnection = connection;
         server.getPlayerList().placeNewPlayer(connection, bot, CommonListenerCookie.createInitial(profile, false));
         bot.getBukkitEntity().teleport(at);
         return bot;
@@ -55,5 +58,9 @@ final class FakeBot extends ServerPlayer {
 
     void remove() {
         ((CraftServer) org.bukkit.Bukkit.getServer()).getServer().getPlayerList().remove(this);
+        if (botConnection != null) {
+            botConnection.closeEmbeddedChannel();
+            botConnection = null;
+        }
     }
 }
