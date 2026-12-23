@@ -1,12 +1,136 @@
-# KzdtnBOTpl
-Một bản plugin menu tái bản unstable 
+# ⚔️ KzdtnBOTpl
 
-## KzdtnBOTpl
+<p align="center">
+  <strong>Plugin quản lý máy chủ Minecraft Paper 1.21.11</strong><br>
+  Menu quản trị • Fake Player Bot • PvP & SMP modes • Công cụ tiện ích
+</p>
 
-Plugin Paper 1.21.11: bảng điều khiển máy chủ, mở bằng `/panel` (quyền `panel.admin`, mặc định OP).
+<p align="center">
+  <img src="https://img.shields.io/badge/Minecraft-1.21.11-2ea44f?logo=minecraft&logoColor=white" alt="Minecraft 1.21.11">
+  <img src="https://img.shields.io/badge/Paper-1.21.11-orange?logo=papermc" alt="Paper">
+  <img src="https://img.shields.io/badge/Java-21-red?logo=openjdk&logoColor=white" alt="Java 21">
+  <img src="https://img.shields.io/badge/License-See%20Repository-lightgrey" alt="License">
+</p>
 
-- Menu dạng hộp thoại: danh mục, tìm kiếm, lọc, yêu thích, công tắc bật/tắt
-- Bot là người chơi giả: chia đội, độ khó, kiếm, cung, khiên; lệnh `/kbot spawn|list|clear`; chỉnh trong `config.yml` mục `bot` (mục Bot, hoặc `/team` để chọn đội)
-- Tù và: thổi lần 1 bot cùng đội mặc giáp và tự ném pot; lần 2 cởi giáp và tàng hình
+## ✨ Giới thiệu
 
-File `.jar`: tab Actions → build → tải artifact `KzdtnBOTpl`.
+**KzdtnBOTpl** là plugin đa chức năng dành cho máy chủ Minecraft Paper. Plugin cung cấp bảng điều khiển trực quan, hệ thống bot dạng người chơi giả, các luật PvP/SMP và nhiều tiện ích quản lý server.
+
+## 🧭 Bảng điều khiển
+
+- Mở menu bằng **`/panel`** hoặc **`/sp`**.
+- Giao diện chia theo danh mục, có tìm kiếm, bộ lọc, yêu thích và công tắc bật/tắt.
+- Có thể bật nhiều chế độ SMP cùng lúc; các chế độ không còn tự loại trừ nhau.
+- Quyền quản trị: **`panel.admin`** (mặc định dành cho OP).
+
+## 🤖 Fake Player Bot
+
+Bot xuất hiện như người chơi trong thế giới, có thể được triệu hồi và điều khiển bằng lệnh **`/kz`**.
+
+Các nhóm thao tác gồm:
+- Triệu hồi một bot hoặc nhiều bot.
+- Xem danh sách, xem túi đồ và Ender Chest.
+- Điều khiển di chuyển, theo sau, đi đến vị trí và hướng nhìn.
+- Cấu hình hành vi/PvP, bộ trang bị (kit) và tên bot.
+- Thiết lập độ khó PvPTech dùng chung trong phần cài đặt bot.
+
+Dùng **`/kz help`** để xem cú pháp lệnh trong game.
+
+## 🏆 Các chế độ SMP
+
+Bật/tắt từng chế độ trong **Panel → Plugins**. Có thể kết hợp nhiều chế độ trên cùng máy chủ.
+
+| Chế độ | Mô tả |
+|---|---|
+| 💥 **Unstable SMP** | Kỹ năng pháo quỹ đạo: Nuke, Stab, Wither và Dog. |
+| 💎 **Bliss SMP** | Gem có nội tại/kỹ năng và năng lượng nhận được qua giao tranh. |
+| 🌀 **Glitch SMP** | 21 loại Glitch với cơ chế tìm, lưu trữ và kích hoạt. |
+| 🧪 **Infuse SMP** | Kết hợp một hiệu ứng Primary, một Support và Spark. |
+| ❤️ **Lifesteal SMP** | Hạ gục người chơi để cướp tim; hết tim sẽ bị loại khỏi cuộc chơi. |
+| 🥇 **Ranked SMP** | Xếp hạng từ #1 đến #20; thứ hạng ảnh hưởng lượng máu. |
+| 💪 **Strength SMP** | Sức mạnh thay đổi khi hạ gục hoặc bị hạ gục, giới hạn từ -3 đến +5. |
+| 🛡️ **Trim SMP** | Rèn kiếm với 18 khuôn Trim; mỗi khuôn gắn một kỹ năng riêng. Dùng chuột phải hoặc `/ability`. |
+| 📈 **Level SMP** | Cấp XP quyết định lượng máu; khi chết mất cấp và người hạ gục nhận số cấp bị mất. |
+
+### Lệnh SMP
+
+- **`/smp`** — lệnh quản lý vật phẩm và hồi sinh SMP.
+- **`/ability`** — kích hoạt kỹ năng của kiếm Trim đang cầm.
+- **`/kzitem`** — phát vật phẩm tùy chỉnh (quyền quản trị).
+
+> ℹ️ Một số chế độ có thiết lập riêng trong Panel. Hãy kiểm tra mô tả và giá trị đang chọn trong menu trước khi mở chế độ trên server chính.
+
+## ⚔️ Luật PvP & chiến đấu
+
+Các tùy chọn trong Panel có thể dùng để cấu hình:
+- Hoán đổi thuộc tính vũ khí, chặn hit Mace ngay sau khi đổi slot.
+- Cấm Elytra, Mace, Totem, Crystal/Respawn Anchor hoặc giường nổ ở Nether/End.
+- Tắt PvP, chống thoát giao tranh (Combat Log), hồi chiêu Ender Pearl.
+- Giới hạn sát thương theo loại vũ khí và vụ nổ.
+
+## 🌍 Thế giới & vật phẩm
+
+- Chống Creeper/TNT phá địa hình, Enderman nhặt block và Phantom xuất hiện.
+- Khóa Nether/End, chống giẫm ruộng, điều chỉnh thời tiết và lửa lan.
+- Tự nung quặng, điều chỉnh tỉ lệ rớt táo, bảo vệ chất lỏng và tùy chỉnh dân làng.
+- Cấu hình vật phẩm bị cấm, giới hạn chế tạo/số lượng, phù phép, thuốc và công thức.
+
+## 👥 Tiện ích người chơi & quản trị
+
+- **`/back`** — quay lại vị trí chết hoặc vị trí trước khi dịch chuyển.
+- **`/coords`** — bật/tắt HUD tọa độ và hướng nhìn.
+- **`/menti`** — bật/tắt ping khi được nhắc tên trong chat.
+- Rương đồ khi chết, báo tọa độ chết, rương Ender 54 ô riêng.
+- Bảo vệ/kick AFK, lời chào người chơi, giữ đồ khi chết.
+- **`/announce`** — gửi thông báo tiêu đề đến toàn server.
+- Các công cụ quản trị chat: chống spam, lọc từ cấm, khóa chat, chat chậm và bảo trì.
+
+## 📋 Lệnh nhanh
+
+| Lệnh | Chức năng |
+|---|---|
+| `/panel`, `/sp` | Mở bảng điều khiển |
+| `/kz help` | Xem trợ giúp hệ thống bot |
+| `/smp` | Quản lý tính năng SMP |
+| `/ability` | Dùng kỹ năng kiếm Trim |
+| `/kzitem` | Phát vật phẩm tùy chỉnh |
+| `/back` | Quay lại vị trí trước đó |
+| `/coords` | Bật/tắt HUD tọa độ |
+| `/menti` | Bật/tắt ping nhắc tên |
+| `/announce` | Gửi thông báo server |
+
+## 📦 Cài đặt
+
+1. Dùng máy chủ **Paper 1.21.11** và **Java 21**.
+2. Tải file `.jar` từ GitHub Actions artifact của repository.
+3. Chép file `.jar` vào thư mục `plugins/`.
+4. Khởi động lại server và chạy **`/panel`** để cấu hình.
+
+## 🛠️ Build từ mã nguồn
+
+Dự án sử dụng Gradle. Với môi trường đã cài Java 21:
+
+```bash
+./gradlew clean jar
+```
+
+Trên Windows:
+
+```bat
+gradlew.bat clean jar
+```
+
+File JAR được tạo trong **`build/libs/`**.
+
+## 🐛 Báo lỗi & đóng góp
+
+Khi báo lỗi, vui lòng gửi:
+- Phiên bản Minecraft/Paper và Java.
+- Log lỗi đầy đủ từ console.
+- Các bước tái hiện lỗi và tính năng đang bật.
+
+---
+
+<p align="center">
+  <strong>⚙️ KzdtnBOTpl — Tùy chỉnh server theo cách của bạn!</strong>
+</p>
