@@ -77,7 +77,11 @@ final class SmpModule implements Listener {
         modifier(p, Attribute.MAX_HEALTH, "ranked",
             plugin.on(ServerPanel.Feature.RANKED) && rank > 0 ? (21 - rank) * plugin.value(ServerPanel.Feature.RANKED) : 0);
         if (plugin.on(ServerPanel.Feature.BLISS)) p.sendActionBar(Component.text("Bliss Energy: " + get(id, "energy", 0) + "/10"));
-        if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(id, "hearts", 10) <= 0) p.setGameMode(GameMode.SPECTATOR);
+        if (plugin.on(ServerPanel.Feature.LIFESTEAL) && get(id, "hearts", 10) <= 0) {
+            data.set(id + ".eliminated", true);
+            p.setGameMode(GameMode.SPECTATOR);
+            saveData();
+        }
     }
 
     private void modifier(Player p, Attribute attribute, String name, double amount) {
