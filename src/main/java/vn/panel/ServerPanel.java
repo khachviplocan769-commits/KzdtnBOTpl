@@ -163,9 +163,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         BLISS(Cat.PLUGINS, Material.AMETHYST_SHARD, "Bliss SMP", "Gem có nội tại, kỹ năng và năng lượng", "năng lượng/kill", 1, 2, 3, 5),
         GLITCH(Cat.PLUGINS, Material.ECHO_SHARD, "Glitch SMP", "21 Glitch để tìm, cất và kích hoạt", "ô lưu trữ", 1, 3, 5, 7, 9),
         INFUSE(Cat.PLUGINS, Material.BREWING_STAND, "Infuse SMP", "Một ô Primary, một ô Support và Spark", "giây", 5, 10, 15, 20, 30),
-        STRENGTH(Cat.PLUGINS, Material.DIAMOND_SWORD, "Strength SMP", "Season 4: giết +1, chết -1, giới hạn -3 đến +5"),
-        LIFESTEAL(Cat.PLUGINS, Material.RED_DYE, "Lifesteal SMP", "Giết cướp tim, hết tim bị loại"),
-        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng #1–#20, hạng cao có nhiều tim");
+        STRENGTH(Cat.PLUGINS, Material.DIAMOND_SWORD, "Strength SMP", "Season 4: giết tăng, chết giảm; giới hạn -3 đến +5", "điểm/kill", 1, 2, 3),
+        LIFESTEAL(Cat.PLUGINS, Material.RED_DYE, "Lifesteal SMP", "Giết cướp tim, hết tim bị loại", "tim/kill", 1, 2, 3),
+        RANKED(Cat.PLUGINS, Material.GOLD_INGOT, "Ranked SMP", "Hạng #1–#20, hạng cao có nhiều tim", "HP/bậc", 1, 2, 3);
         final Cat cat; final Material icon; final String title, info, unit; final int[] values;
         Feature(Cat c, Material i, String t, String d) { this(c, i, t, d, null); }
         Feature(Cat c, Material i, String t, String d, String u, int... v) {
