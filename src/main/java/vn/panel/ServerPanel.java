@@ -249,6 +249,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         getServer().getScheduler().runTaskTimer(this, this::tickPlayerUtilities, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
+        getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
         getServer().getOnlinePlayers().forEach(smp::setup);
     }
 
@@ -367,7 +368,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
         if (cmd.getName().equalsIgnoreCase("smp")) {
-            if (!sender.isOp() || !sender.hasPermission("panel.admin")) { sender.sendMessage("§cChỉ OP được dùng lệnh này."); return true; }
+            if (args.length == 3 && args[0].equalsIgnoreCase("infuse") && sender instanceof Player player) {
+                if (!smp.setInfusions(player, args[1], args[2])) sender.sendMessage("§cKhông hợp lệ. Dùng hai hiệu ứng khác nhau trong danh sách Infuse khi chế độ đang bật.");
+                return true;
+            }
+            if (args.length == 1 && args[0].equalsIgnoreCase("spark") && sender instanceof Player player) { smp.spark(player); return true; }
+            if (!sender.isOp() || !sender.hasPermission("panel.admin")) { sender.sendMessage("§cChỉ OP được dùng lệnh quản trị SMP."); return true; }
             if (args.length == 3 && args[0].equalsIgnoreCase("give")) {
                 Player target = getServer().getPlayerExact(args[1]);
                 if (target == null) { sender.sendMessage("§cKhông tìm thấy người chơi."); return true; }
@@ -381,7 +387,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 smp.revive(target); sender.sendMessage("§aĐã hồi sinh " + target.getName() + " với 3 tim."); return true;
             }
             sender.sendMessage("§e/smp give <player> <cannon_nuke|gem_fire|glitch_blink|infuse_speed>");
-            sender.sendMessage("§e/smp revive <player>"); return true;
+            sender.sendMessage("§e/smp revive <player>");
+            sender.sendMessage("§e/smp infuse <primary> <support> | /smp spark"); return true;
         }
         if (cmd.getName().equalsIgnoreCase("announce")) {
             if (!sender.isOp() || !sender.hasPermission("panel.admin")) { sender.sendMessage("§cChỉ OP được dùng lệnh này."); return true; }
