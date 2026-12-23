@@ -14,14 +14,14 @@ for i in $(seq 1 180); do grep -q 'Done (' log.txt && break; sleep 2; done
 say() { echo "$1" >&3; sleep "$2"; }
 say "difficulty normal" 1
 say "forceload add -16 -16 16 16" 3
-say "kbot spawn 2 red" 2
-say "kbot spawn 2 blue" 2
-say "kbot list" 8
-say "kbot list" 20
-say "kbot list" 2
-say "kbot clear" 3
+say "kz mass_spawn 2" 2
+say "kz mass_spawn 2 randomgear" 2
+say "kz list" 8
+say "kz list" 20
+say "kz list" 2
+say "kz kill all" 3
 say "stop" 1
 wait $PID || true
 cat log.txt
 ! grep -E 'Exception|Error occurred|Could not pass event' log.txt
-grep -q 'hp=' log.txt
+grep -q 'Bot đang hoạt động:' log.txt
