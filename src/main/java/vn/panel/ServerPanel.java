@@ -516,7 +516,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         saveConfig();
         applyNow(f);
         if (SMP_MODES.contains(f)) {
-            getServer().getOnlinePlayers().forEach(smp::setup);
+            smp.modeChanged();
             if (enable) getServer().broadcast(text("§dSMP đang hoạt động: §f" + f.title, NamedTextColor.LIGHT_PURPLE));
             else getServer().broadcast(text("§7Đã tắt SMP: " + f.title, NamedTextColor.GRAY));
         }
