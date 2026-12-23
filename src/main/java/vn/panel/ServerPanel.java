@@ -454,6 +454,20 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public List<String> onTabComplete(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command,
                                       String alias, String[] args) {
+        if (command.getName().equalsIgnoreCase("smp")) {
+            if (args.length == 1) return List.of("give", "revive", "infuse", "spark").stream().filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && (args[0].equalsIgnoreCase("give") || args[0].equalsIgnoreCase("revive")))
+                return getServer().getOnlinePlayers().stream().map(Player::getName).filter(x -> x.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && args[0].equalsIgnoreCase("infuse"))
+                return List.of("emerald","ocean","speed","fire","invisibility","thunder","regeneration","frost","feather","haste","strength","heart").stream().filter(x -> x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 3 && args[0].equalsIgnoreCase("infuse"))
+                return List.of("emerald","ocean","speed","fire","invisibility","thunder","regeneration","frost","feather","haste","strength","heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 3 && args[0].equalsIgnoreCase("give"))
+                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
+                    "glitch_blink","glitch_rewind","glitch_swap","glitch_blue_screen","glitch_dash","glitch_xray","glitch_virus","glitch_phase","glitch_clone","glitch_gravity","glitch_freeze","glitch_bounce","glitch_shock","glitch_invisibility","glitch_heal","glitch_firewall","glitch_pull","glitch_push","glitch_silence","glitch_rift","glitch_time_stop",
+                    "infuse_emerald","infuse_ocean","infuse_speed","infuse_fire","infuse_invisibility","infuse_thunder","infuse_regeneration","infuse_frost","infuse_feather","infuse_haste","infuse_strength","infuse_heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            return List.of();
+        }
         if (!command.getName().equalsIgnoreCase("kzitem")) return List.of();
         if (args.length == 1) return List.of("give").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         if (args.length == 3) return List.of("crab_claw", "storm", "deceit_bow", "netherite_armor")
