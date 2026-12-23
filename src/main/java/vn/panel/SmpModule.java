@@ -14,6 +14,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -38,6 +39,7 @@ final class SmpModule implements Listener {
     private final YamlConfiguration data;
     private final NamespacedKey itemKey;
     private final Map<UUID, Long> abilityCooldowns = new HashMap<>();
+    private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
     private static final String[] INFUSIONS = { "EMERALD", "OCEAN", "SPEED", "FIRE", "INVISIBILITY", "THUNDER", "REGENERATION", "FROST", "FEATHER", "HASTE", "STRENGTH", "HEART" };
@@ -217,6 +219,9 @@ final class SmpModule implements Listener {
 
     void tick() {
         for (Player player : plugin.getServer().getOnlinePlayers()) {
+            Deque<Location> history = locationHistory.computeIfAbsent(player.getUniqueId(), key -> new ArrayDeque<>());
+            history.addLast(player.getLocation().clone());
+            while (history.size() > 10) history.removeFirst();
             if (plugin.on(ServerPanel.Feature.BLISS)) {
                 player.sendActionBar(Component.text("Bliss Energy: " + get(player.getUniqueId(), "energy", 0) + "/10", NamedTextColor.LIGHT_PURPLE));
                 ItemStack held = player.getInventory().getItemInMainHand();
@@ -267,6 +272,16 @@ final class SmpModule implements Listener {
     private void saveData() {
         try { data.save(file); }
         catch (IOException e) { plugin.getLogger().severe("Không lưu được data.yml: " + e.getMessage()); }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMovement(PlayerMoveEvent e) {
+        if (e.getTo() == null || (e.getFrom().getBlockX() == e.getTo().getBlockX()
+                && e.getFrom().getBlockY() == e.getTo().getBlockY()
+                && e.getFrom().getBlockZ() == e.getTo().getBlockZ())) return;
+        Deque<Location> history = locationHistory.computeIfAbsent(e.getPlayer().getUniqueId(), key -> new ArrayDeque<>());
+        history.addLast(e.getFrom().clone());
+        while (history.size() > 10) history.removeFirst();
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -334,7 +349,10 @@ final class SmpModule implements Listener {
     private void useGlitch(Player p, String glitch) {
         switch (glitch.toUpperCase(Locale.ROOT)) {
             case "BLINK", "DASH", "RIFT" -> p.teleport(p.getLocation().add(p.getLocation().getDirection().multiply(glitch.equalsIgnoreCase("BLINK") ? 8 : 4)));
-            case "REWIND" -> p.teleport(p.getWorld().getSpawnLocation());
+            case "REWIND" -> {
+                Deque<Location> history = locationHistory.get(p.getUniqueId());
+                if (history != null && !history.isEmpty()) p.teleport(history.peekFirst());
+            }
             case "BLUE_SCREEN", "SILENCE" -> p.getNearbyEntities(8, 6, 8).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 100, 0)));
             case "SWAP" -> p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().ifPresent(t -> { Location l=p.getLocation().clone(); p.teleport(t.getLocation()); t.teleport(l); });
             case "XRAY" -> p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 400, 0));
