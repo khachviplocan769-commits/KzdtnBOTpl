@@ -25,7 +25,7 @@ import java.util.UUID;
 /** Người chơi giả: server coi như người thật, còn phím bấm do plugin quyết định. */
 final class FakeBot extends ServerPlayer {
 
-    private static final class Silent extends Connection {
+    private static final class Silent extends net.minecraft.network.Connection {
         Silent() {
             super(PacketFlow.SERVERBOUND);
             this.channel = new EmbeddedChannel();
