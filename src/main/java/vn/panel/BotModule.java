@@ -181,6 +181,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return bots.size() + netherArmy.size();
     }
 
+    boolean isOwnedEntity(UUID ownerId, Entity entity) {
+        if (ownerId == null || entity == null) return false;
+        if (entity instanceof Player player && ownerId.equals(player.getUniqueId())) return true;
+        UUID armyOwner = netherArmyOwners.get(entity.getUniqueId());
+        if (ownerId.equals(armyOwner)) return true;
+        return bots.values().stream().anyMatch(bot -> ownerId.equals(bot.owner)
+            && bot.mob != null && bot.mob.getUniqueId().equals(entity.getUniqueId()));
+    }
+
     void summonNetherArmy(Player owner) { summonNetherArmy(owner, 3); }
 
     private static final List<String> FORMATION_SHAPES = List.of("CIRCLE", "TRIANGLE", "RECTANGLE", "WALL", "ARROW", "STAR");
