@@ -23,17 +23,17 @@ jobs:
         paper-version: ['1.21.11', '26.2']
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
           cache: gradle
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '9.2.0'
 
@@ -50,7 +50,7 @@ jobs:
 
       - name: Upload plugin JAR
         if: matrix.paper-version == '1.21.11'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: KzdtnBOTpl-java25
           path: build/libs/KzdtnBOTpl.jar
