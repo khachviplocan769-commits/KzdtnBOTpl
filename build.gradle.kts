@@ -25,3 +25,10 @@ tasks.jar {
     archiveFileName.set("KzdtnBOTpl.jar")
     manifest { attributes("paperweight-mappings-namespace" to "mojang") }
 }
+
+
+tasks.register<Zip>("resourcePackZip") {
+    from("resourcepack")
+    archiveFileName.set("KzdtnBOTpl-ResourcePack.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+}
