@@ -41,6 +41,7 @@ public final class KzdtnPanelScreen extends Screen {
     private int navBottom;
     private int contentX = 16;
     private int contentWidth;
+    private int panelX, panelY, panelWidth, panelHeight, sidebarWidth;
 
     public KzdtnPanelScreen() {
         super(Component.literal("KzdtnBOTpl Control Center"));
@@ -96,24 +97,29 @@ public final class KzdtnPanelScreen extends Screen {
     @Override
     protected void init() {
         clearWidgets();
-        int margin = 16;
-        contentX = margin;
-        contentWidth = Math.max(120, width - margin * 2);
+        panelWidth = Math.min(900, width - 32);
+        panelHeight = Math.min(620, height - 32);
+        panelX = (width - panelWidth) / 2;
+        panelY = (height - panelHeight) / 2;
+        sidebarWidth = 142;
+        contentX = panelX + sidebarWidth + 16;
+        contentWidth = Math.max(180, panelWidth - sidebarWidth - 32);
+        navBottom = panelY + 82;
 
         int closeWidth = 24;
         int filtersWidth = Math.min(204, Math.max(164, contentWidth / 3));
         int filterButtonWidth = Math.max(38, (filtersWidth - 12) / 4);
         int searchWidth = Math.max(72, contentWidth - filtersWidth - closeWidth - 10);
-        searchBox = addRenderableWidget(new EditBox(font, margin, 27, searchWidth, 22,
+        searchBox = addRenderableWidget(new EditBox(font, contentX, panelY + 40, searchWidth, 22,
             Component.literal("Search modules...")));
         searchBox.setValue(search);
         searchBox.setResponder(value -> search = value);
 
-        int fx = margin + searchWidth + 6;
+        int fx = contentX + searchWidth + 6;
         String[] filters = {"All", "On", "Off", "Starred"};
         for (String value : filters) {
             String next = value;
-            addAction(next, fx, 27, filterButtonWidth, 22, () -> {
+            addAction(next, fx, panelY + 40, filterButtonWidth, 22, () -> {
                 filter = next;
                 page = 0;
                 rebuildWidgets();
@@ -122,29 +128,22 @@ public final class KzdtnPanelScreen extends Screen {
         }
         addAction("×", width - 28, 4, 22, 18, this::onClose);
 
-        int columns = Math.max(2, Math.min(7, (width - 32) / 104));
-        int tabGap = 5;
-        int tabWidth = Math.max(42, (width - margin * 2 - tabGap * (columns - 1)) / columns);
-        int tabRows = (CATEGORIES.length + columns - 1) / columns;
-        int tabY = 57;
+        int tabY = panelY + 66;
         for (int i = 0; i < CATEGORIES.length; i++) {
             String id = CATEGORIES[i][0];
-            String label = CATEGORIES[i][1];
-            int col = i % columns;
-            int row = i / columns;
-            int x = margin + col * (tabWidth + tabGap);
-            int y = tabY + row * 25;
+            String label = id.equals("HORNS") ? "Nether Horn" : CATEGORIES[i][1];
+            int y = tabY + i * 25;
+            if (y + 22 > panelY + panelHeight - 34) break;
             String caption = selectedCategory.equals(id) ? "◆ " + label : label;
-            addAction(caption, x, y, tabWidth, 22, () -> {
+            addAction(caption, panelX + 9, y, sidebarWidth - 18, 22, () -> {
                 selectedCategory = id;
                 page = 0;
                 rebuildWidgets();
             });
         }
-        navBottom = tabY + tabRows * 25;
 
         visibleFeatures = filteredFeatures();
-        int pageSize = 6;
+        int pageSize = 4;
         int pages = Math.max(1, (visibleFeatures.size() + pageSize - 1) / pageSize);
         page = Math.max(0, Math.min(page, pages - 1));
         int start = page * pageSize;
@@ -240,23 +239,24 @@ public final class KzdtnPanelScreen extends Screen {
                 "portal-particles", "portal-sounds"};
             JsonObject settings = latestState == null || !latestState.has("hornSettings")
                 ? new JsonObject() : latestState.getAsJsonObject("hornSettings");
-            int buttonWidth = Math.max(54, (contentWidth - 4 * 6) / 5);
+            int buttonWidth = Math.max(48, (contentWidth - 18) / 4);
             for (int i = 0; i < keys.length; i++) {
                 String key = keys[i];
                 String value = settings.has(key) ? settings.get(key).getAsString() : "—";
-                int col = i % 5, row = i / 5;
+                int col = i % 4, row = i / 4;
                 addAction(key + ": " + value, contentX + col * (buttonWidth + 6),
                     controlsY + row * 25, buttonWidth, 22,
                     () -> KzdtnClient.send("hornsetting|" + key));
             }
-            int summonY = controlsY + 53;
-            int summonWidth = Math.max(70, (contentWidth - 12) / 3);
+            int summonY = controlsY + 78;
+            int summonWidth = Math.max(60, (contentWidth - 12) / 3);
+            String[] summonLabels = {"Mini Portal Army", "Sky Portal Army", "Combined Nether Army"};
             for (int type = 1; type <= 3; type++) {
                 final int selectedType = type;
-                addAction("Summon Horn " + type, contentX + (type - 1) * (summonWidth + 6),
-                    summonY, summonWidth, 22, () -> KzdtnClient.send("summon|" + selectedType));
+                addAction(summonLabels[type - 1], contentX + (type - 1) * (summonWidth + 6),
+                    summonY, summonWidth, 24, () -> KzdtnClient.send("summon|" + selectedType));
             }
-            cardsTop = controlsY + 88;
+            cardsTop = controlsY + 112;
         }
 
         int gap = 10;
@@ -287,31 +287,34 @@ public final class KzdtnPanelScreen extends Screen {
                 () -> KzdtnClient.send("favorite|" + id));
         }
 
-        addAction("◀", width - 108, height - 28, 40, 20, () -> {
+        addAction("◀", panelX + panelWidth - 112, panelY + panelHeight - 27, 34, 19, () -> {
             page = Math.max(0, page - 1);
             rebuildWidgets();
         });
-        addAction("▶", width - 62, height - 28, 40, 20, () -> {
+        addAction("▶", panelX + panelWidth - 73, panelY + panelHeight - 27, 34, 19, () -> {
             page = Math.min(pages - 1, page + 1);
             rebuildWidgets();
         });
-        addAction("↻ Sync", width - 160, height - 28, 48, 20, () -> KzdtnClient.send("sync"));
+        addAction("↻ Sync", panelX + panelWidth - 160, panelY + panelHeight - 27, 78, 19, () -> KzdtnClient.send("sync"));
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
-        graphics.fill(0, 0, width, height, BG);
-        graphics.fill(0, 0, width, 52, HEADER);
-        graphics.fill(0, 51, width, 53, ACCENT);
-        graphics.drawString(font, "KZDTN BOTPL", 16, 8, ACCENT, true);
-        graphics.drawString(font, "CONTROL CENTER  /  SERVER MANAGEMENT", 16, 19, MUTED, false);
+        graphics.fill(0, 0, width, height, 0x99000000);
+        graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BG);
+        graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 34, HEADER);
+        graphics.fill(panelX, panelY + 33, panelX + panelWidth, panelY + 35, ACCENT);
+        graphics.fill(panelX, panelY + 35, panelX + sidebarWidth, panelY + panelHeight, 0xFF0D1016);
+        graphics.fill(panelX + sidebarWidth, panelY + 35, panelX + sidebarWidth + 1, panelY + panelHeight, 0xFF343B48);
+        graphics.drawString(font, "KZDTN BOTPL", panelX + 12, panelY + 8, ACCENT, true);
+        graphics.drawString(font, "CONTROL CENTER", panelX + 118, panelY + 9, MUTED, false);
 
         String categoryName = "Home";
         for (String[] category : CATEGORIES) {
-            if (category[0].equals(selectedCategory)) categoryName = category[1];
+            if (category[0].equals(selectedCategory)) categoryName = category[0].equals("HORNS") ? "Nether Horn" : category[1];
         }
         graphics.drawString(font, categoryName.toUpperCase(Locale.ROOT),
-            contentX, navBottom + 8, TEXT, true);
+            contentX, panelY + 9, TEXT, true);
 
         if (latestState == null) {
             graphics.drawString(font, "Waiting for KzdtnBOTpl Paper server...",
@@ -357,9 +360,10 @@ public final class KzdtnPanelScreen extends Screen {
             int cardsTop = navBottom + 82;
             if (selectedCategory.equals("BOTS")) cardsTop = navBottom + 159;
             if (selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 108;
-            if (selectedCategory.equals("ORBITALS") || selectedCategory.equals("HORNS")) cardsTop = navBottom + 132;
+            if (selectedCategory.equals("ORBITALS")) cardsTop = navBottom + 132;
+            if (selectedCategory.equals("HORNS")) cardsTop = navBottom + 198;
 
-            int pageSize = 6;
+            int pageSize = 4;
             int start = page * pageSize;
             int end = Math.min(visibleFeatures.size(), start + pageSize);
             for (int i = start; i < end; i++) {
@@ -381,7 +385,7 @@ public final class KzdtnPanelScreen extends Screen {
             }
             graphics.drawString(font, "PAGE " + (page + 1) + " / "
                 + Math.max(1, (visibleFeatures.size() + pageSize - 1) / pageSize),
-                contentX, height - 18, MUTED, false);
+                contentX, panelY + panelHeight - 21, MUTED, false);
             if (visibleFeatures.isEmpty()) {
                 graphics.drawString(font, "No modules match this filter.",
                     contentX, navBottom + 58, MUTED, false);
