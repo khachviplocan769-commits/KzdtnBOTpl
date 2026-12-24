@@ -8,6 +8,9 @@ web-panel:
   public-url: ""
 
 features: {}
+
+# Vị trí các điểm công trình được cấu hình từ tab Structures trong /panel.
+structures: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:
   formation:
