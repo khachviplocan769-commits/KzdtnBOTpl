@@ -736,12 +736,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         buttons.add(panelButton("XÓA TÌM KIẾM", "Xóa từ khóa và bộ lọc", "/panel clear"));
         buttons.add(panelButton("⌂ TRANG CHỦ", "Quay về tổng quan", "/panel home"));
 
+        final Component dialogBody = body;
+        final List<ActionButton> dialogButtons = List.copyOf(buttons);
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  HOMEBASE CONTROL", ACCENT, TextDecoration.BOLD))
                 .canCloseWithEscape(true)
-                .body(List.of(DialogBody.plainMessage(body, 520)))
+                .body(List.of(DialogBody.plainMessage(dialogBody, 520)))
                 .build())
-            .type(DialogType.multiAction(buttons, null, 2)));
+            .type(DialogType.multiAction(dialogButtons, null, 2)));
         player.showDialog(dialog);
     }
 
