@@ -33,6 +33,8 @@ Các nhóm thao tác gồm:
 - Triệu hồi một bot hoặc nhiều bot.
 - Xem danh sách, xem túi đồ và Ender Chest.
 - Điều khiển di chuyển, theo sau, đi đến vị trí và hướng nhìn.
+- Trong tab **Bots**: chỉnh số lượng 1–10, team, độ khó, giáp, follow, bow và các mục tiêu AI; **Spawn selected** gọi theo cấu hình, **Clear my bots** thu hồi bot của bạn.
+- Trong tab **Team Bots**: chọn team, đổi đội hình Circle/Triangle/Rectangle/Wall/Arrow/Star, chỉnh bán kính/khoảng cách và tập hợp đội.
 - Cấu hình hành vi/PvP, bộ trang bị (kit) và tên bot.
 - Thiết lập độ khó PvPTech dùng chung trong phần cài đặt bot.
 
