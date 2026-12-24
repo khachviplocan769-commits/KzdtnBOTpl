@@ -726,7 +726,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (v.cat == Cat.ORBITALS) {
             list.add(toggleRow(Feature.ORBITAL));
             list.add(row("Orbital · Số TNT: " + smp.orbitalTntCount(),
-                "Số TNT của đội hình Rings. Chọn 3.200 / 5.000 / 7.500 / 10.000.",
+                "Số TNT của đội hình Rings. Chọn 100 / 250 / 500 / 750 / 1.000.",
                 () -> p.sendMessage(text("Orbital TNT: " + smp.cycleOrbitalTntCount(), NamedTextColor.GOLD))));
             list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(),
                 "Số vòng TNT đồng tâm, từ 6 đến 40 vòng.",
