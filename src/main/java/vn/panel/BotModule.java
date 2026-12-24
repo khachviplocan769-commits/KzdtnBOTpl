@@ -1469,6 +1469,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private void applyHorn(Bot bot, boolean armored) {
         Player mob = bot.mob;
+        bot.formationTarget = null;
         bot.hornInvisible = !armored;
         if (armored) {
             bot.hornScatterTarget = null;
@@ -1642,7 +1643,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (item.hasItemMeta()) {
             String smpItem = item.getItemMeta().getPersistentDataContainer().get(
                 new NamespacedKey(plugin, "smp_item"), PersistentDataType.STRING);
-            if ("nether_horn".equals(smpItem)) return;
+            if (smpItem != null && (smpItem.startsWith("nether_horn") || "formation_horn".equals(smpItem))) return;
         }
         if (useGoatHornForFormation()) {
             gatherTeam(p);
