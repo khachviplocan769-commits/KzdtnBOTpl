@@ -1,5 +1,8 @@
 package vn.kzdtn.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -12,99 +15,222 @@ import java.util.Locale;
 
 public final class KzdtnPanelScreen extends Screen {
     private static final int BG = 0xF20B0D14;
-    private static final int PANEL = 0xFF141824;
-    private static final int CARD = 0xFF1C2231;
+    private static final int SIDEBAR = 0xFF111521;
+    private static final int CARD = 0xFF1B2231;
     private static final int ACCENT = 0xFF9B6CFF;
-    private static final String[] CATEGORIES = {
-        "Home", "Bots", "Team Bots", "Dimensions", "Horns", "Structures",
-        "Orbitals", "Combat", "Items", "World", "Players", "Staff", "Plugins"
+    private static final String[][] CATEGORIES = {
+        {"HOME", "Home"}, {"BOTS", "Bots"}, {"BOT_TEAMS", "Team Bots"},
+        {"DIMENSIONS", "Dimensions"}, {"HORNS", "Horns"}, {"STRUCTURES", "Structures"},
+        {"ORBITALS", "Orbitals"}, {"COMBAT", "Combat"}, {"ITEMS", "Items"},
+        {"WORLD", "World"}, {"PLAYERS", "Players"}, {"STAFF", "Staff"}, {"PLUGINS", "SMP Modes"}
     };
-    private String selectedCategory = "Home";
+
+    private static volatile JsonObject latestState;
+    private static KzdtnPanelScreen activeScreen;
+    private String selectedCategory = "HOME";
     private String filter = "All";
     private String search = "";
+    private int page;
     private EditBox searchBox;
-    private final List<Button> categoryButtons = new ArrayList<>();
+    private List<JsonObject> visibleFeatures = List.of();
 
     public KzdtnPanelScreen() {
         super(Component.literal("KzdtnBOTpl Control Center"));
+        activeScreen = this;
+    }
+
+    public static void acceptServerState(String json) {
+        try {
+            latestState = JsonParser.parseString(json).getAsJsonObject();
+            if (activeScreen != null) activeScreen.applyLatestState();
+        } catch (RuntimeException ignored) {
+            // Malformed data is ignored; the screen keeps its last valid server snapshot.
+        }
+    }
+
+    private void applyLatestState() {
+        if (minecraft != null && minecraft.screen == this) rebuildWidgets();
+    }
+
+    private List<JsonObject> filteredFeatures() {
+        List<JsonObject> result = new ArrayList<>();
+        if (latestState == null || !latestState.has("features")) return result;
+        JsonArray features = latestState.getAsJsonArray("features");
+        String needle = search.toLowerCase(Locale.ROOT).trim();
+        for (int i = 0; i < features.size(); i++) {
+            JsonObject feature = features.get(i).getAsJsonObject();
+            String category = feature.get("category").getAsString();
+            if (!"HOME".equals(selectedCategory) && !selectedCategory.equals(category)) continue;
+            boolean enabled = feature.get("enabled").getAsBoolean();
+            boolean starred = feature.get("starred").getAsBoolean();
+            if ("On".equals(filter) && !enabled) continue;
+            if ("Off".equals(filter) && enabled) continue;
+            if ("Starred".equals(filter) && !starred) continue;
+            String searchable = feature.get("title").getAsString() + " "
+                + feature.get("description").getAsString() + " " + category;
+            if (!needle.isEmpty() && !searchable.toLowerCase(Locale.ROOT).contains(needle)) continue;
+            result.add(feature);
+        }
+        return result;
     }
 
     @Override
     protected void init() {
-        categoryButtons.clear();
-        int sidebarWidth = Math.max(142, Math.min(190, this.width / 5));
-        int top = 74;
-        for (String category : CATEGORIES) {
-            Button button = Button.builder(Component.literal(category), b -> {
-                selectedCategory = category;
+        clearWidgets();
+        int sidebarWidth = Math.max(142, Math.min(176, width / 5));
+        int top = 68;
+        for (String[] category : CATEGORIES) {
+            String id = category[0];
+            String label = category[1];
+            addRenderableWidget(Button.builder(Component.literal(
+                (selectedCategory.equals(id) ? "◆ " : "   ") + label
+            ), button -> {
+                selectedCategory = id;
+                page = 0;
                 rebuildWidgets();
-            }).bounds(18, top, sidebarWidth - 30, 22).build();
-            categoryButtons.add(addRenderableWidget(button));
-            top += 27;
+            }).bounds(12, top, sidebarWidth - 24, 22).build());
+            top += 25;
         }
 
-        searchBox = addRenderableWidget(new EditBox(font, sidebarWidth + 28, 28,
-            Math.max(180, width - sidebarWidth - 250), 24, Component.literal("Search features...")));
+        int contentX = sidebarWidth + 24;
+        int filterWidth = 48;
+        int filtersWidth = filterWidth * 4 + 6 * 3;
+        int searchWidth = Math.max(100, width - contentX - filtersWidth - 54);
+        searchBox = addRenderableWidget(new EditBox(font, contentX, 24, searchWidth, 24,
+            Component.literal("Search features...")));
         searchBox.setValue(search);
         searchBox.setResponder(value -> search = value);
 
         String[] filters = {"All", "On", "Off", "Starred"};
-        int x = width - 210;
+        int fx = contentX + searchWidth + 6;
         for (String value : filters) {
-            final String next = value;
-            addRenderableWidget(Button.builder(Component.literal(value), b -> {
+            String next = value;
+            addRenderableWidget(Button.builder(Component.literal(next), button -> {
                 filter = next;
+                page = 0;
                 rebuildWidgets();
-            }).bounds(x, 28, 48, 22).build());
-            x += 50;
+            }).bounds(fx, 24, filterWidth, 24).build());
+            fx += filterWidth + 2;
+        }
+        addRenderableWidget(Button.builder(Component.literal("×"), button -> onClose())
+            .bounds(width - 30, 4, 24, 18).build());
+
+        visibleFeatures = filteredFeatures();
+        int pageSize = 6;
+        int pages = Math.max(1, (visibleFeatures.size() + pageSize - 1) / pageSize);
+        page = Math.max(0, Math.min(page, pages - 1));
+        int start = page * pageSize;
+        int end = Math.min(visibleFeatures.size(), start + pageSize);
+        int contentWidth = width - contentX - 22;
+        int gap = 12;
+        int columns = contentWidth >= 720 ? 2 : 1;
+        int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
+        int cardHeight = 112;
+        int cardTop = 104;
+
+        for (int i = start; i < end; i++) {
+            JsonObject feature = visibleFeatures.get(i);
+            String id = feature.get("id").getAsString();
+            int local = i - start;
+            int left = contentX + (local % columns) * (cardWidth + gap);
+            int y = cardTop + (local / columns) * (cardHeight + 12);
+            int actionWidth = Math.max(66, Math.min(104, (cardWidth - 30) / 3));
+            int actionY = y + 80;
+            addRenderableWidget(Button.builder(Component.literal(
+                feature.get("enabled").getAsBoolean() ? "● ON" : "○ OFF"
+            ), button -> KzdtnClient.send("toggle|" + id))
+                .bounds(left + 12, actionY, actionWidth, 22).build());
+
+            JsonArray values = feature.getAsJsonArray("values");
+            if (values != null && !values.isEmpty()) {
+                String unit = feature.get("unit").getAsString();
+                String valueLabel = "⚙ " + feature.get("value").getAsInt() + (unit.isEmpty() ? "" : " " + unit);
+                addRenderableWidget(Button.builder(Component.literal(valueLabel),
+                    button -> KzdtnClient.send("value|" + id))
+                    .bounds(left + 18 + actionWidth, actionY, actionWidth, 22).build());
+            }
+            addRenderableWidget(Button.builder(Component.literal(
+                feature.get("starred").getAsBoolean() ? "★ Saved" : "☆ Star"
+            ), button -> KzdtnClient.send("favorite|" + id))
+                .bounds(left + 24 + actionWidth * 2, actionY, actionWidth, 22).build());
         }
 
-        addRenderableWidget(Button.builder(Component.literal("×"), b -> onClose())
-            .bounds(width - 32, 4, 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("◀"), button -> {
+            page = Math.max(0, page - 1);
+            rebuildWidgets();
+        }).bounds(width - 112, height - 34, 42, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("▶"), button -> {
+            page = Math.min(pages - 1, page + 1);
+            rebuildWidgets();
+        }).bounds(width - 64, height - 34, 42, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("Apply search"), button -> {
+            page = 0;
+            rebuildWidgets();
+        }).bounds(contentX, 54, 100, 22).build());
+        addRenderableWidget(Button.builder(Component.literal("↻ Sync"), button -> KzdtnClient.send("sync"))
+            .bounds(contentX + 108, 54, 72, 22).build());
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, BG);
-        int sidebarWidth = Math.max(142, Math.min(190, width / 5));
-        graphics.fill(0, 0, sidebarWidth, height, PANEL);
+        int sidebarWidth = Math.max(142, Math.min(176, width / 5));
+        graphics.fill(0, 0, sidebarWidth, height, SIDEBAR);
         graphics.fill(sidebarWidth, 0, sidebarWidth + 2, height, ACCENT);
-        graphics.drawString(font, "KZDTN", 18, 18, 0xFFFFFFFF, true);
-        graphics.drawString(font, "CONTROL CENTER", 18, 34, 0xFFAAA6B8, false);
-        graphics.drawString(font, selectedCategory.toUpperCase(Locale.ROOT), sidebarWidth + 28, 66, 0xFFFFFFFF, true);
-        graphics.drawString(font, "Manage server modules and gameplay rules", sidebarWidth + 28, 82, 0xFFAAA6B8, false);
+        graphics.drawString(font, "KZDTN", 16, 18, 0xFFFFFFFF, true);
+        graphics.drawString(font, "CONTROL CENTER", 16, 34, 0xFFAAA6B8, false);
 
-        int contentX = sidebarWidth + 28;
-        int contentWidth = width - contentX - 24;
-        int y = 108;
-        int cardHeight = 76;
-        int gap = 10;
-        int columns = contentWidth >= 760 ? 2 : 1;
-        int cardWidth = (contentWidth - (columns - 1) * gap) / columns;
+        int contentX = sidebarWidth + 24;
+        String categoryName = "Home";
+        for (String[] category : CATEGORIES) if (category[0].equals(selectedCategory)) categoryName = category[1];
+        graphics.drawString(font, categoryName.toUpperCase(Locale.ROOT), contentX, 76, 0xFFFFFFFF, true);
 
-        // Placeholder cards are intentionally labelled as disconnected until the Paper bridge is active.
-        String[][] cards = {
-            {"Bot Manager", "Spawn, remove and inspect fake players", "SERVER LINK REQUIRED"},
-            {"Bot Teams", "Manage formations and team assignments", "SERVER LINK REQUIRED"},
-            {"Horn Controls", "Configure horn modes and Nether waves", "SERVER LINK REQUIRED"},
-            {"Orbital Systems", "Configure orbital abilities and cooldowns", "SERVER LINK REQUIRED"},
-            {"Combat Rules", "Adjust PvP rules, damage and cooldowns", "SERVER LINK REQUIRED"},
-            {"World Settings", "Manage world protections and rules", "SERVER LINK REQUIRED"}
-        };
-        int visible = Math.min(cards.length, columns * 3);
-        for (int i = 0; i < visible; i++) {
-            int col = i % columns;
-            int row = i / columns;
-            int left = contentX + col * (cardWidth + gap);
-            int top = y + row * (cardHeight + gap);
-            graphics.fill(left, top, left + cardWidth, top + cardHeight, CARD);
-            graphics.fill(left, top, left + 3, top + cardHeight, ACCENT);
-            graphics.drawString(font, cards[i][0], left + 14, top + 12, 0xFFFFFFFF, true);
-            graphics.drawString(font, cards[i][1], left + 14, top + 30, 0xFFB8B9C5, false);
-            graphics.drawString(font, cards[i][2], left + 14, top + 52, 0xFFFFC56B, false);
+        if (latestState == null) {
+            graphics.drawString(font, "Waiting for KzdtnBOTpl Paper server...", contentX, 132, 0xFFFFC56B, false);
+            graphics.drawString(font, "Install the Paper plugin and join with this Fabric mod.", contentX, 150, 0xFFAAA6B8, false);
+        } else {
+            double tps = latestState.has("tps") ? latestState.get("tps").getAsDouble() : 0.0;
+            int online = latestState.has("onlinePlayers") ? latestState.get("onlinePlayers").getAsInt() : 0;
+            int enabled = latestState.has("enabledCount") ? latestState.get("enabledCount").getAsInt() : 0;
+            graphics.drawString(font, String.format(Locale.ROOT, "TPS %.1f     ONLINE %d     MODULES %d",
+                tps, online, enabled), contentX, 90, 0xFFBBA2FF, false);
+
+            int contentWidth = width - contentX - 22;
+            int gap = 12;
+            int columns = contentWidth >= 720 ? 2 : 1;
+            int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
+            int cardHeight = 112;
+            int pageSize = 6;
+            int start = page * pageSize;
+            int end = Math.min(visibleFeatures.size(), start + pageSize);
+            for (int i = start; i < end; i++) {
+                JsonObject feature = visibleFeatures.get(i);
+                int local = i - start;
+                int left = contentX + (local % columns) * (cardWidth + gap);
+                int y = 104 + (local / columns) * (cardHeight + 12);
+                graphics.fill(left, y, left + cardWidth, y + cardHeight, CARD);
+                graphics.fill(left, y, left + 3, y + cardHeight,
+                    feature.get("enabled").getAsBoolean() ? 0xFF58D68D : ACCENT);
+                graphics.drawString(font, feature.get("title").getAsString(), left + 12, y + 12, 0xFFFFFFFF, true);
+                String description = feature.get("description").getAsString();
+                if (description.length() > 58) description = description.substring(0, 55) + "...";
+                graphics.drawString(font, description, left + 12, y + 32, 0xFFB8B9C5, false);
+                graphics.drawString(font, feature.get("category").getAsString(), left + 12, y + 54, 0xFF8F91A1, false);
+            }
+            graphics.drawString(font, "PAGE " + (page + 1) + " / " +
+                Math.max(1, (visibleFeatures.size() + pageSize - 1) / pageSize),
+                contentX, height - 26, 0xFF888B9A, false);
+            if (visibleFeatures.isEmpty()) {
+                graphics.drawString(font, "No features match this filter.", contentX, 132, 0xFFAAA6B8, false);
+            }
         }
-        graphics.drawString(font, "F8  •  HOMEBASE PANEL  •  CLIENT PREVIEW", contentX, height - 18, 0xFF777B8B, false);
         super.render(graphics, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public void onClose() {
+        if (activeScreen == this) activeScreen = null;
+        super.onClose();
     }
 
     @Override
