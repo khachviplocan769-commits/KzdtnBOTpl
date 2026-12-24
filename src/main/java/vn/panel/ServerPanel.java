@@ -389,6 +389,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             String key = formationKeys[i];
             json.append('"').append(key).append("\":\"").append(jsonEscape(bots.formationSetting(key))).append('"');
         }
+        json.append("},\"orbitalSettings\":{");
+        json.append("\"tntCount\":").append(smp.orbitalTntCount()).append(',');
+        json.append("\"ringCount\":").append(smp.orbitalRingCount()).append(',');
+        json.append("\"spawnPerTick\":").append(smp.orbitalSpawnPerTick()).append(',');
+        json.append("\"nukePattern\":\"").append(jsonEscape(smp.orbitalPattern("nuke"))).append("\",");
+        json.append("\"stabPattern\":\"").append(jsonEscape(smp.orbitalPattern("stab"))).append("\"");
         json.append('}');
         json.append(",\"features\":[");
         boolean first = true;
@@ -447,6 +453,34 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 case "formation" -> {
                     if (parts.length < 2) return;
                     bots.cycleFormationSetting(parts[1]);
+                    sendPanelState(player);
+                }
+                case "orbitalsetting" -> {
+                    if (parts.length < 2 || smp == null || !on(Feature.ORBITAL)) return;
+                    switch (parts[1]) {
+                        case "tnt" -> smp.cycleOrbitalTntCount();
+                        case "rings" -> smp.cycleOrbitalRingCount();
+                        case "speed" -> smp.cycleOrbitalSpawnPerTick();
+                        case "nuke" -> smp.cycleOrbitalPattern("nuke");
+                        case "stab" -> smp.cycleOrbitalPattern("stab");
+                        default -> { return; }
+                    }
+                    sendPanelState(player);
+                }
+                case "orbitalgive" -> {
+                    if (parts.length < 2 || smp == null || !on(Feature.ORBITAL)) return;
+                    String itemId = switch (parts[1]) {
+                        case "nuke" -> "cannon_nuke";
+                        case "stab" -> "cannon_stab";
+                        case "wither" -> "cannon_wither";
+                        case "dog" -> "cannon_dog";
+                        default -> null;
+                    };
+                    if (itemId == null) return;
+                    if (smp.give(player, itemId)) {
+                        player.sendMessage("§aĐã cấp Orbital " + parts[1] + ".");
+                        player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 1f, 1.25f);
+                    }
                     sendPanelState(player);
                 }
                 case "toggle" -> {
