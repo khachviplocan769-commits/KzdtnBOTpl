@@ -14,6 +14,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.event.inventory.*;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.*;
@@ -121,6 +122,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
         ItemStack head, shirt;
         boolean netherUnit;
+        boolean hornInvisible;
+        Location hornScatterTarget;
             }
 
     private static final int MAX_BOTS = 200;
@@ -603,11 +606,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             Player owner = getServer().getPlayer(bot.owner);
             Settings s = settings.get(bot.owner);
             Player master = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
-            if (master != null && master.isOnline() && master.getWorld().equals(mob.getWorld())
+            if (!bot.hornInvisible && master != null && master.isOnline() && master.getWorld().equals(mob.getWorld())
                     && mob.getLocation().distanceSquared(master.getLocation()) > 16) {
                 if (lookTarget == null) face(bot, master);
                 walk(bot, 1f, 0f, false, mob.getLocation().distanceSquared(master.getLocation()) > 100);
-            } else if (owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
+            } else if (!bot.hornInvisible && owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
                     && owner.getLocation().distanceSquared(mob.getLocation()) > 2.25) {
                 if (lookTarget == null) face(bot, owner);
                 walk(bot, 1f, 0f, swim, true);
@@ -1068,7 +1071,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private void applyHorn(Bot bot, boolean armored) {
         Player mob = bot.mob;
+        bot.hornInvisible = !armored;
         if (armored) {
+            bot.hornScatterTarget = null;
+            bot.moveTarget = null;
             mob.removePotionEffect(PotionEffectType.INVISIBILITY);
             // Mặc lại từng mảnh giáp theo nhịp, giống thao tác trang bị của người chơi.
             EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -1091,6 +1097,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 }, delay);
             }
         } else {
+            // Khi tàng hình, xóa lệnh bám chủ và tản bot ra các vị trí riêng biệt.
+            bot.followTarget = null;
+            bot.lookTarget = null;
+            bot.moveTarget = bot.hornScatterTarget = createHornScatterTarget(bot);
             // Nhìn thẳng xuống chân trước khi ném bình tàng hình.
             float oldYaw = mob.getYaw();
             float oldPitch = mob.getPitch();
@@ -1117,6 +1127,22 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 }, delay);
             }
         }
+    }
+
+    private Location createHornScatterTarget(Bot bot) {
+        Location origin = bot.mob.getLocation();
+        java.util.concurrent.ThreadLocalRandom random = java.util.concurrent.ThreadLocalRandom.current();
+        double angle = random.nextDouble(0.0, Math.PI * 2.0);
+        double distance = random.nextDouble(7.0, 13.0);
+        Location target = origin.clone().add(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
+        if (target.getWorld() != null && target.getWorld().isChunkLoaded(target.getBlockX() >> 4, target.getBlockZ() >> 4)) {
+            int y = target.getWorld().getHighestBlockYAt(target);
+            target.setY(Math.max(target.getWorld().getMinHeight() + 1, y + 1));
+            if (!target.getBlock().isPassable() || !target.clone().add(0, 1, 0).getBlock().isPassable()) {
+                target = origin.clone().add(Math.cos(angle) * 5.0, 0, Math.sin(angle) * 5.0);
+            }
+        }
+        return target;
     }
 
     private boolean isActiveHornTransition(Bot bot, boolean armored) {
@@ -1214,6 +1240,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         ItemStack item = e.getItem();
         Player p = e.getPlayer();
         if (item == null || item.getType() != Material.GOAT_HORN || p.hasCooldown(Material.GOAT_HORN)) return;
+        // Nether Army Horn có PDC riêng; không được kích hoạt horn mặc giáp/tàng hình.
+        if (item.hasItemMeta()) {
+            String smpItem = item.getItemMeta().getPersistentDataContainer().get(
+                new NamespacedKey(plugin, "smp_item"), PersistentDataType.STRING);
+            if ("nether_horn".equals(smpItem)) return;
+        }
         Team team = teamOf(p);
         boolean armored = !Boolean.TRUE.equals(hornState.get(team));
         hornState.put(team, armored);
