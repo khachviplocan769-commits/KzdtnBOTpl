@@ -115,6 +115,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         UUID followTarget;
         UUID lookTarget;
         Location moveTarget;
+        Location formationTarget;
         boolean bow;
         Material sword;
         Gear gear;
@@ -180,6 +181,137 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     void summonNetherArmy(Player owner) { summonNetherArmy(owner, 3); }
+
+    private static final List<String> FORMATION_SHAPES = List.of("CIRCLE", "TRIANGLE", "RECTANGLE", "WALL", "ARROW", "STAR");
+
+    String formationSetting(String key) {
+        String path = "bot.formation." + key;
+        return switch (key) {
+            case "shape" -> plugin.getConfig().getString(path, "CIRCLE");
+            case "radius" -> String.valueOf(plugin.getConfig().getDouble(path, 8.0));
+            case "spacing" -> String.valueOf(plugin.getConfig().getDouble(path, 2.0));
+            case "horn" -> plugin.getConfig().getString(path, "FORMATION_HORN");
+            default -> "N/A";
+        };
+    }
+
+    String cycleFormationSetting(String key) {
+        String path = "bot.formation." + key;
+        switch (key) {
+            case "shape" -> {
+                String current = plugin.getConfig().getString(path, "CIRCLE");
+                int index = FORMATION_SHAPES.indexOf(current == null ? "CIRCLE" : current.toUpperCase(Locale.ROOT));
+                plugin.getConfig().set(path, FORMATION_SHAPES.get((index + 1 + FORMATION_SHAPES.size()) % FORMATION_SHAPES.size()));
+            }
+            case "radius" -> cycleDouble(path, new double[]{4, 6, 8, 10, 12, 16}, 8.0);
+            case "spacing" -> cycleDouble(path, new double[]{1.5, 2.0, 2.5, 3.0, 4.0}, 2.0);
+            case "horn" -> {
+                String current = plugin.getConfig().getString(path, "FORMATION_HORN");
+                plugin.getConfig().set(path, "GOAT_HORN".equalsIgnoreCase(current) ? "FORMATION_HORN" : "GOAT_HORN");
+            }
+            default -> { return "N/A"; }
+        }
+        plugin.saveConfig();
+        return formationSetting(key);
+    }
+
+    private void cycleDouble(String path, double[] values, double fallback) {
+        double current = plugin.getConfig().getDouble(path, fallback);
+        int index = 0;
+        for (int i = 0; i < values.length; i++) if (Math.abs(values[i] - current) < 0.001) index = i;
+        plugin.getConfig().set(path, values[(index + 1) % values.length]);
+    }
+
+    boolean useGoatHornForFormation() {
+        return "GOAT_HORN".equalsIgnoreCase(plugin.getConfig().getString("bot.formation.horn", "FORMATION_HORN"));
+    }
+
+    void gatherTeam(Player caller) {
+        Team team = teamOf(caller);
+        if (team == null) team = settings.computeIfAbsent(caller.getUniqueId(), ignored -> new Settings(plugin)).botTeam;
+        List<Bot> members = bots.values().stream()
+            .filter(bot -> bot.team == team && bot.mob.isValid() && !bot.mob.isDead()
+                && bot.mob.getWorld().equals(caller.getWorld())
+                && !netherGhastMounts.containsKey(bot.mob.getUniqueId()))
+            .sorted(Comparator.comparing(bot -> bot.mob.getUniqueId()))
+            .toList();
+        if (members.isEmpty()) {
+            caller.sendActionBar(text("Đội " + team.name + " không có bot ở thế giới này.", NamedTextColor.RED));
+            return;
+        }
+        Location center = caller.getLocation().clone();
+        Vector forward = center.getDirection().setY(0);
+        if (forward.lengthSquared() < 0.001) forward = new Vector(0, 0, 1);
+        forward.normalize();
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        String shape = formationSetting("shape").toUpperCase(Locale.ROOT);
+        double radius = Math.max(2.0, Math.min(24.0, plugin.getConfig().getDouble("bot.formation.radius", 8.0)));
+        double spacing = Math.max(1.0, Math.min(6.0, plugin.getConfig().getDouble("bot.formation.spacing", 2.0)));
+        for (int i = 0; i < members.size(); i++) {
+            Vector offset = formationOffset(shape, i, members.size(), radius, spacing);
+            Location target = center.clone().add(right.clone().multiply(offset.getX()))
+                .add(forward.clone().multiply(offset.getZ()));
+            int blockX = target.getBlockX(), blockZ = target.getBlockZ();
+            if (target.getWorld().isChunkLoaded(blockX >> 4, blockZ >> 4)) {
+                target.setY(target.getWorld().getHighestBlockYAt(blockX, blockZ) + 1);
+                if (!target.getBlock().isPassable() || !target.clone().add(0, 1, 0).getBlock().isPassable()) {
+                    target.setY(center.getY());
+                }
+            } else target.setY(center.getY());
+            Bot bot = members.get(i);
+            bot.followTarget = null;
+            bot.moveTarget = null;
+            bot.formationTarget = target;
+            bot.lookTarget = null;
+        }
+        caller.sendActionBar(text("Đội " + team.name + " đang tập hợp: " + shape + " · " + members.size() + " bot",
+            team.text));
+    }
+
+    private Vector formationOffset(String shape, int index, int count, double radius, double spacing) {
+        double x = 0, z = 0;
+        switch (shape) {
+            case "TRIANGLE" -> {
+                int row = 0, position = index;
+                while (position >= row + 1) { position -= row + 1; row++; }
+                x = (position - row / 2.0) * spacing;
+                z = -row * spacing;
+            }
+            case "RECTANGLE" -> {
+                int columns = Math.max(1, (int) Math.ceil(Math.sqrt(count)));
+                int rows = (count + columns - 1) / columns;
+                x = (index % columns - (columns - 1) / 2.0) * spacing;
+                z = (index / columns - (rows - 1) / 2.0) * spacing;
+            }
+            case "WALL" -> x = (index - (count - 1) / 2.0) * spacing;
+            case "ARROW" -> {
+                if (index == 0) z = -radius;
+                else {
+                    int rank = (index + 1) / 2;
+                    x = (index % 2 == 1 ? -1 : 1) * rank * spacing;
+                    z = -radius + rank * spacing * 0.85;
+                }
+            }
+            case "STAR" -> {
+                double angle = -Math.PI / 2 + (Math.PI * 2 * index / count);
+                double sector = (angle + Math.PI / 2) / (Math.PI / 5);
+                double fraction = sector - Math.floor(sector);
+                double inner = radius * 0.46;
+                double outer = radius;
+                double r = (Math.floor(sector) % 2 == 0)
+                    ? outer + (inner - outer) * fraction
+                    : inner + (outer - inner) * fraction;
+                x = Math.cos(angle) * r;
+                z = Math.sin(angle) * r;
+            }
+            default -> {
+                double angle = -Math.PI / 2 + Math.PI * 2 * index / Math.max(1, count);
+                x = Math.cos(angle) * radius;
+                z = Math.sin(angle) * radius;
+            }
+        }
+        return new Vector(x, 0, z);
+    }
 
     String hornSetting(String key) {
         String path = "unstable.horn." + key;
@@ -805,6 +937,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         bot.cooldown -= elapsedTicks;
         Player lookTarget = bot.lookTarget == null ? null : getServer().getPlayer(bot.lookTarget);
         if (lookTarget != null && lookTarget.isOnline() && lookTarget.getWorld().equals(mob.getWorld())) face(bot, lookTarget);
+        if (bot.formationTarget != null) {
+            Location destination = bot.formationTarget;
+            if (!destination.getWorld().equals(mob.getWorld())) {
+                bot.formationTarget = null;
+            } else if (mob.getLocation().distanceSquared(destination) <= 2.25) {
+                bot.fake.input(0, 0, mob.isInWater(), false);
+                return;
+            } else {
+                faceLocation(bot, destination);
+                walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), true);
+                return;
+            }
+        }
         if (bot.moveTarget != null) {
             Location destination = bot.moveTarget;
             if (!destination.getWorld().equals(mob.getWorld())) {
