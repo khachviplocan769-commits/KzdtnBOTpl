@@ -387,7 +387,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return new HashSet<>(getConfig().getStringList("favorites." + p.getUniqueId()));
     }
 
-    private Component text(String s, NamedTextColor c) {
+    private Component text(String s, TextColor c) {
         return Component.text(s, c).decoration(TextDecoration.ITALIC, false);
     }
 
