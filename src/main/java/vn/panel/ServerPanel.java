@@ -383,6 +383,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         json.append(",\"onlinePlayers\":").append(getServer().getOnlinePlayers().size());
         json.append(",\"enabledCount\":").append(Arrays.stream(Feature.values()).filter(this::on).count());
         json.append(",\"botCount\":").append(bots == null ? 0 : bots.panelActiveBotCount());
+        json.append(",\"botSettings\":{");
+        String[] botKeys = {"count","team","level","gear","follow","bow","autoTarget","targetPlayers","targetBots","targetMobs","retreat"};
+        for (int i = 0; i < botKeys.length; i++) {
+            if (i > 0) json.append(',');
+            String key = botKeys[i];
+            json.append('"').append(key).append("\":\"")
+                .append(jsonEscape(bots.panelSetting(player, key))).append('"');
+        }
+        json.append('}');
         json.append(",\"hornSettings\":{");
         String[] hornKeys = {"army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent","portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"};
         for (int i = 0; i < hornKeys.length; i++) {
@@ -518,6 +527,17 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 }
                 case "botspawn" -> {
                     bots.panelSpawn(player);
+                    sendPanelState(player);
+                }
+                case "botsetting" -> {
+                    if (parts.length < 2) return;
+                    String value = bots.cyclePanelSetting(player, parts[1]);
+                    if ("N/A".equals(value)) return;
+                    player.sendActionBar(Component.text("Bot " + parts[1] + ": " + value));
+                    sendPanelState(player);
+                }
+                case "botclear" -> {
+                    bots.panelClear(player);
                     sendPanelState(player);
                 }
                 case "gather" -> {
