@@ -131,7 +131,7 @@ final class KitManager {
             }
             File file = file(name);
             return file.isFile() ? YamlConfiguration.loadConfiguration(file).getString("id") : null;
-        } catch (IllegalArgumentException | IOException ex) { return null; }
+        } catch (RuntimeException | IOException ex) { return null; }
     }
 
     String nameById(String id) {
