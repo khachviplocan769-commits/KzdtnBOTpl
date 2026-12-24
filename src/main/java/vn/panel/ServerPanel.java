@@ -65,7 +65,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
-        RODS("Rods", "item/fishing_rod"), BOTS("Bots", "item/player_head"),
+        BOTS("Bots", "item/player_head"),
         BOT_TEAMS("Team Bots", "item/shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
@@ -734,14 +734,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "Triệu hồi bầy sói."));
             return list;
         }
-        if (v.cat == Cat.RODS) {
-            list.add(row("Cài đặt vật phẩm tùy chỉnh", "Mở Items để bật/tắt vật phẩm đặc biệt.",
-                () -> { v.cat = Cat.ITEMS; v.page = 0; v.filter = 0; }));
-            list.add(orbitalRow(p, "Rain Rod", Material.FISHING_ROD, "rain_rod", "Kích hoạt mưa; dùng một lần."));
-            list.add(orbitalRow(p, "Null Rod", Material.FISHING_ROD, "null_rod", "Gọi quân Null; tuân thủ giới hạn bot."));
-            list.add(orbitalRow(p, "Minecart Cannon", Material.TNT_MINECART, "minecart_cannon", "Mở cổng và phóng TNT minecart theo đợt."));
-            return list;
-        }
         if (v.cat == Cat.HORNS) {
             list.add(toggleRow(Feature.HORN));
             list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn", "Triệu hồi quân Nether qua cổng."));
@@ -859,7 +851,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private Component categoryTitle(Cat category, boolean selected) {
         String glyph = switch (category) {
             case HOME -> "⌂"; case ORBITALS -> "✦"; case BOTS -> "♟"; case BOT_TEAMS -> "⬟";
-            case HORNS -> "♫"; case RODS -> "⚒"; case DIMENSIONS -> "◉"; case STRUCTURES -> "▦";
+            case HORNS -> "♫"; case DIMENSIONS -> "◉"; case STRUCTURES -> "▦";
             case COMBAT -> "⚔"; case ITEMS -> "◆"; case WORLD -> "☼"; case PLAYERS -> "♙";
             case STAFF -> "⚑"; case PLUGINS -> "✧";
         };
