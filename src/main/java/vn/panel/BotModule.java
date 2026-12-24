@@ -1502,14 +1502,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     List<Entry> entries(Player p) {
         Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
-        Team mine = teamOf(p);
         return List.of(
             new Entry("Triệu hồi (" + bots.size() + "/" + MAX_BOTS + ")", "Gọi bot theo cài đặt bên dưới", () -> summon(p, s)),
             new Entry("Số bot: " + s.count, "1-10", () -> s.count = s.count % 10 + 1),
-            new Entry("Đội bot: " + s.botTeam, "Bấm để đổi", () -> s.botTeam = next(s.botTeam)),
-            new Entry("Đội của bạn: " + mine, "Bấm để đổi", () -> teams.put(p.getUniqueId(), next(mine))),
             new Entry("Độ khó: " + s.level, "Bấm để đổi", () -> s.level = next(s.level)),
-            new Entry("PvPTech Level: " + globalTechLevel(), "Đổi một lần, áp dụng cho TẤT CẢ kỹ thuật PvP (Mace, Spear, Ely Mace, Ely Spear, Cart...) và mọi bot", () -> setGlobalTechLevel(next(globalTechLevel()))),
+            new Entry("PvPTech Level: " + globalTechLevel(), "Áp dụng cho tất cả kỹ thuật PvP và mọi bot", () -> setGlobalTechLevel(next(globalTechLevel()))),
             new Entry("Mode MACE: " + (globalModeEnabled("mace") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("mace")),
             new Entry("Mode SPEAR: " + (globalModeEnabled("spear") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("spear")),
             new Entry("Mode CART: " + (globalModeEnabled("cart") ? "BẬT" : "TẮT"), "Cài đặt chung - áp dụng tất cả bot", () -> toggleGlobalMode("cart")),
@@ -1519,11 +1516,53 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             new Entry("Trang bị: " + s.gear, "Bấm để đổi", () -> s.gear = next(s.gear)),
             new Entry("Dùng cung: " + (s.bow ? "BẬT" : "TẮT"), "Bắn khi địch ở xa", () -> s.bow = !s.bow),
             new Entry("Đi theo: " + (s.follow ? "BẬT" : "TẮT"), "Khi không có địch", () -> s.follow = !s.follow),
-            new Entry("Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cả server", () -> friendlyFire = !friendlyFire),
             new Entry("Lấy tù và", "Ra lệnh cho bot cùng đội", () -> p.getInventory().addItem(new ItemStack(Material.GOAT_HORN))),
             new Entry("Xóa bot của bạn", "Xóa hết bot bạn gọi", () -> new ArrayList<>(bots.values()).stream()
                 .filter(x -> x.owner.equals(p.getUniqueId()))
                 .forEach(this::delete)));
+    }
+
+    List<Entry> teamEntries(Player p) {
+        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
+        Team mine = teamOf(p);
+        Player boss = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
+        Player target = bossTarget == null ? null : getServer().getPlayer(bossTarget);
+        return List.of(
+            new Entry("Đội bot: " + s.botTeam, "Đổi đội mặc định cho bot bạn triệu hồi", () -> s.botTeam = next(s.botTeam)),
+            new Entry("Đội của bạn: " + mine, "Đổi đội người chơi", () -> teams.put(p.getUniqueId(), next(mine))),
+            new Entry("Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cài đặt chung cho toàn server", () -> friendlyFire = !friendlyFire),
+            new Entry("Boss: " + (boss == null ? "Chưa chọn" : boss.getName()), "Bấm để chọn người chơi online tiếp theo", () -> {
+                List<Player> online = new ArrayList<>(getServer().getOnlinePlayers());
+                if (online.isEmpty()) { bossPlayer = null; bossTarget = null; return; }
+                int current = -1;
+                for (int i = 0; i < online.size(); i++)
+                    if (online.get(i).getUniqueId().equals(bossPlayer)) { current = i; break; }
+                Player chosen = online.get((current + 1) % online.size());
+                bossPlayer = chosen.getUniqueId();
+                bossTarget = null;
+                bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; });
+            }),
+            new Entry("Bảo vệ Boss: " + (protectBoss ? "BẬT" : "TẮT"), "Bot tự phản công người tấn công Boss", () -> protectBoss = !protectBoss),
+            new Entry("Mục tiêu Boss: " + (target == null ? "Không có" : target.getName()), "Bấm để chọn mục tiêu online tiếp theo", () -> {
+                if (bossPlayer == null) return;
+                List<Player> online = getServer().getOnlinePlayers().stream()
+                    .filter(player -> !player.getUniqueId().equals(bossPlayer)).toList();
+                if (online.isEmpty()) { bossTarget = null; return; }
+                int current = -1;
+                for (int i = 0; i < online.size(); i++)
+                    if (online.get(i).getUniqueId().equals(bossTarget)) { current = i; break; }
+                bossTarget = online.get((current + 1) % online.size()).getUniqueId();
+                bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; bot.seen = 0; });
+            }),
+            new Entry("Dừng tấn công", "Hủy mục tiêu Boss, quay lại bảo vệ", () -> {
+                bossTarget = null;
+                bots.values().forEach(bot -> bot.seen = 0);
+            }),
+            new Entry("Bỏ Boss", "Bot trở về AI tự động", () -> {
+                bossPlayer = null; bossTarget = null;
+                bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; });
+            })
+        );
     }
 
     String teamName(Player p) { return teamOf(p).name(); }
