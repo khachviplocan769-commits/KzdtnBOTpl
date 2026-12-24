@@ -339,16 +339,28 @@ final class SmpModule implements Listener {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
         // Orbital rod được tiêu hao thủ công khi thu cần; không làm nó gãy trước callback reel-in.
-        String hornName = switch (id) {
+        String displayName = switch (id) {
             case "formation_horn" -> "Formation Horn";
             case "nether_horn", "nether_horn_war" -> "Nether War Horn";
             case "nether_horn_mini" -> "Mini Portal Horn";
             case "nether_horn_sky" -> "Sky Portal Horn";
-            default -> null;
+            case "cannon_nuke" -> "Orbital Strike Cannon";
+            case "cannon_stab" -> "Orbital Stab";
+            case "cannon_wither" -> "Orbital Wither";
+            case "cannon_dog" -> "Orbital Wolf";
+            case "rain_rod" -> "Rain Rod";
+            case "null_rod" -> "Null Rod";
+            case "minecart_cannon" -> "Minecart Cannon";
+            default -> "SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' ');
         };
-        meta.displayName(hornName != null ? Component.text(hornName, NamedTextColor.GOLD)
-            : Component.text("SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' '), NamedTextColor.LIGHT_PURPLE));
-        meta.lore(List.of(Component.text("Chuột phải để kích hoạt", NamedTextColor.GRAY)));
+        meta.displayName(Component.text(displayName,
+            id.contains("horn") ? NamedTextColor.GOLD : NamedTextColor.LIGHT_PURPLE));
+        String usage = id.startsWith("cannon_")
+            ? "Quăng cần câu, sau đó thu cần để kích hoạt."
+            : (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon"))
+                ? "Chuột phải để kích hoạt · dùng một lần."
+                : "Chuột phải để kích hoạt.";
+        meta.lore(List.of(Component.text(usage, NamedTextColor.GRAY)));
         meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, id.toLowerCase(Locale.ROOT));
         item.setItemMeta(meta);
         return item;
