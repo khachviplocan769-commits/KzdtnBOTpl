@@ -320,7 +320,7 @@ final class SmpModule implements Listener {
     }
 
     ItemStack createItem(String id) {
-        Material material = id.equals("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
+        Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
             : id.startsWith("cannon_") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
