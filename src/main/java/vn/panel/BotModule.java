@@ -181,6 +181,52 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     void summonNetherArmy(Player owner) { summonNetherArmy(owner, 3); }
 
+    String hornSetting(String key) {
+        String path = "unstable.horn." + key;
+        return switch (key) {
+            case "army-per-wave" -> String.valueOf(Math.max(1, Math.min(10, plugin.getConfig().getInt(path, 10))));
+            case "waves" -> String.valueOf(Math.max(1, Math.min(6, plugin.getConfig().getInt(path, 3))));
+            case "max-army" -> String.valueOf(Math.max(1, Math.min(60, plugin.getConfig().getInt(path, 30))));
+            case "wave-delay-ticks" -> String.valueOf(Math.max(20, Math.min(600, plugin.getConfig().getInt(path, 40))) / 20.0).replaceAll("\\.0$", "") + "s";
+            case "ghast-rider-percent" -> plugin.getConfig().getInt(path, 20) + "%";
+            case "portal-height" -> plugin.getConfig().getInt(path, 10) + " block";
+            case "spawn-spread" -> String.valueOf(plugin.getConfig().getDouble(path, 0.72));
+            case "mini-portals", "portal-particles", "portal-sounds" -> plugin.getConfig().getBoolean(path, true) ? "BẬT" : "TẮT";
+            default -> "N/A";
+        };
+    }
+
+    String cycleHornSetting(String key) {
+        String path = "unstable.horn." + key;
+        switch (key) {
+            case "army-per-wave" -> cycleInt(path, new int[]{3, 5, 8, 10}, 10);
+            case "waves" -> cycleInt(path, new int[]{1, 2, 3, 4, 5, 6}, 3);
+            case "max-army" -> cycleInt(path, new int[]{10, 20, 30, 40, 50, 60}, 30);
+            case "wave-delay-ticks" -> cycleInt(path, new int[]{20, 40, 60, 100, 200, 400}, 40);
+            case "ghast-rider-percent" -> cycleInt(path, new int[]{0, 10, 20, 30, 40, 50, 75, 100}, 20);
+            case "portal-height" -> cycleInt(path, new int[]{5, 8, 10, 15, 20, 25, 30}, 10);
+            case "spawn-spread" -> {
+                double[] values = {0.45, 0.72, 1.0, 1.25, 1.5, 2.0};
+                double current = plugin.getConfig().getDouble(path, 0.72);
+                int index = 0;
+                for (int i = 0; i < values.length; i++) if (Math.abs(values[i] - current) < 0.001) index = i;
+                plugin.getConfig().set(path, values[(index + 1) % values.length]);
+            }
+            case "mini-portals", "portal-particles", "portal-sounds" ->
+                plugin.getConfig().set(path, !plugin.getConfig().getBoolean(path, true));
+            default -> { return "N/A"; }
+        }
+        plugin.saveConfig();
+        return hornSetting(key);
+    }
+
+    private void cycleInt(String path, int[] values, int fallback) {
+        int current = plugin.getConfig().getInt(path, fallback);
+        int index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        plugin.getConfig().set(path, values[(index + 1) % values.length]);
+    }
+
     // 1: mỗi bot có mini portal; 2: cổng lớn trên cao + Ghast cưỡi; 3: kết hợp cả hai.
     void summonNetherArmy(Player owner, int hornType) {
         final int selectedHorn = Math.max(1, Math.min(3, hornType));
@@ -200,50 +246,63 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final Location portalBase = owner.getLocation().getBlock().getLocation().add(forward.clone().multiply(3));
         final boolean miniPortals = selectedHorn == 1 || selectedHorn == 3;
         final boolean skyPortal = selectedHorn == 2 || selectedHorn == 3;
+        final int portalHeight = Math.max(5, Math.min(30, plugin.getConfig().getInt("unstable.horn.portal-height", 10)));
+        final boolean miniPortalEffects = plugin.getConfig().getBoolean("unstable.horn.mini-portals", true);
+        final boolean portalParticles = plugin.getConfig().getBoolean("unstable.horn.portal-particles", true);
+        final boolean portalSounds = plugin.getConfig().getBoolean("unstable.horn.portal-sounds", true);
+        final boolean miniPortals = (selectedHorn == 1 || selectedHorn == 3) && miniPortalEffects;
+        final boolean skyPortal = selectedHorn == 2 || selectedHorn == 3;
         final Location portalCenter = skyPortal
-            ? buildLargeNetherPortal(portalBase.clone().add(0, 10, 0), right)
+            ? buildLargeNetherPortal(portalBase.clone().add(0, portalHeight, 0), right, portalParticles, portalSounds)
             : portalBase.clone().add(0, 1, 0);
-        // Mỗi lần gọi tối đa 30 quân (3 đợt x 10); 5% làm tròn lên để đội nhỏ vẫn có kỵ binh.
-        final int plannedArmy = Math.min(30, MAX_BOTS - activeBotCount());
-        // 25% quân số là kỵ binh Ghast để dễ nhận ra đội hình cưỡi thú.
-        final int[] ridersRemaining = {skyPortal && plannedArmy > 0
-            ? Math.max(1, (int) Math.ceil(plannedArmy * 0.20)) : 0};
+        final int waves = Math.max(1, Math.min(6, plugin.getConfig().getInt("unstable.horn.waves", 3)));
+        final int armyPerWave = Math.max(1, Math.min(10, plugin.getConfig().getInt("unstable.horn.army-per-wave", 10)));
+        final int maxArmy = Math.max(1, Math.min(60, plugin.getConfig().getInt("unstable.horn.max-army", 30)));
+        final int plannedArmy = Math.min(Math.min(maxArmy, waves * armyPerWave), MAX_BOTS - activeBotCount());
+        final int riderPercent = Math.max(0, Math.min(100, plugin.getConfig().getInt("unstable.horn.ghast-rider-percent", 20)));
+        final int[] ridersRemaining = {skyPortal ? (int) Math.ceil(plannedArmy * riderPercent / 100.0) : 0};
+        final int[] armyRemaining = {plannedArmy};
+        final double spawnSpread = Math.max(0.25, Math.min(3.0, plugin.getConfig().getDouble("unstable.horn.spawn-spread", 0.72))) ;
         String hornName = selectedHorn == 1 ? "Mini Portal Horn"
             : selectedHorn == 2 ? "Sky Portal Horn" : "Nether War Horn";
         owner.sendMessage("§6" + hornName + " kích hoạt! §5"
             + (skyPortal ? "Cổng Nether lớn mở ở độ cao 10 block. " : "")
             + (miniPortals ? "Mỗi bot sẽ mở một mini portal riêng. " : "")
-            + (ridersRemaining[0] > 0 ? "§d5% quân số sẽ cưỡi Ghast. " : "")
-            + "§eQuân tràn ra theo 3 đợt.");
+            + (ridersRemaining[0] > 0 ? "§d" + riderPercent + "% quân số sẽ cưỡi Ghast. " : "")
+            + "§eQuân tràn ra theo " + waves + " đợt (" + plannedArmy + " quân tối đa).");
 
         new org.bukkit.scheduler.BukkitRunnable() {
             private int waveNumber;
             private int totalSpawned;
             @Override public void run() {
                 if (!owner.isOnline() || !owner.getWorld().equals(portalWorld)
-                        || activeBotCount() >= MAX_BOTS || waveNumber >= 3) {
+                        || activeBotCount() >= MAX_BOTS || waveNumber >= waves || armyRemaining[0] <= 0) {
                     if (owner.isOnline()) owner.sendMessage("§6Cổng Nether khép lại. §eĐã gọi "
                         + totalSpawned + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
                     cancel(); return;
                 }
                 if (skyPortal) {
-                    portalWorld.spawnParticle(Particle.PORTAL, portalCenter, 100, 1.2, 2.0, 0.18, 0.06);
-                    portalWorld.spawnParticle(Particle.REVERSE_PORTAL, portalCenter, 45, 1.0, 1.8, 0.12, 0.04);
-                    portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.3f, 0.7f);
+                    if (portalParticles) {
+                        portalWorld.spawnParticle(Particle.PORTAL, portalCenter, 100, 1.2, 2.0, 0.18, 0.06);
+                        portalWorld.spawnParticle(Particle.REVERSE_PORTAL, portalCenter, 45, 1.0, 1.8, 0.12, 0.04);
+                    }
+                    if (portalSounds) portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.3f, 0.7f);
                 }
-                totalSpawned += spawnNetherWave(owner, portalCenter, waveNumber, forward, right,
-                    miniPortals, ridersRemaining);
+                int spawnedThisWave = spawnNetherWave(owner, portalCenter, waveNumber, forward, right,
+                    miniPortals, ridersRemaining, Math.min(armyPerWave, armyRemaining[0]), spawnSpread, portalParticles, portalSounds);
+                totalSpawned += spawnedThisWave;
+                armyRemaining[0] -= spawnedThisWave;
                 waveNumber++;
-                if (waveNumber >= 3 || activeBotCount() >= MAX_BOTS) {
+                if (waveNumber >= waves || activeBotCount() >= MAX_BOTS || armyRemaining[0] <= 0) {
                     owner.sendMessage("§6Đợt quân Nether hoàn tất. §eĐã gọi " + totalSpawned
                         + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
                     cancel();
                 }
             }
-        }.runTaskTimer(plugin, 1L, 40L);
+        }.runTaskTimer(plugin, 1L, Math.max(20L, Math.min(600L, plugin.getConfig().getInt("unstable.horn.wave-delay-ticks", 40))));
     }
 
-    private Location buildLargeNetherPortal(Location base, Vector right) {
+    private Location buildLargeNetherPortal(Location base, Vector right, boolean particles, boolean sounds) {
         World world = base.getWorld();
         if (world == null) return base.clone();
         // Cổng lớn: khung 6x8, mặt portal 4x6; base đã được nâng đúng 10 block.
@@ -260,9 +319,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         for (int u = 0; u <= 3; u++) for (int y = 1; y <= 6; y++)
             base.clone().add(right.clone().multiply(u)).add(0, y, 0).getBlock().setBlockData(data, false);
         Location center = base.clone().add(right.clone().multiply(1.5)).add(0, 3.5, 0);
-        world.playSound(center, Sound.BLOCK_PORTAL_AMBIENT, 1.8f, 0.55f);
-        world.spawnParticle(Particle.PORTAL, center, 180, 1.2, 2.0, 0.18, 0.08);
-        world.spawnParticle(Particle.REVERSE_PORTAL, center, 80, 1.0, 1.8, 0.15, 0.05);
+        if (sounds) world.playSound(center, Sound.BLOCK_PORTAL_AMBIENT, 1.8f, 0.55f);
+        if (particles) {
+            world.spawnParticle(Particle.PORTAL, center, 180, 1.2, 2.0, 0.18, 0.08);
+            world.spawnParticle(Particle.REVERSE_PORTAL, center, 80, 1.0, 1.8, 0.15, 0.05);
+        }
         return center;
     }
 
@@ -297,7 +358,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private int spawnNetherWave(Player owner, Location center, int waveNumber,
-                                Vector forward, Vector right, boolean miniPortals, int[] ridersRemaining) {
+                                Vector forward, Vector right, boolean miniPortals, int[] ridersRemaining,
+                                int waveLimit, double spawnSpread, boolean portalParticles, boolean portalSounds) {
         World world = center.getWorld();
         if (world == null || !owner.isOnline()) return 0;
 
@@ -316,10 +378,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         settings.computeIfAbsent(ownerId, ignored -> new Settings(plugin));
         int available = MAX_BOTS - activeBotCount();
         int spawned = 0;
-        for (int i = 0; i < Math.min(roles.length, available); i++) {
+        for (int i = 0; i < Math.min(Math.min(roles.length, available), waveLimit); i++) {
             // Cho bot bước ra phía trước mặt cổng, tỏa thành hàng thay vì spawn vòng quanh chủ.
-            double lane = ((i % 5) - 2) * 0.72;
-            double depth = 1.0 + (i / 5) * 0.85;
+            double lane = ((i % 5) - 2) * spawnSpread;
+            double depth = 1.0 + (i / 5) * spawnSpread * 1.18;
             Location spawnAt = center.clone().add(forward.clone().multiply(depth))
                 .add(right.clone().multiply(lane)).add(0, 0.05, 0);
             if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
@@ -329,9 +391,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
             if (miniPortals) {
                 Location mini = spawnAt.clone().add(0, 0.7, 0);
-                world.spawnParticle(Particle.PORTAL, mini, 55, 0.32, 0.65, 0.32, 0.08);
-                world.spawnParticle(Particle.REVERSE_PORTAL, mini, 18, 0.25, 0.5, 0.25, 0.04);
-                world.playSound(mini, Sound.BLOCK_PORTAL_TRAVEL, 0.35f, 1.4f);
+                if (portalParticles) {
+                    world.spawnParticle(Particle.PORTAL, mini, 55, 0.32, 0.65, 0.32, 0.08);
+                    world.spawnParticle(Particle.REVERSE_PORTAL, mini, 18, 0.25, 0.5, 0.25, 0.04);
+                }
+                if (portalSounds) world.playSound(mini, Sound.BLOCK_PORTAL_TRAVEL, 0.35f, 1.4f);
             }
 
             Bot bot = new Bot();
