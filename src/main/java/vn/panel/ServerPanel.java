@@ -220,6 +220,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
+    private WebPanelServer webPanel;
 
     @Override
     public void onEnable() {
@@ -242,6 +243,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getCommand("kzitem").setExecutor(this);
         getCommand("kzitem").setTabCompleter(this);
         if (getCommand("announce") != null) getCommand("announce").setExecutor(this);
+        getConfig().addDefault("web-panel.enabled", true);
+        getConfig().addDefault("web-panel.host", "127.0.0.1");
+        getConfig().addDefault("web-panel.port", 8765);
+        getConfig().addDefault("web-panel.public-url", "");
         getConfig().addDefault("itemRules.storageBlocked", List.of("DIAMOND", "NETHERITE_INGOT", "NETHERITE_SCRAP"));
         getConfig().addDefault("itemRules.banned", List.of());
         getConfig().addDefault("itemRules.maxBookPages", 50);
@@ -275,10 +280,58 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
         smp.modeChanged();
+        webPanel = new WebPanelServer(this);
+        webPanel.start();
+    }
+
+    String webPanelStateJson() {
+        StringBuilder json = new StringBuilder("{");
+        json.append("\"tps\":").append(String.format(Locale.US, "%.2f", Math.min(20.0, getServer().getTPS()[0])));
+        json.append(",\"onlinePlayers\":").append(getServer().getOnlinePlayers().size());
+        int enabled = (int) Arrays.stream(Feature.values()).filter(this::on).count();
+        json.append(",\"enabledCount\":").append(enabled).append(",\"features\":[");
+        boolean first = true;
+        for (Feature feature : Feature.values()) {
+            if (!first) json.append(',');
+            first = false;
+            json.append("{\"id\":\"").append(jsonEscape(feature.name()))
+                .append("\",\"title\":\"").append(jsonEscape(feature.title))
+                .append("\",\"description\":\"").append(jsonEscape(feature.info))
+                .append("\",\"category\":\"").append(feature.cat.name())
+                .append("\",\"icon\":\"⚡\",\"enabled\":").append(on(feature))
+                .append(",\"starred\":false}");
+        }
+        return json.append("]}").toString();
+    }
+
+    String webPanelTpsJson() {
+        return "{\"tps\":" + String.format(Locale.US, "%.2f", Math.min(20.0, getServer().getTPS()[0]))
+            + ",\"onlinePlayers\":" + getServer().getOnlinePlayers().size() + "}";
+    }
+
+    boolean webPanelToggle(String id) {
+        try {
+            Feature feature = Feature.valueOf(id.toUpperCase(Locale.ROOT));
+            toggle(feature);
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    void webPanelReload() {
+        reloadConfig();
+        if (smp != null) smp.modeChanged();
+    }
+
+    private static String jsonEscape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
     }
 
     @Override
     public void onDisable() {
+        if (webPanel != null) webPanel.stop();
         if (bots != null) bots.disable();
     }
 
@@ -409,23 +462,18 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return handleHornCommand(sender, args);
         }
         if (cmd.getName().equalsIgnoreCase("panel")) {
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("§cLệnh này chỉ dùng trong game.");
-                return true;
-            }
             if (!sender.hasPermission("panel.admin")) {
-                sender.sendMessage("§cBạn không có quyền sử dụng /panel.");
+                sender.sendMessage("§cBạn không có quyền sử dụng Web Panel.");
                 return true;
             }
-            if (args.length >= 2 && args[0].equalsIgnoreCase("search")) {
-                View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
-                view.search = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).toLowerCase(Locale.ROOT).trim();
-                view.cat = Cat.HOME; view.page = 0; view.filter = 0;
-            } else if (args.length == 1 && args[0].equalsIgnoreCase("clear")) {
-                View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
-                view.search = ""; view.page = 0;
+            if (webPanel == null) {
+                sender.sendMessage("§cWeb Panel chưa khởi động. Kiểm tra console và config.yml.");
+                return true;
             }
-            open(player);
+            String link = webPanel.createLinkCode();
+            sender.sendMessage("§6[KzdtnBOTpl] §eLink đăng nhập Web Panel (mã dùng một lần, hết hạn sau 90 giây):");
+            sender.sendMessage("§b" + link);
+            sender.sendMessage("§7Nếu host là 127.0.0.1, hãy mở link trên chính máy chạy Minecraft.");
             return true;
         }
         if (cmd.getName().equalsIgnoreCase("ability")) {
