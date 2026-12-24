@@ -59,6 +59,7 @@ final class SmpModule implements Listener {
     private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
     // Một lần ném cần chỉ được xử lý tối đa một lần, kể cả khi Bukkit phát nhiều trạng thái thu dây.
     private final Map<UUID, String> orbitalCasts = new HashMap<>();
+    private int activeOrbitalTntTasks;
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
@@ -785,7 +786,8 @@ final class SmpModule implements Listener {
     }
 
     int orbitalSpawnPerTick() {
-        return Math.max(1, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
+        // Giới hạn cứng để tránh cấu hình cao tạo quá nhiều TNT trong một tick.
+        return Math.max(1, Math.min(40, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
     }
 
     int cycleOrbitalSpawnPerTick() {
@@ -875,24 +877,44 @@ final class SmpModule implements Listener {
     }
 
     private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
+        if (activeOrbitalTntTasks >= 2) {
+            player.sendMessage("§cOrbital đang có 2 đợt TNT hoạt động. Hãy đợi một đợt kết thúc.");
+            return;
+        }
         List<Vector> offsets = orbitalOffsets(pattern);
         int perTick = orbitalSpawnPerTick();
+        activeOrbitalTntTasks++;
         new org.bukkit.scheduler.BukkitRunnable() {
             private int index;
+            private boolean released;
+            private void finish() {
+                if (released) return;
+                released = true;
+                activeOrbitalTntTasks = Math.max(0, activeOrbitalTntTasks - 1);
+                cancel();
+            }
             @Override
             public void run() {
+                if (!player.isOnline() || !player.getWorld().equals(target.getWorld())) {
+                    finish();
+                    return;
+                }
                 int spawnedThisTick = 0;
                 while (index < offsets.size() && spawnedThisTick < perTick) {
                     Vector offset = offsets.get(index++);
                     Location at = target.clone().add(offset).add(0, height, 0);
-                    if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
-                    TNTPrimed tnt = (TNTPrimed) at.getWorld().spawnEntity(at, EntityType.TNT);
+                    World world = at.getWorld();
+                    if (world == null || at.getY() < world.getMinHeight() + 1
+                            || at.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(at)
+                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
                     tnt.setFuseTicks(fuse + (index / perTick) * 2);
                     tnt.setYield(yield);
                     tnt.setSource(player);
                     spawnedThisTick++;
                 }
-                if (index >= offsets.size()) cancel();
+                if (index >= offsets.size()) finish();
             }
         }.runTaskTimer(plugin, 1L, 1L);
     }
@@ -999,8 +1021,13 @@ final class SmpModule implements Listener {
     private void spawnOrbitalStab(Player player, Location target) {
         World world = target.getWorld();
         if (world == null) return;
+        if (activeOrbitalTntTasks >= 2) {
+            player.sendMessage("§cOrbital đang có 2 đợt TNT hoạt động. Hãy đợi một đợt kết thúc.");
+            return;
+        }
         int depth = Math.min(48, Math.max(24, orbitalRingCount() * 2));
         int perTick = Math.max(1, Math.min(20, orbitalSpawnPerTick()));
+        activeOrbitalTntTasks++;
         List<Location> column = new ArrayList<>(depth * 5);
         for (int y = 0; y < depth; y++) {
             int levelY = 28 - y;
@@ -1014,7 +1041,18 @@ final class SmpModule implements Listener {
         }
         new org.bukkit.scheduler.BukkitRunnable() {
             private int index;
+            private boolean released;
+            private void finish() {
+                if (released) return;
+                released = true;
+                activeOrbitalTntTasks = Math.max(0, activeOrbitalTntTasks - 1);
+                cancel();
+            }
             @Override public void run() {
+                if (!player.isOnline() || !player.getWorld().equals(world)) {
+                    finish();
+                    return;
+                }
                 int spawned = 0;
                 while (index < column.size() && spawned < perTick) {
                     Location at = column.get(index++);
@@ -1027,7 +1065,7 @@ final class SmpModule implements Listener {
                     tnt.setSource(player);
                     spawned++;
                 }
-                if (index >= column.size()) cancel();
+                if (index >= column.size()) finish();
             }
         }.runTaskTimer(plugin, 1L, 1L);
     }
@@ -1064,14 +1102,23 @@ final class SmpModule implements Listener {
             case "stab" -> spawnOrbitalStab(p, target);
             case "wither" -> spawnOrbitalWither(p, target);
             case "dog" -> {
-                Player victim = p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance)
-                    .map(Player.class::cast).filter(t -> !t.equals(p)).findFirst().orElse(null);
+                World world = target.getWorld();
+                Player victim = world.getNearbyEntities(target, 12, 8, 12,
+                        entity -> entity instanceof Player other && !other.equals(p))
+                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                int spawned = 0;
                 for (int i = 0; i < 3; i++) {
-                    Wolf wolf = (Wolf) target.getWorld().spawnEntity(target.clone().add(i - 1, 0, 0), EntityType.WOLF);
+                    Location spawn = target.clone().add(i - 1, 0, 0);
+                    if (spawn.getY() < world.getMinHeight() + 1 || spawn.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(spawn)
+                            || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+                    Wolf wolf = world.spawn(spawn, Wolf.class);
                     wolf.setAngry(true);
                     if (victim != null) wolf.setTarget(victim);
                     wolf.setOwner(p);
+                    spawned++;
                 }
+                if (spawned == 0) p.sendMessage("§cKhông thể triệu hồi Orbital Dog tại vị trí mục tiêu.");
             }
             default -> { }
         }
