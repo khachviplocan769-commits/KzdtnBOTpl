@@ -192,8 +192,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     private static final class PanelHolder implements InventoryHolder {
         final UUID viewer;
+        Inventory inventory;
         PanelHolder(UUID viewer) { this.viewer = viewer; }
-        @Override public Inventory getInventory() { return null; }
+        @Override public Inventory getInventory() { return inventory; }
     }
 
     private static final int PER_PAGE = 27;\n    private final Map<UUID, Map<Integer, Row>> guiRows = new HashMap<>();
@@ -842,7 +843,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(title, selected ? ACCENT : NamedTextColor.WHITE));
         if (lore != null && !lore.isBlank()) meta.lore(List.of(Component.text(lore, NamedTextColor.GRAY)));
-        if (selected) meta.setEnchantmentGlintOverride(true);
         item.setItemMeta(meta);
         return item;
     }
@@ -855,6 +855,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         int active = (int) Arrays.stream(Feature.values()).filter(this::on).count();
         PanelHolder holder = new PanelHolder(player.getUniqueId());
         Inventory inventory = Bukkit.createInventory(holder, 54, Component.text("⚡ KZDTN · " + (view.search.isEmpty() ? view.cat.title : "Search"), ACCENT));
+        holder.inventory = inventory;
         Map<Integer, Row> actions = new HashMap<>();
         Cat[] categories = Cat.values();
         for (int i = 0; i < categories.length; i++) {
