@@ -721,6 +721,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.ORBITALS) {
+            list.add(toggleRow(Feature.ORBITAL));
             list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"),
                 "Bấm để đổi đội hình TNT: Rings, Double Rings, Flower, Original, Even.",
                 () -> {
@@ -744,6 +745,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.HORNS) {
+            list.add(toggleRow(Feature.HORN));
             list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn",
                 "Mở cổng Nether bằng hiệu ứng và triệu hồi Ghast, Blaze, Wither Skeleton, Piglin."));
 
