@@ -237,6 +237,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
             if (!spawnAt.getBlock().isPassable() && wave[i] != EntityType.GHAST)
                 spawnAt = center.clone().add(0, 1, 0);
+            final Location targetOrigin = spawnAt.clone();
 
             Entity raw = world.spawnEntity(spawnAt, wave[i]);
             if (!(raw instanceof Mob mob)) {
@@ -261,7 +262,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 .filter(p -> p.isOnline() && !p.getUniqueId().equals(owner.getUniqueId()))
                 .filter(p -> p.getWorld().equals(world))
                 .filter(p -> p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR)
-                .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(spawnAt)))
+                .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(targetOrigin)))
                 .orElse(null);
             if (target != null) mob.setTarget(target);
             spawned++;
