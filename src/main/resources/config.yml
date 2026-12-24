@@ -16,3 +16,4 @@ bot:
   strafeInCombo: true
   bunnyHopMode: "ON"
   attackRange: 3.0
+  orbitalBreakBlocks: true

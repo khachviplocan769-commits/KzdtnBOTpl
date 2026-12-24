@@ -67,6 +67,7 @@ final class BotModule implements Listener, CommandExecutor {
         Gear gear = Gear.DIAMOND;
         boolean follow = true;
         boolean bow = true;
+        String kit = "";
     }
 
     static final class Bot {
@@ -81,7 +82,9 @@ final class BotModule implements Listener, CommandExecutor {
         ItemStack head, shirt;
             }
 
-    private static final int MAX_BOTS = 40;
+    private static final int MAX_BOTS = 100;
+    private boolean war;
+    private ToolModule tools;
     private final Map<UUID, Bot> bots = new HashMap<>();
     private final Map<UUID, Team> teams = new HashMap<>();
     private final Map<UUID, Settings> settings = new HashMap<>();
@@ -92,6 +95,8 @@ final class BotModule implements Listener, CommandExecutor {
     private final Map<Team, Boolean> hornState = new HashMap<>();
 
     void enable() {
+        tools = new ToolModule(plugin);
+        getServer().getPluginManager().registerEvents(tools, plugin);
         getServer().getPluginManager().registerEvents(this, plugin);
         getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
@@ -146,9 +151,37 @@ final class BotModule implements Listener, CommandExecutor {
             if (setting("equipArmor")) wear(bot); else eq.setChestplate(shirt);
             eq.setItemInMainHand(new ItemStack(bot.sword));
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
+            ItemStack[] kit = loadKit(s.kit);
+            if (kit != null) {
+                bot.mob.getInventory().setContents(kit);
+                Material held = bot.mob.getInventory().getItemInMainHand().getType();
+                if (held != Material.AIR) bot.sword = held;
+            }
             Boolean state = hornState.get(bot.team);
             if (state != null) applyHorn(bot, state);
         }
+    }
+
+    private Set<String> kitNames() {
+        var section = plugin.getConfig().getConfigurationSection("kits");
+        return section == null ? Set.of() : section.getKeys(false);
+    }
+
+    private ItemStack[] loadKit(String name) {
+        List<?> list = name.isEmpty() ? null : plugin.getConfig().getList("kits." + name);
+        if (list == null) return null;
+        return list.stream().map(o -> o instanceof ItemStack i ? i : null).toArray(ItemStack[]::new);
+    }
+
+    private void saveKit(Player p, String name) {
+        plugin.getConfig().set("kits." + name, Arrays.asList(p.getInventory().getContents()));
+        plugin.saveConfig();
+    }
+
+    private String nextKit(String current) {
+        List<String> names = new ArrayList<>(kitNames());
+        int i = names.indexOf(current) + 1;
+        return i < names.size() ? names.get(i) : "";
     }
 
     private void wear(Bot bot) {
@@ -169,13 +202,14 @@ final class BotModule implements Listener, CommandExecutor {
 
     private LivingEntity findEnemy(Bot bot) {
         LivingEntity best = null;
-        double bestDist = 32 * 32;
+        double range = war ? 128 : 32;
+        double bestDist = range * range;
         for (LivingEntity e : bot.mob.getWorld().getLivingEntities()) {
             if (e.equals(bot.mob) || e.isDead()) continue;
             Team t = teamOf(e);
             boolean revenge = setting("revengeMode") && e.getUniqueId().equals(bot.revenge);
             if (t != null && t == bot.team) continue;
-            if (!revenge) {
+            if (!revenge && !(war && bots.containsKey(e.getUniqueId()))) {
                 if (!setting("autoTarget")) continue;
                 if (bots.containsKey(e.getUniqueId())) { if (!setting("targetBots")) continue; }
                 else if (e instanceof Player) { if (!setting("targetPlayers")) continue; }
@@ -499,7 +533,31 @@ final class BotModule implements Listener, CommandExecutor {
             if (sender instanceof Player p) summonAt(p.getLocation(), p, s);
             else summonAt(getServer().getWorlds().get(0).getSpawnLocation(), null, s);
             sender.sendMessage("Đang có " + bots.size() + " bot");
-        } else if (args.length == 1 && args[0].equalsIgnoreCase("clear")) {
+        } else if (args.length == 1 && args[0].equalsIgnoreCase("war")) {
+            war = !war;
+            sender.sendMessage("Đại chiến bot: " + (war ? "BẬT" : "TẮT"));
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("army")) {
+            Settings s = new Settings();
+            try {
+                s.count = Math.max(1, Math.min(MAX_BOTS, Integer.parseInt(args[1])));
+                s.botTeam = Team.valueOf(args[2].toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                return false;
+            }
+            if (!(sender instanceof Player p)) return false;
+            summonAt(p.getLocation(), p, s);
+            sender.sendMessage("Đang có " + bots.size() + " bot");
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("kit") && args[2].matches("\\w+")) {
+            if (!(sender instanceof Player p)) return false;
+            if (args[1].equalsIgnoreCase("save")) {
+                saveKit(p, args[2]);
+                p.sendMessage("Đã lưu kit " + args[2]);
+            } else if (args[1].equalsIgnoreCase("load")) {
+                ItemStack[] kit = loadKit(args[2]);
+                if (kit == null) p.sendMessage("Không có kit này");
+                else p.getInventory().setContents(kit);
+            } else return false;
+        } else if (args.length == 1 && (args[0].equalsIgnoreCase("clear") || args[0].equalsIgnoreCase("kill"))) {
             new ArrayList<>(bots.values()).forEach(this::delete);
             sender.sendMessage("Đã xóa bot");
         } else if (args.length == 1 && args[0].equalsIgnoreCase("list")) {
@@ -520,7 +578,7 @@ final class BotModule implements Listener, CommandExecutor {
     List<Entry> entries(Player p) {
         Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings());
         Team mine = teamOf(p);
-        return List.of(
+        List<Entry> list = new ArrayList<>(List.of(
             new Entry("Triệu hồi (" + bots.size() + "/" + MAX_BOTS + ")", "Gọi bot theo cài đặt bên dưới", () -> summon(p, s)),
             new Entry("Số bot: " + s.count, "1-10", () -> s.count = s.count % 10 + 1),
             new Entry("Đội bot: " + s.botTeam, "Bấm để đổi", () -> s.botTeam = next(s.botTeam)),
@@ -533,7 +591,19 @@ final class BotModule implements Listener, CommandExecutor {
             new Entry("Lấy tù và", "Ra lệnh cho bot cùng đội", () -> p.getInventory().addItem(new ItemStack(Material.GOAT_HORN))),
             new Entry("Xóa bot của bạn", "Xóa hết bot bạn gọi", () -> new ArrayList<>(bots.values()).stream()
                 .filter(x -> x.owner.equals(p.getUniqueId()))
-                .forEach(this::delete)));
+                .forEach(this::delete)),
+            new Entry("Đại chiến: " + (war ? "BẬT" : "TẮT"), "Các đội bot lao vào nhau", () -> war = !war),
+            new Entry("Đạo quân 50 bot", "Theo đội bot đang chọn", () -> {
+                int old = s.count;
+                s.count = 50;
+                summon(p, s);
+                s.count = old;
+            }),
+            new Entry("Kit bot: " + (s.kit.isEmpty() ? "mặc định" : s.kit), "Tạo kit: /kbot kit save <tên>", () -> s.kit = nextKit(s.kit))));
+        for (ToolModule.Tool t : ToolModule.Tool.values()) {
+            list.add(new Entry(t.title, t.info, () -> tools.give(p, t)));
+        }
+        return list;
     }
 
     String teamName(Player p) { return teamOf(p).name(); }

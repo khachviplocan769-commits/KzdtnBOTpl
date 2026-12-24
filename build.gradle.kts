@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "vn.panel"
-version = "3.0.0"
+version = "3.1.0"
 
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(21)) }
 

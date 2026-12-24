@@ -1,5 +1,5 @@
 name: KzdtnBOTpl
-version: 3.0.0
+version: 3.1.0
 main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
@@ -12,7 +12,7 @@ commands:
     usage: /team <red|blue|green|yellow>
   kbot:
     description: Lệnh bot
-    usage: /kbot <spawn [số] [đội]|list|clear>
+    usage: /kbot <spawn [số] [đội]|army <số> <đội>|war|kit save/load <tên>|list|kill>
     permission: panel.admin
 permissions:
   panel.admin:
