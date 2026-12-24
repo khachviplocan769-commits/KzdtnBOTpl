@@ -757,7 +757,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.RODS) {
-            list.add(toggleRow(Feature.CUSTOM_ITEMS));
+            list.add(row("Bật/tắt vật phẩm đặc biệt",
+                "Cài đặt chung nằm trong mục Items → Vật phẩm tùy chỉnh.",
+                () -> { v.cat = Cat.ITEMS; v.page = 0; v.filter = 0; }));
             list.add(orbitalRow(p, "Rain Rod", Material.FISHING_ROD, "rain_rod",
                 "Kích hoạt mưa trong thời lượng đã cấu hình; một rod dùng một lần."));
             list.add(orbitalRow(p, "Null Rod", Material.FISHING_ROD, "null_rod",
