@@ -34,6 +34,10 @@ import org.bukkit.Particle;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.WitherSkull;
 import org.bukkit.entity.Wolf;
+import org.bukkit.entity.minecart.ExplosiveMinecart;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.vehicle.VehicleBlockCollisionEvent;
+import org.bukkit.event.vehicle.VehicleEntityCollisionEvent;
 import org.bukkit.util.Vector;
 
 import java.io.File;
@@ -49,7 +53,11 @@ final class SmpModule implements Listener {
     private final File file;
     private final YamlConfiguration data;
     private final NamespacedKey itemKey;
-    private final Map<UUID, Long> abilityCooldowns = new HashMap<>();
+    private final NamespacedKey minecartOwnerKey;
+    private final Map<UUID, Long> abilityCooldowns
+        = new HashMap<>();
+    private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
+    private final Map<UUID, Long> unusedCooldownSentinel = new HashMap<>();
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
@@ -77,6 +85,7 @@ final class SmpModule implements Listener {
         file = new File(plugin.getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
         itemKey = new NamespacedKey(plugin, "smp_item");
+        minecartOwnerKey = new NamespacedKey(plugin, "minecart_cannon_owner");
     }
 
     @EventHandler
@@ -325,7 +334,7 @@ final class SmpModule implements Listener {
 
     ItemStack createItem(String id) {
         Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
-            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") ? Material.FISHING_ROD
+            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") || id.equals("minecart_cannon") || id.equals("minecart_cannon") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
@@ -353,7 +362,7 @@ final class SmpModule implements Listener {
                 .filter(stack -> stack.hasItemMeta() && normalizedGlitch(stack)).count();
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
-        boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod")
+        boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
             || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
@@ -527,10 +536,13 @@ final class SmpModule implements Listener {
             world.setWeatherDuration(seconds * 20);
             world.setThunderDuration(0);
             p.sendMessage(Component.text("Rain Rod: trời sẽ mưa trong " + seconds + " giây.", NamedTextColor.AQUA));
-            consumeRod(p, item);
+            consumeRod(p, p.getInventory().getItemInMainHand());
         } else if (id.equals("null_rod")) {
             bots.summonNullArmy(p);
-            consumeRod(p, item);
+            consumeRod(p, p.getInventory().getItemInMainHand());
+        } else if (id.equals("minecart_cannon")) {
+            useMinecartCannon(p);
+            consumeRod(p, p.getInventory().getItemInMainHand());
         } else if (id.startsWith("gem_")) {
             UUID uuid = p.getUniqueId();
             if (get(uuid, "energy", 0) < 3) { p.sendMessage(Component.text("Cần ít nhất 3 Bliss Energy.")); return; }
@@ -746,6 +758,105 @@ final class SmpModule implements Listener {
             tnt.setFuseTicks(fuse);
             tnt.setYield(yield);
             tnt.setSource(player);
+        }
+    }
+
+    private void useMinecartCannon(Player player) {
+        World world = player.getWorld();
+        Block targetBlock = player.getTargetBlockExact(96);
+        Location target = targetBlock == null
+            ? player.getLocation().add(player.getLocation().getDirection().multiply(36))
+            : targetBlock.getLocation().add(0.5, 1.0, 0.5);
+
+        List<Location> portals = new ArrayList<>(50);
+        Location origin = player.getLocation().clone();
+        for (int i = 0; i < 50; i++) {
+            double angle = Math.PI * 2.0 * i / 50.0;
+            Location portal = origin.clone().add(Math.cos(angle) * 13.0, 20.0, Math.sin(angle) * 13.0);
+            portals.add(portal);
+            if (world.isChunkLoaded(portal.getBlockX() >> 4, portal.getBlockZ() >> 4)) {
+                world.spawnParticle(Particle.PORTAL, portal, 34, 0.65, 1.0, 0.65, 0.08);
+                world.spawnParticle(Particle.REVERSE_PORTAL, portal, 12, 0.45, 0.8, 0.45, 0.04);
+                world.playSound(portal, Sound.BLOCK_PORTAL_TRAVEL, 0.35f, 0.75f);
+            }
+        }
+
+        int duration = Math.max(5, Math.min(45,
+            plugin.getConfig().getInt("unstable.rods.minecart-duration-seconds", 45)));
+        int perSecond = Math.max(1, Math.min(30,
+            plugin.getConfig().getInt("unstable.rods.minecarts-per-second", 30)));
+        int maxActive = Math.max(20, Math.min(200,
+            plugin.getConfig().getInt("unstable.rods.minecart-max-active", 120)));
+        player.sendMessage(Component.text("Minecart Cannon: 50 cổng đã mở. Bắn " + perSecond
+            + " TNT minecart/giây trong " + duration + " giây.", NamedTextColor.GOLD));
+
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int elapsedTicks;
+            private int spawnAccumulator;
+            private int spawned;
+
+            @Override
+            public void run() {
+                if (!player.isOnline() || !player.getWorld().equals(world) || elapsedTicks >= duration * 20) {
+                    player.sendMessage(Component.text("Minecart Cannon kết thúc · đã phóng " + spawned + " minecart.",
+                        NamedTextColor.GOLD));
+                    cancel();
+                    return;
+                }
+
+                spawnAccumulator += perSecond;
+                while (spawnAccumulator >= 20) {
+                    spawnAccumulator -= 20;
+                    if (activeMinecartOwners.size() >= maxActive) continue;
+                    Location portal = portals.get(ThreadLocalRandom.current().nextInt(portals.size()));
+                    if (!world.isChunkLoaded(portal.getBlockX() >> 4, portal.getBlockZ() >> 4)) continue;
+                    Entity entity = world.spawnEntity(portal, EntityType.TNT_MINECART);
+                    if (!(entity instanceof ExplosiveMinecart cart)) {
+                        entity.remove();
+                        continue;
+                    }
+                    cart.getPersistentDataContainer().set(minecartOwnerKey, PersistentDataType.STRING,
+                        player.getUniqueId().toString());
+                    Vector direction = target.toVector().subtract(portal.toVector());
+                    if (direction.lengthSquared() < 0.01) direction = player.getLocation().getDirection();
+                    cart.setVelocity(direction.normalize().multiply(1.8));
+                    cart.setFuseTicks(80);
+                    activeMinecartOwners.put(cart.getUniqueId(), player.getUniqueId());
+                    UUID cartId = cart.getUniqueId();
+                    plugin.getServer().getScheduler().runTaskLater(plugin,
+                        () -> activeMinecartOwners.remove(cartId), 84L);
+                    spawned++;
+                }
+                elapsedTicks++;
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMinecartBlockCollision(VehicleBlockCollisionEvent event) {
+        if (event.getVehicle() instanceof ExplosiveMinecart cart
+                && cart.getPersistentDataContainer().has(minecartOwnerKey, PersistentDataType.STRING)) {
+            cart.explode();
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMinecartEntityCollision(VehicleEntityCollisionEvent event) {
+        if (event.getVehicle() instanceof ExplosiveMinecart cart
+                && cart.getPersistentDataContainer().has(minecartOwnerKey, PersistentDataType.STRING)) {
+            cart.explode();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void protectMinecartOwnerAndArmy(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof ExplosiveMinecart cart)) return;
+        String rawOwner = cart.getPersistentDataContainer().get(minecartOwnerKey, PersistentDataType.STRING);
+        if (rawOwner == null) return;
+        try {
+            if (bots.isOwnedEntity(UUID.fromString(rawOwner), event.getEntity())) event.setCancelled(true);
+        } catch (IllegalArgumentException ignored) {
+            // Minecart metadata không hợp lệ: không áp dụng bảo vệ sai chủ sở hữu.
         }
     }
 
