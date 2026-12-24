@@ -1002,6 +1002,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         player.showDialog(dialog);
     }
 
+    /** /panel dùng Dialog API; Inventory GUI cũ được giữ lại để tránh xóa nhầm logic không liên quan. */
+    private void open(Player player) {
+        openHomebasePanel(player);
+    }
+
     private boolean handleHornCommand(org.bukkit.command.CommandSender sender, String[] args) {
         if (!sender.isOp() || !sender.hasPermission("panel.admin")) {
             sender.sendMessage("§cBạn không có quyền sử dụng /horn.");
@@ -1346,7 +1351,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return item;
     }
 
-private void open(Player player) {
+private void openInventoryLegacy(Player player) {
         View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
         List<Row> list = rows(player, view);
         final int perPage = 28;
