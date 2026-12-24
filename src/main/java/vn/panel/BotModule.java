@@ -800,29 +800,123 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     // ---------- Tù và (goat horn) ----------
 
     private void applyHorn(Bot bot, boolean armored) {
-        var eq = bot.mob.getEquipment();
+        Player mob = bot.mob;
         if (armored) {
-            bot.mob.removePotionEffect(PotionEffectType.INVISIBILITY);
-            wear(bot);
-            // Khôi phục vũ khí sau khi thoát chế độ tàng hình.
-            eq.setItemInMainHand(new ItemStack(bot.sword));
-            eq.setItemInOffHand(new ItemStack(Material.AIR));
-            if (!setting("usePotions")) return;
-            throwPotion(bot, Color.RED,
-                    new PotionEffect(PotionEffectType.STRENGTH, 90 * 20, 0),
-                    new PotionEffect(PotionEffectType.SPEED, 90 * 20, 0),
-                    new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 90 * 20, 0));
+            mob.removePotionEffect(PotionEffectType.INVISIBILITY);
+            // Mặc lại từng mảnh giáp theo nhịp, giống thao tác trang bị của người chơi.
+            EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+            for (int i = 0; i < slots.length; i++) {
+                EquipmentSlot slot = slots[i];
+                long delay = i * 4L;
+                getServer().getScheduler().runTaskLater(plugin, () -> {
+                    if (!isActiveHornTransition(bot, true)) return;
+                    equipHornArmorPiece(bot, slot);
+                    if (slot == EquipmentSlot.FEET) {
+                        mob.getEquipment().setItemInMainHand(new ItemStack(bot.sword));
+                        mob.getEquipment().setItemInOffHand(new ItemStack(Material.AIR));
+                        if (setting("usePotions")) {
+                            throwPotion(bot, Color.RED,
+                                    new PotionEffect(PotionEffectType.STRENGTH, 90 * 20, 0),
+                                    new PotionEffect(PotionEffectType.SPEED, 90 * 20, 0),
+                                    new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 90 * 20, 0));
+                        }
+                    }
+                }, delay);
+            }
         } else {
-            eq.setHelmet(null);
-            eq.setChestplate(null);
-            eq.setLeggings(null);
-            eq.setBoots(null);
-            // Tàng hình: chuyển sang ô hotbar trống và cất vật phẩm tay phụ.
-            selectEmptyHandSlot(bot.mob);
-            clearOffhandPreservingItem(bot.mob);
+            // Nhìn thẳng xuống chân trước khi ném bình tàng hình.
+            float oldYaw = mob.getYaw();
+            float oldPitch = mob.getPitch();
+            mob.setRotation(oldYaw, 85.0f);
+            bot.fake.look(oldYaw, 85.0f);
             if (setting("usePotions")) throwPotion(bot, Color.GRAY,
                     new PotionEffect(PotionEffectType.INVISIBILITY, 180 * 20, 0));
+
+            selectEmptyHandSlot(mob);
+            clearOffhandPreservingItem(mob);
+
+            EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+            for (int i = 0; i < slots.length; i++) {
+                EquipmentSlot slot = slots[i];
+                long delay = (i + 1) * 4L;
+                getServer().getScheduler().runTaskLater(plugin, () -> {
+                    if (!isActiveHornTransition(bot, false)) return;
+                    removeHornArmorPiece(bot, slot);
+                    if (slot == EquipmentSlot.FEET) {
+                        // Giữ hướng nhìn cũ sau khi hoàn tất hoạt ảnh.
+                        mob.setRotation(oldYaw, oldPitch);
+                        bot.fake.look(oldYaw, oldPitch);
+                    }
+                }, delay);
+            }
         }
+    }
+
+    private boolean isActiveHornTransition(Bot bot, boolean armored) {
+        return bots.get(bot.mob.getUniqueId()) == bot
+                && Boolean.valueOf(armored).equals(hornState.get(bot.team))
+                && !bot.mob.isDead();
+    }
+
+    private ItemStack armorAt(Bot bot, EquipmentSlot slot) {
+        var eq = bot.mob.getEquipment();
+        return switch (slot) {
+            case HEAD -> eq.getHelmet();
+            case CHEST -> eq.getChestplate();
+            case LEGS -> eq.getLeggings();
+            case FEET -> eq.getBoots();
+            default -> null;
+        };
+    }
+
+    private void setArmorAt(Bot bot, EquipmentSlot slot, ItemStack item) {
+        var eq = bot.mob.getEquipment();
+        switch (slot) {
+            case HEAD -> eq.setHelmet(item);
+            case CHEST -> eq.setChestplate(item);
+            case LEGS -> eq.setLeggings(item);
+            case FEET -> eq.setBoots(item);
+            default -> { }
+        }
+    }
+
+    private void storeArmorItem(Player mob, ItemStack item) {
+        if (item == null || item.getType().isAir()) return;
+        Map<Integer, ItemStack> overflow = mob.getInventory().addItem(item.clone());
+        for (ItemStack leftover : overflow.values()) {
+            mob.getWorld().dropItemNaturally(mob.getLocation(), leftover);
+        }
+    }
+
+    private void removeHornArmorPiece(Bot bot, EquipmentSlot slot) {
+        ItemStack worn = armorAt(bot, slot);
+        if (worn == null || worn.getType().isAir()) return;
+        setArmorAt(bot, slot, null);
+        storeArmorItem(bot.mob, worn);
+    }
+
+    private void equipHornArmorPiece(Bot bot, EquipmentSlot slot) {
+        Player mob = bot.mob;
+        Material desired = bot.gear.armor(switch (slot) {
+            case HEAD -> "HELMET";
+            case CHEST -> "CHESTPLATE";
+            case LEGS -> "LEGGINGS";
+            case FEET -> "BOOTS";
+            default -> "";
+        });
+        ItemStack chosen = null;
+        for (int i = 0; i < 36; i++) {
+            ItemStack candidate = mob.getInventory().getItem(i);
+            if (candidate != null && !candidate.getType().isAir() && candidate.getType() == desired) {
+                chosen = candidate.clone();
+                mob.getInventory().setItem(i, null);
+                break;
+            }
+        }
+        if (chosen == null) chosen = new ItemStack(desired);
+        ItemStack previous = armorAt(bot, slot);
+        if (previous != null && !previous.getType().isAir()) storeArmorItem(mob, previous);
+        setArmorAt(bot, slot, chosen);
     }
 
     private void throwPotion(Bot bot, Color color, PotionEffect... effects) {
@@ -832,7 +926,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         for (PotionEffect effect : effects) meta.addCustomEffect(effect, true);
         item.setItemMeta(meta);
         bot.mob.swingMainHand();
-        bot.mob.launchProjectile(SplashPotion.class, new Vector(0, -0.5, 0), p -> p.setItem(item));
+        Vector throwDirection = bot.mob.getLocation().getDirection().normalize().multiply(0.55);
+        bot.mob.launchProjectile(SplashPotion.class, throwDirection, p -> p.setItem(item));
     }
 
     // pot của bot chỉ tác dụng lên chính nó, địch đứng gần không được hưởng
