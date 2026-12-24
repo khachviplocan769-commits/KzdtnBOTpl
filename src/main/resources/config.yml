@@ -5,6 +5,8 @@ bot:
   performance:
     ai-interval-ticks: 2
     target-refresh-ticks: 5
+    # Tối đa 32 bot được chạy logic AI mỗi tick để giữ TPS khi đông bot.
+    max-ai-updates-per-tick: 32
   # Cài đặt mặc định khi người chơi mở menu Bots lần đầu
   count: 3
   team: BLUE
