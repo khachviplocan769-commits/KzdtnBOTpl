@@ -62,16 +62,20 @@ Bật/tắt từng chế độ trong **Panel → Plugins**. Có thể kết hợ
 
 > ℹ️ Một số chế độ có thiết lập riêng trong Panel. Hãy kiểm tra mô tả và giá trị đang chọn trong menu trước khi mở chế độ trên server chính.
 
-## 🏛️ Unstable SMP — Structures
+## 🏛️ Structures & Dimensions
 
-Mở **Panel → Structures** để xem các địa điểm/sự kiện trong lore Unstable SMP:
-- **2v1000** — sự kiện chiến đấu 2 người đối đầu lực lượng 1.000 người của LAW.
-- **Chợ đen (Black Market)** — khu giao dịch ngầm, có nhắc đến Capital City và Purgatory.
-- **Làng cầu (Bridge Village)** — giữ tên theo mô tả; lore và tên tiếng Anh chính thức cần xác minh thêm.
-- **Spawn Cindercrest** — khu Spawn từng do Cindercrest kiểm soát.
-- **Văn minh Nether** — nền văn minh có tổ chức tại chiều Nether.
+**Panel → Structures** có trình quản lý 5 điểm công trình:
+- **2v1000 Arena**
+- **Black Market**
+- **Bridge Village**
+- **Cindercrest Spawn**
+- **Nether Civilization**
 
-Bấm vào từng mục để đọc mô tả lore. Đây là danh mục thông tin, **không tự dịch chuyển người chơi** vì plugin chưa có tọa độ/schematic chính thức cho các địa điểm.
+Đứng tại vị trí muốn lưu rồi bấm **Set here** ở đúng dòng. Sau khi lưu, bấm **Teleport** để dịch chuyển tới vị trí đó. Tọa độ và thế giới được lưu trong `plugins/KzdtnBOTpl/config.yml`; bạn tự xác định vị trí phù hợp với bản đồ server.
+
+**Panel → Dimensions** quản lý riêng hai luật **Khóa Nether** và **Khóa End**. Các luật này không còn nằm lẫn trong mục World.
+
+> Structures hiện là hệ thống lưu/đi tới tọa độ công trình, không tự dựng schematic hoặc xây công trình từ block. Plugin không tự bịa tọa độ cho bản đồ của bạn.
 
 ## ⚔️ Luật PvP & chiến đấu
 
