@@ -1339,7 +1339,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 }
             }
             case "list" -> {
-                sender.sendMessage("§6Bot/quân đang hoạt động: " + activeBotCount() + "/" + MAX_BOTS);
+                sender.sendMessage("§6Bot đang hoạt động: " + activeBotCount() + "/" + MAX_BOTS + " (bao gồm quân Nether)");
                 bots.values().forEach(bot -> {
                     Location l = bot.mob.getLocation();
                     sender.sendMessage(String.format(Locale.ROOT, "§e%s §7HP=%.1f §f%s %.1f %.1f %.1f",
