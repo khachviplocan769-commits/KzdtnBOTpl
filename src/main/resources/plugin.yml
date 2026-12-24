@@ -18,6 +18,10 @@ commands:
     description: Điều khiển fake player bot
     usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|mode|pvptech|createkit|updatekit|deletekit|renamekit|kiticon|givekit|givekitall|givekitid|givekitallid|getkitid|randomgear|namepool|settings|help>
     permission: panel.admin
+  horn:
+    description: Quản lý Horn và quân Nether
+    usage: /horn <help|list|give|giveall|summon|clear|settings|kit>
+    permission: panel.admin
   smp:
     description: Quản lý vật phẩm và hồi sinh SMP
     usage: /smp <give|revive|infuse|spark>
