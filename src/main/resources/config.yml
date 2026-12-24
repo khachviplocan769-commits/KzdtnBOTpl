@@ -37,6 +37,13 @@ bot:
   strafeInCombo: true
   bunnyHopMode: "ON"
   attackRange: 3.0
+  wanderWhenIdle: false
+  pickupLoot: true
+  leaveWhenEmpty: false
+  # -1 = theo độ khó của bot
+  missPercent: -1
+  reactionTicks: -1
+  critPercent: -1
 
 # Cấu hình kỹ năng Unstable SMP
 unstable:

@@ -38,7 +38,8 @@ final class DialogMenu {
     private static final ServerPanel.Cat[] NAV = {
         ServerPanel.Cat.HOME, ServerPanel.Cat.COMBAT, ServerPanel.Cat.ITEMS, ServerPanel.Cat.WORLD,
         ServerPanel.Cat.PLAYERS, ServerPanel.Cat.STAFF, ServerPanel.Cat.PLUGINS,
-        ServerPanel.Cat.ORBITALS, ServerPanel.Cat.HORNS, ServerPanel.Cat.BOTS, ServerPanel.Cat.BOT_TEAMS,
+        ServerPanel.Cat.BOTS, ServerPanel.Cat.BOT_SETTINGS, ServerPanel.Cat.BOT_TEAMS, ServerPanel.Cat.ORBITALS,
+        ServerPanel.Cat.HORNS,
         ServerPanel.Cat.DIMENSIONS, ServerPanel.Cat.STRUCTURES
     };
 
@@ -145,6 +146,15 @@ final class DialogMenu {
             .append(plain(" " + name, NamedTextColor.WHITE))
             .append(plain("  " + shorten(row.info(), Math.max(0, 34 - name.length())), NamedTextColor.DARK_GRAY));
 
+        if (feature == null && row.state() != null) {
+            boolean active = row.state();
+            grid.add(button(main, row.info(), MAIN, player, view, v -> run(player, view, row)));
+            grid.add(label(Component.empty(), null, SMALL));
+            grid.add(label(Component.empty(), null, SMALL));
+            grid.add(button(switchText(active), active ? "Đang bật. Bấm để tắt." : "Đang tắt. Bấm để bật.",
+                TOGGLE, player, view, v -> run(player, view, row)));
+            return;
+        }
         if (feature == null) {
             grid.add(button(main, row.info(), MAIN, player, view, v -> run(player, view, row)));
             grid.add(label(Component.empty(), null, SMALL));
@@ -165,8 +175,12 @@ final class DialogMenu {
         } else {
             grid.add(label(plain("⚙", NamedTextColor.DARK_GRAY), "Không có cài đặt", SMALL));
         }
-        grid.add(button(on ? plain("○━⬤", accent()) : plain("⬤━○", NamedTextColor.DARK_GRAY),
+        grid.add(button(switchText(on),
             on ? "Đang bật. Bấm để tắt." : "Đang tắt. Bấm để bật.", TOGGLE, player, view, v -> plugin.toggle(feature)));
+    }
+
+    private Component switchText(boolean on) {
+        return on ? plain("○━⬤", accent()) : plain("⬤━○", NamedTextColor.DARK_GRAY);
     }
 
     private void addEmpty(List<ActionButton> grid) {
@@ -255,6 +269,7 @@ final class DialogMenu {
             case ORBITALS -> icon("items", "item/fishing_rod");
             case HORNS -> icon("items", "item/goat_horn");
             case BOTS -> icon("items", "item/iron_helmet");
+            case BOT_SETTINGS -> icon("items", "item/comparator");
             case BOT_TEAMS -> icon("items", "item/iron_chestplate");
             case DIMENSIONS -> icon("items", "item/ender_eye");
             case STRUCTURES -> icon("blocks", "block/stone_bricks");

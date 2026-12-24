@@ -66,6 +66,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
         BOTS("Bots", "item/player_head"),
+        BOT_SETTINGS("Bot Settings", "item/comparator"),
         BOT_TEAMS("Team Bots", "item/shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
@@ -188,7 +189,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     /** Một dòng trong danh sách; star/gear/toggle chỉ có ở chức năng bật/tắt. */
-    record Row(Component name, String info, Runnable open, Feature feature) {}
+    record Row(Component name, String info, Runnable open, Feature feature, Boolean state) {
+        Row(Component name, String info, Runnable open, Feature feature) { this(name, info, open, feature, null); }
+    }
 
     private static final TextColor ACCENT = TextColor.color(0xFFD43B);
     private final DialogMenu menu = new DialogMenu(this);
@@ -765,6 +768,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(structureRow(p, "Overworld", Material.GRASS_BLOCK, "Chiều không gian chính.", "Thế giới bề mặt Minecraft."));
             list.add(structureRow(p, "Nether", Material.NETHERRACK, "Chiều không gian Nether.", "Vùng đất Nether."));
             list.add(structureRow(p, "The End", Material.END_STONE, "Chiều không gian The End.", "Quần đảo End."));
+            return list;
+        }
+        if (v.cat == Cat.BOT_SETTINGS) {
+            for (var e : bots.settingEntries(p))
+                list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
             return list;
         }
         if (v.cat == Cat.BOTS) { for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }

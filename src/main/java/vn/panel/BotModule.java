@@ -109,6 +109,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     static final class Bot {
         FakeBot fake; Player mob; UUID owner; Team team; Level level;
         int cooldown, apples, eating, shootDelay, guard, seen, draw, strafe = 1;
+        int wanderTicks;
         UUID revenge;
         Vector push;
         UUID threat;
@@ -988,6 +989,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     // chạy mỗi tick: quyết định "phím bấm" cho từng bot
     private void tick() {
         botTick++;
+        if (botTick % 100 == 0 && setting("leaveWhenEmpty") && !bots.isEmpty()
+                && getServer().getOnlinePlayers().stream().allMatch(FakeBot::is)) {
+            new ArrayList<>(bots.values()).forEach(this::delete);
+        }
         if (entitySnapshotTick == Long.MIN_VALUE || botTick - entitySnapshotTick >= targetRefreshInterval()) {
             nearbyEntitySnapshots.clear();
             entitySnapshotTick = botTick;
@@ -1105,6 +1110,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     && owner.getLocation().distanceSquared(mob.getLocation()) > 2.25) {
                 if (lookTarget == null) face(bot, owner);
                 walk(bot, 1f, 0f, swim, true);
+            } else if (!bot.hornInvisible && setting("wanderWhenIdle")) {
+                wander(bot, swim);
             } else {
                 bot.fake.input(0, 0, swim, false);
             }
@@ -1113,7 +1120,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
         if (lookTarget == null) face(bot, enemy);
         double dist = mob.getLocation().distance(enemy.getLocation());
-        if (++bot.seen < bot.level.reaction) { bot.fake.input(0, 0, swim, false); return; }
+        if (++bot.seen < override("reactionTicks", bot.level.reaction)) { bot.fake.input(0, 0, swim, false); return; }
         if (runPvPTech(bot, enemy, dist, swim)) return;
 
         boolean low = mob.getHealth() <= number("retreatHealthHearts", 4) * 2;
@@ -1155,7 +1162,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
         // Nhảy trước nhịp đánh; chỉ ra đòn khi đang rơi để vanilla tính critical hit.
         if (!bot.critPending && inAttackRange && mob.isOnGround() && bot.cooldown <= 6
-                && random.nextDouble() < bot.level.crit) {
+                && random.nextDouble() < override("critPercent", bot.level.crit * 100) / 100.0) {
             bot.critPending = true;
             walk(bot, forward, side, true, dist > range);
             return;
@@ -1166,12 +1173,144 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
         if (bot.cooldown <= 0 && inAttackRange && (!bot.critPending || fallingCritWindow)) {
             mob.swingMainHand();
-            if (random.nextDouble() >= bot.level.miss) mob.attack(enemy);
+            if (random.nextDouble() >= override("missPercent", bot.level.miss * 100) / 100.0) mob.attack(enemy);
             bot.cooldown = bot.level.cooldown;
             bot.critPending = false;
         } else if (bot.critPending && mob.isOnGround()) {
             // Đã tiếp đất mà không có cửa sổ rơi (ví dụ bị chặn trần), bỏ lần crit để tránh kẹt AI.
             bot.critPending = false;
+        }
+    }
+
+    /** Giá trị ghi đè độ khó; số âm nghĩa là dùng theo độ khó của bot. */
+    private double override(String key, double fromLevel) {
+        double value = number(key, -1);
+        return value < 0 ? fromLevel : value;
+    }
+
+    private void wander(Bot bot, boolean swim) {
+        if (--bot.wanderTicks <= 0) {
+            bot.wanderTicks = 15 + random.nextInt(30);
+            float yaw = random.nextFloat() * 360f - 180f;
+            bot.mob.setRotation(yaw, 0);
+            bot.fake.look(yaw, 0);
+        }
+        // Đi vài nhịp rồi đứng lại một lúc.
+        if (bot.wanderTicks > 12) walk(bot, 0.6f, 0f, swim || bot.fake.bumped(), false);
+        else bot.fake.input(0, 0, swim, false);
+    }
+
+    @EventHandler
+    public void onBotPickup(org.bukkit.event.entity.EntityPickupItemEvent e) {
+        if (e.getEntity() instanceof Player p && FakeBot.is(p) && !setting("pickupLoot")) e.setCancelled(true);
+    }
+
+    record SettingEntry(String label, String info, Boolean state, Runnable click) {}
+
+    List<SettingEntry> settingEntries(Player p) {
+        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
+        List<SettingEntry> list = new ArrayList<>();
+        list.add(new SettingEntry("Độ khó: " + s.level, "Áp dụng cho bot triệu hồi sau này", null, () -> {
+            s.level = next(s.level); save("level", s.level.name()); }));
+        list.add(new SettingEntry("Số bot: " + s.count, "Số bot mỗi lần triệu hồi (1-10)", null, () -> {
+            s.count = s.count % 10 + 1; save("count", s.count); }));
+        list.add(new SettingEntry("Trang bị: " + s.gear, "Áp dụng cho bot triệu hồi sau này", null, () -> {
+            s.gear = next(s.gear); save("gear", s.gear.name()); }));
+        list.add(toggle("autoTarget", "Tự tìm mục tiêu", "Tắt thì bot chỉ đánh trả"));
+        list.add(toggle("targetPlayers", "Đánh người chơi", "Khi tự tìm mục tiêu"));
+        list.add(toggle("targetBots", "Đánh bot đội khác", "Khi tự tìm mục tiêu"));
+        list.add(toggle("targetMobs", "Đánh quái", "Khi tự tìm mục tiêu"));
+        list.add(toggle("revengeMode", "Trả thù", "Đánh lại kẻ vừa tấn công"));
+        list.add(toggle("ignoreCreative", "Bỏ qua Creative", "Không đánh người ở Creative/Spectator"));
+
+        list.add(toggle("equipArmor", "Mặc giáp", "Áp dụng khi triệu hồi"));
+        list.add(toggle("usePotions", "Dùng thuốc", "Bot được ném thuốc"));
+        list.add(toggle("useBows", "Dùng cung", "Áp dụng khi triệu hồi"));
+        list.add(toggle("strafeInCombo", "Lạng người khi đánh", "Di chuyển ngang trong combat"));
+        boolean hop = "ON".equalsIgnoreCase(plugin.getConfig().getString("bot.bunnyHopMode"));
+        list.add(new SettingEntry("Nhảy bunny hop", "Nhảy liên tục khi đuổi xa", hop, () -> save("bunnyHopMode", hop ? "OFF" : "ON")));
+        list.add(toggle("retreat", "Rút lui khi ít máu", "Chạy khi máu dưới ngưỡng"));
+        list.add(cycle("retreatHealthHearts", "Ngưỡng rút lui (tim)", 2, 3, 4, 5, 6, 8));
+        list.add(cycle("attackRange", "Tầm đánh (block)", 2.5, 3, 3.5, 4));
+        list.add(cycle("missPercent", "Tỉ lệ đánh trượt %", -1, 0, 10, 20, 35, 50));
+
+        list.add(cycle("reactionTicks", "Độ trễ phản xạ (tick)", -1, 0, 2, 5, 10, 20));
+        list.add(cycle("critPercent", "Tỉ lệ đánh chí mạng %", -1, 0, 25, 50, 75, 100));
+        list.add(toggle("wanderWhenIdle", "Đi dạo khi rảnh", "Khi không có địch và không theo ai"));
+        list.add(toggle("pickupLoot", "Nhặt đồ", "Bot nhặt vật phẩm dưới đất"));
+        list.add(toggle("botLeaveOnDeath", "Rời đi khi chết", "Xóa bot sau khi bị hạ"));
+        list.add(toggle("leaveWhenEmpty", "Rời đi khi server trống", "Không còn người chơi thật"));
+        for (String mode : List.of("mace", "spear", "cart", "ely")) {
+            list.add(new SettingEntry("Chế độ " + mode.toUpperCase(Locale.ROOT), "Áp dụng cho tất cả bot",
+                globalModeEnabled(mode), () -> toggleGlobalMode(mode)));
+        }
+        list.add(new SettingEntry("Nhập vexbot_settings.json", "Đặt file vào plugins/KzdtnBOTpl rồi bấm", null,
+            () -> importSettings(p, s)));
+        return list;
+    }
+
+    private SettingEntry toggle(String key, String label, String info) {
+        boolean on = setting(key);
+        return new SettingEntry(label, info, on, () -> save(key, !on));
+    }
+
+    private SettingEntry cycle(String key, String label, double... values) {
+        double current = number(key, -1);
+        int index = -1;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        double following = values[(index + 1) % values.length];
+        String shown = current < 0 ? "theo độ khó" : format(current);
+        return new SettingEntry(label + ": " + shown, "Bấm để đổi", null, () -> save(key, following));
+    }
+
+    private static String format(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
+    }
+
+    private void save(String key, Object value) {
+        plugin.getConfig().set("bot." + key, value);
+        plugin.saveConfig();
+    }
+
+    /** Chỉ lấy những mục plugin này thực sự dùng. */
+    private void importSettings(Player p, Settings s) {
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "vexbot_settings.json");
+        if (!file.isFile()) {
+            p.sendMessage("§cKhông thấy plugins/KzdtnBOTpl/vexbot_settings.json");
+            return;
+        }
+        int applied = 0;
+        try (var reader = java.nio.file.Files.newBufferedReader(file.toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+            var global = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("global");
+            for (String key : List.of("autoTarget", "targetPlayers", "targetBots", "targetMobs", "revengeMode",
+                    "ignoreCreative", "equipArmor", "usePotions", "useBows", "strafeInCombo", "retreat",
+                    "wanderWhenIdle", "pickupLoot", "botLeaveOnDeath", "leaveWhenEmpty")) {
+                if (!global.has(key)) continue;
+                plugin.getConfig().set("bot." + key, global.get(key).getAsBoolean());
+                applied++;
+            }
+            for (String key : List.of("retreatHealthHearts", "attackRange")) {
+                if (!global.has(key)) continue;
+                plugin.getConfig().set("bot." + key, global.get(key).getAsDouble());
+                applied++;
+            }
+            if (global.has("bunnyHopMode")) {
+                plugin.getConfig().set("bot.bunnyHopMode", global.get("bunnyHopMode").getAsString());
+                applied++;
+            }
+            if (global.has("difficulty")) {
+                try {
+                    s.level = Level.valueOf(global.get("difficulty").getAsString().toUpperCase(Locale.ROOT));
+                    plugin.getConfig().set("bot.level", s.level.name());
+                    applied++;
+                } catch (IllegalArgumentException ignored) {
+                    p.sendMessage("§eĐộ khó trong file không có trong plugin, giữ nguyên.");
+                }
+            }
+            plugin.saveConfig();
+            p.sendMessage("§aĐã nhập " + applied + " cài đặt từ vexbot_settings.json.");
+        } catch (java.io.IOException | RuntimeException ex) {
+            p.sendMessage("§cFile vexbot_settings.json không đọc được: " + ex.getMessage());
         }
     }
 
