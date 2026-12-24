@@ -295,7 +295,7 @@ public final class KzdtnPanelScreen extends Screen {
             page = Math.min(pages - 1, page + 1);
             rebuildWidgets();
         });
-        addAction("↻ Sync", width - 82, 4, 50, 18, () -> KzdtnClient.send("sync"));
+        addAction("↻ Sync", width - 160, height - 28, 48, 20, () -> KzdtnClient.send("sync"));
     }
 
     @Override
@@ -355,7 +355,8 @@ public final class KzdtnPanelScreen extends Screen {
             int columns = contentWidth >= 680 ? 2 : 1;
             int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
             int cardsTop = navBottom + 82;
-            if (selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 82;
+            if (selectedCategory.equals("BOTS")) cardsTop = navBottom + 159;
+            if (selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 82;
             if (selectedCategory.equals("ORBITALS") || selectedCategory.equals("HORNS")) cardsTop = navBottom + 132;
             if (selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 82;
 
