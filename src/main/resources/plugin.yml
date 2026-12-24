@@ -4,8 +4,8 @@ main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
   panel:
-    description: Mở KzdtnBOTpl Custom Book Panel
-    usage: /panel [cat|search|toggle|value]
+    description: Mở KzdtnBOTpl Homebase Dialog Panel
+    usage: /panel [home|cat|search|filter|toggle|value|favorite|page]
     aliases: [sp]
     permission: panel.admin
   team:
