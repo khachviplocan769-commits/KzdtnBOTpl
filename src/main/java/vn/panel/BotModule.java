@@ -304,9 +304,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
             bot.mob.setGameMode(GameMode.SURVIVAL);
             bot.mob.getInventory().clear();
-            bot.mob.playerListName(text("[NETHER] " + botName, NamedTextColor.RED));
-            bot.mob.setDisplayName("§c" + roles[i] + " " + botName);
-            bot.mob.setCustomName("§c" + roles[i] + " " + botName);
+            bot.mob.playerListName(Component.text(botName).decoration(TextDecoration.ITALIC, false));
+            bot.mob.setDisplayName(botName);
+            bot.mob.setCustomName(botName);
             bot.mob.setCustomNameVisible(true);
 
             var equipment = bot.mob.getEquipment();
@@ -395,17 +395,25 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         String selected = namePool.randomName(reserved);
         if (selected != null) return selected;
 
-        // Chỉ dùng tên dự phòng khi pool đã hết tên khả dụng; không tạo dãy số tăng dần.
+        // Pool hết tên thì vẫn tạo tên kiểu player bình thường, tuyệt đối không gắn
+        // tiền tố "Bot", "Nether", vai trò hay tag phân loại vào nickname.
         final String alphabet = "abcdefghijklmnopqrstuvwxyz";
-        for (int attempt = 0; attempt < 100; attempt++) {
-            StringBuilder suffix = new StringBuilder();
-            for (int i = 0; i < 7; i++) suffix.append(alphabet.charAt(random.nextInt(alphabet.length())));
-            String candidate = fallbackPrefix + suffix;
-            if (candidate.length() <= 16 && reserved.stream().noneMatch(candidate::equalsIgnoreCase)) {
-                return candidate;
+        for (int attempt = 0; attempt < 200; attempt++) {
+            StringBuilder candidate = new StringBuilder();
+            int length = 7 + random.nextInt(5);
+            candidate.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            for (int i = 1; i < length; i++) {
+                char c = alphabet.charAt(random.nextInt(alphabet.length()));
+                candidate.append(random.nextBoolean() ? Character.toUpperCase(c) : c);
             }
+            String name = candidate.toString();
+            if (reserved.stream().noneMatch(name::equalsIgnoreCase)) return name;
         }
-        return fallbackPrefix + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String fallback;
+        do {
+            fallback = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        } while (reserved.stream().anyMatch(fallback::equalsIgnoreCase));
+        return fallback;
     }
 
     private void summonAt(Location center, Player owner, Settings s) {
