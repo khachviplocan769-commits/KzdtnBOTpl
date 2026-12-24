@@ -384,6 +384,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("horn")) {
+            return handleHornCommand(sender, args);
+        }
         if (cmd.getName().equalsIgnoreCase("panel")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage("§cLệnh này chỉ dùng trong game.");
@@ -485,9 +488,124 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return true;
     }
 
+    private boolean handleHornCommand(org.bukkit.command.CommandSender sender, String[] args) {
+        if (!sender.isOp() || !sender.hasPermission("panel.admin")) {
+            sender.sendMessage("§cBạn không có quyền sử dụng /horn.");
+            return true;
+        }
+        if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
+            sender.sendMessage("§6Horn commands:");
+            sender.sendMessage("§e/horn list");
+            sender.sendMessage("§e/horn give <player> <mini|sky|war|formation>");
+            sender.sendMessage("§e/horn giveall <mini|sky|war|formation>");
+            sender.sendMessage("§e/horn summon <mini|sky|war>  §7- gọi quân Nether trực tiếp");
+            sender.sendMessage("§e/horn clear [all]  §7- thu hồi quân Nether");
+            sender.sendMessage("§e/horn settings list|cycle <key>");
+            sender.sendMessage("§e/horn kit [cycle]  §7- xem/đổi kit quân Nether của bạn");
+            return true;
+        }
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "list" -> {
+                sender.sendMessage("§6Danh sách Horn:");
+                sender.sendMessage("§emini §7- Mini Portal Horn (mini portal riêng từng bot)");
+                sender.sendMessage("§esky §7- Sky Portal Horn (cổng lớn trên cao, Ghast cavalry)");
+                sender.sendMessage("§ewar §7- Nether War Horn (kết hợp mini portal và cổng lớn)");
+                sender.sendMessage("§eformation §7- Formation Horn (tập hợp bot cùng team)");
+            }
+            case "give" -> {
+                if (args.length != 3) return false;
+                Player target = getServer().getPlayerExact(args[1]);
+                if (target == null) { sender.sendMessage("§cKhông tìm thấy người chơi: " + args[1]); return true; }
+                String id = hornItemId(args[2]);
+                if (id == null) { sender.sendMessage("§cHorn không hợp lệ. Dùng /horn list."); return true; }
+                if (!smp.give(target, id)) { sender.sendMessage("§cKhông thể cấp Horn."); return true; }
+                sender.sendMessage("§aĐã cấp " + args[2] + " Horn cho " + target.getName() + ".");
+            }
+            case "giveall" -> {
+                if (args.length != 2) return false;
+                String id = hornItemId(args[1]);
+                if (id == null) { sender.sendMessage("§cHorn không hợp lệ. Dùng /horn list."); return true; }
+                int given = 0;
+                for (Player target : getServer().getOnlinePlayers()) if (smp.give(target, id)) given++;
+                sender.sendMessage("§aĐã cấp Horn cho " + given + " người chơi.");
+            }
+            case "summon" -> {
+                if (!(sender instanceof Player player)) { sender.sendMessage("§cLệnh này chỉ dùng trong game."); return true; }
+                if (args.length != 2) return false;
+                int type = switch (args[1].toLowerCase(Locale.ROOT)) {
+                    case "mini" -> 1;
+                    case "sky" -> 2;
+                    case "war" -> 3;
+                    default -> 0;
+                };
+                if (type == 0) { sender.sendMessage("§cDùng: /horn summon <mini|sky|war>"); return true; }
+                bots.summonNetherArmy(player, type);
+            }
+            case "clear" -> {
+                if (args.length > 2) return false;
+                if (args.length == 2 && !args[1].equalsIgnoreCase("all")) return false;
+                bots.clearNetherArmy(null);
+                sender.sendMessage("§aĐã thu hồi toàn bộ quân Nether.");
+            }
+            case "settings" -> {
+                List<String> keys = List.of("army-per-wave", "waves", "max-army", "wave-delay-ticks",
+                    "ghast-rider-percent", "portal-height", "spawn-spread", "mini-portals", "portal-particles", "portal-sounds");
+                if (args.length == 1 || args[1].equalsIgnoreCase("list")) {
+                    sender.sendMessage("§6Horn settings:");
+                    for (String key : keys) sender.sendMessage("§e" + key + " §7= §f" + bots.hornSetting(key));
+                    return true;
+                }
+                if (args.length != 3 || !args[1].equalsIgnoreCase("cycle") || !keys.contains(args[2])) return false;
+                sender.sendMessage("§aHorn " + args[2] + " = §f" + bots.cycleHornSetting(args[2]));
+            }
+            case "kit" -> {
+                if (!(sender instanceof Player player)) { sender.sendMessage("§cLệnh này chỉ dùng trong game."); return true; }
+                if (args.length == 1) {
+                    sender.sendMessage("§6Kit quân Nether: §e" + bots.netherKitSetting(player));
+                } else if (args.length == 2 && args[1].equalsIgnoreCase("cycle")) {
+                    sender.sendMessage("§aKit quân Nether tiếp theo: §e" + bots.cycleNetherKit(player));
+                } else return false;
+            }
+            default -> { sender.sendMessage("§cLệnh không hợp lệ. Dùng /horn help."); }
+        }
+        return true;
+    }
+
+    private String hornItemId(String type) {
+        return switch (type.toLowerCase(Locale.ROOT)) {
+            case "mini" -> "nether_horn_mini";
+            case "sky" -> "nether_horn_sky";
+            case "war" -> "nether_horn_war";
+            case "formation" -> "formation_horn";
+            default -> null;
+        };
+    }
+
     @Override
     public List<String> onTabComplete(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command,
                                       String alias, String[] args) {
+        if (command.getName().equalsIgnoreCase("horn")) {
+            if (args.length == 1) return List.of("help", "list", "give", "giveall", "summon", "clear", "settings", "kit")
+                .stream().filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && (args[0].equalsIgnoreCase("give") || args[0].equalsIgnoreCase("giveall")))
+                return (args[0].equalsIgnoreCase("give") ? getServer().getOnlinePlayers().stream().map(Player::getName).toList()
+                    : List.of("mini", "sky", "war", "formation")).stream()
+                    .filter(x -> x.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 3 && args[0].equalsIgnoreCase("give"))
+                return List.of("mini", "sky", "war", "formation").stream()
+                    .filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && args[0].equalsIgnoreCase("summon"))
+                return List.of("mini", "sky", "war").stream().filter(x -> x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && args[0].equalsIgnoreCase("settings"))
+                return List.of("list", "cycle").stream().filter(x -> x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 3 && args[0].equalsIgnoreCase("settings") && args[1].equalsIgnoreCase("cycle"))
+                return List.of("army-per-wave", "waves", "max-army", "wave-delay-ticks", "ghast-rider-percent",
+                    "portal-height", "spawn-spread", "mini-portals", "portal-particles", "portal-sounds")
+                    .stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && args[0].equalsIgnoreCase("kit"))
+                return List.of("cycle").stream().filter(x -> x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            return List.of();
+        }
         if (command.getName().equalsIgnoreCase("smp")) {
             if (args.length == 1) return List.of("give", "revive", "infuse", "spark").stream().filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
             if (args.length == 2 && (args[0].equalsIgnoreCase("give") || args[0].equalsIgnoreCase("revive")))
