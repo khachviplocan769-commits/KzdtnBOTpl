@@ -501,7 +501,6 @@ final class SmpModule implements Listener {
         String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
         if (id == null) return;
         Player p = e.getPlayer();
-        // Orbital chỉ kích hoạt khi thu cần câu, không phải lúc nhấp chuột nhìn block.
         if (id.startsWith("cannon_")) return;
         boolean horn = id.startsWith("nether_horn") || "formation_horn".equals(id);
         if (horn) {
