@@ -136,11 +136,41 @@ final class KitManager {
             inventory.setStorageContents(readStorage(storage));
             inventory.setArmorContents(readArmor(firstElement(data, "armor", "equipment")));
             inventory.setItemInOffHand(readItem(firstElement(data, "offhand", "offHand", "shield")));
+            ensureMaxedNetheritePickaxe(inventory);
             return true;
         } catch (Exception ex) {
             plugin.getLogger().warning("Không thể đọc kit '" + name + "': " + ex.getMessage());
             return false;
         }
+    }
+
+    private void ensureMaxedNetheritePickaxe(PlayerInventory inventory) {
+        ItemStack pickaxe = null;
+        for (ItemStack item : inventory.getStorageContents()) {
+            if (item != null && item.getType() == Material.NETHERITE_PICKAXE) {
+                pickaxe = item;
+                break;
+            }
+        }
+        if (pickaxe == null) {
+            pickaxe = new ItemStack(Material.NETHERITE_PICKAXE);
+            inventory.addItem(pickaxe);
+            for (ItemStack item : inventory.getStorageContents()) {
+                if (item != null && item.getType() == Material.NETHERITE_PICKAXE) {
+                    pickaxe = item;
+                    break;
+                }
+            }
+        }
+        applyEnchantment(pickaxe, "efficiency", 5);
+        applyEnchantment(pickaxe, "fortune", 3);
+        applyEnchantment(pickaxe, "unbreaking", 3);
+        applyEnchantment(pickaxe, "mending", 1);
+    }
+
+    private void applyEnchantment(ItemStack item, String key, int level) {
+        Enchantment enchantment = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(key));
+        if (enchantment != null) item.addUnsafeEnchantment(enchantment, level);
     }
 
     boolean setIcon(String name, ItemStack icon) throws IOException {
