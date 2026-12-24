@@ -116,6 +116,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Level techLevel = Level.NORMAL;
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
+        int jumpCooldown;
         int thinkOffset;
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
         ItemStack head, shirt;
@@ -133,6 +134,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private int serial;
     private boolean friendlyFire = false;
     private boolean movementFrozen = false;
+    private UUID bossPlayer;
+    private UUID bossTarget;
+    private boolean protectBoss = true;
     // không có = bình thường, true = mặc giáp, false = cởi giáp và tàng hình
     private final Map<Team, Boolean> hornState = new HashMap<>();
 
@@ -249,12 +253,20 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private LivingEntity findEnemy(Bot bot) {
+        Player commandedTarget = bossTarget == null ? null : getServer().getPlayer(bossTarget);
+        if (commandedTarget != null && commandedTarget.isOnline()
+                && commandedTarget.getWorld().equals(bot.mob.getWorld())
+                && !commandedTarget.getUniqueId().equals(bossPlayer)
+                && teamOf(commandedTarget) != bot.team
+                && !(setting("ignoreCreative") && (commandedTarget.getGameMode() == GameMode.CREATIVE
+                    || commandedTarget.getGameMode() == GameMode.SPECTATOR))) return commandedTarget;
         LivingEntity best = null;
         double bestDist = 32 * 32;
         List<LivingEntity> candidates = nearbyEntitySnapshots.computeIfAbsent(
                 bot.mob.getWorld().getUID(), ignored -> new ArrayList<>(bot.mob.getWorld().getLivingEntities()));
         for (LivingEntity e : candidates) {
             if (e.equals(bot.mob) || e.isDead()) continue;
+            if (bossPlayer != null && e.getUniqueId().equals(bossPlayer)) continue;
             Team t = teamOf(e);
             boolean revenge = setting("revengeMode") && e.getUniqueId().equals(bot.revenge);
             if (t != null && t == bot.team) continue;
@@ -324,6 +336,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 return;
             }
         }
+        Player master = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
+        if (master != null && master.isOnline() && master.getWorld().equals(mob.getWorld())) {
+            double masterDistance = mob.getLocation().distanceSquared(master.getLocation());
+            if (masterDistance > 16) {
+                face(bot, master);
+                walk(bot, 1f, 0f, false, masterDistance > 100);
+                return;
+            }
+        }
         Player followTarget = bot.followTarget == null ? null : getServer().getPlayer(bot.followTarget);
         if (followTarget != null && followTarget.isOnline() && followTarget.getWorld().equals(mob.getWorld())) {
             double followDistance = mob.getLocation().distanceSquared(followTarget.getLocation());
@@ -362,7 +383,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.seen = 0;
             Player owner = getServer().getPlayer(bot.owner);
             Settings s = settings.get(bot.owner);
-            if (owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
+            Player master = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
+            if (master != null && master.isOnline() && master.getWorld().equals(mob.getWorld())
+                    && mob.getLocation().distanceSquared(master.getLocation()) > 16) {
+                if (lookTarget == null) face(bot, master);
+                walk(bot, 1f, 0f, false, mob.getLocation().distanceSquared(master.getLocation()) > 100);
+            } else if (owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
                     && owner.getLocation().distanceSquared(mob.getLocation()) > 2.25) {
                 if (lookTarget == null) face(bot, owner);
                 walk(bot, 1f, 0f, swim, true);
@@ -615,7 +641,29 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private void walk(Bot bot, float forward, float side, boolean jump, boolean sprint) {
-        bot.fake.input(forward, side, jump || (bot.fake.bumped() && forward > 0), sprint && forward > 0);
+        Player mob = bot.mob;
+        boolean obstacle = false;
+        if (forward > 0 && mob.isOnGround()) {
+            Vector direction = mob.getLocation().getDirection().setY(0);
+            if (direction.lengthSquared() > 0.001) {
+                Location ahead = mob.getLocation().clone().add(direction.normalize().multiply(0.65));
+                var feetBlock = ahead.getBlock();
+                var headBlock = feetBlock.getRelative(0, 1, 0);
+                var aboveBlock = feetBlock.getRelative(0, 2, 0);
+                obstacle = !feetBlock.isPassable() && headBlock.isPassable() && aboveBlock.isPassable();
+            }
+        }
+        boolean shouldJump = false;
+        if ((jump || obstacle || (mob.isOnGround() && bot.fake.bumped() && forward > 0))
+                && mob.isOnGround() && bot.jumpCooldown <= 0) {
+            shouldJump = true;
+            bot.jumpCooldown = obstacle ? 10 : 7;
+        }
+        if (bot.jumpCooldown > 0) bot.jumpCooldown--;
+        // Sprint theo nhịp; khi áp sát mục tiêu bot sẽ đi bộ để giữ vị trí và đánh.
+        boolean sprintNow = sprint && forward > 0 && mob.isOnGround()
+                && Math.floorMod(botTick + bot.thinkOffset, 80) < 48;
+        bot.fake.input(forward, side, shouldJump, sprintNow);
     }
 
     private void face(Bot bot, LivingEntity target) { face(bot, target, 0); }
@@ -1047,6 +1095,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             sender.sendMessage("§e/kz createkit|updatekit <name> | deletekit list|<kit> | renamekit <kit> <newName>");
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
+            sender.sendMessage("§e/kz boss set <player>|clear|target <player>|stop|protect on|off");
             sender.sendMessage("§e/kz namepool list|add <name>|remove <name>|clear");
             sender.sendMessage("§e/kz modes: bật/tắt mace|spear|cart|ely trong settings chung");
             sender.sendMessage("§e/kz pvptech list");
@@ -1054,6 +1103,44 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "boss" -> {
+                if (args.length < 2) return false;
+                switch (args[1].toLowerCase(Locale.ROOT)) {
+                    case "set" -> {
+                        if (args.length != 3) return false;
+                        Player selected = getServer().getPlayerExact(args[2]);
+                        if (selected == null) { sender.sendMessage("Không tìm thấy Boss đang online: " + args[2]); return true; }
+                        bossPlayer = selected.getUniqueId();
+                        bossTarget = null;
+                        bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; });
+                        sender.sendMessage("§6" + selected.getName() + " đã được chọn làm Boss. Bot sẽ nghe lệnh và bảo vệ người này.");
+                    }
+                    case "clear" -> {
+                        bossPlayer = null; bossTarget = null;
+                        sender.sendMessage("Đã bỏ Boss. Bot trở về AI tự động.");
+                    }
+                    case "target" -> {
+                        if (args.length != 3) return false;
+                        if (bossPlayer == null) { sender.sendMessage("Hãy đặt Boss trước: /kz boss set <player>"); return true; }
+                        Player target = getServer().getPlayerExact(args[2]);
+                        if (target == null) { sender.sendMessage("Không tìm thấy mục tiêu đang online: " + args[2]); return true; }
+                        if (target.getUniqueId().equals(bossPlayer)) { sender.sendMessage("Boss không thể tự chọn chính mình làm mục tiêu."); return true; }
+                        bossTarget = target.getUniqueId();
+                        bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; bot.seen = 0; });
+                        sender.sendMessage("§cBoss chỉ định " + target.getName() + " làm mục tiêu. Bot sẽ tập trung tấn công.");
+                    }
+                    case "stop" -> {
+                        bossTarget = null;
+                        sender.sendMessage("Đã hủy mục tiêu. Bot tiếp tục bảo vệ Boss và tự chiến đấu.");
+                    }
+                    case "protect" -> {
+                        if (args.length != 3 || (!args[2].equalsIgnoreCase("on") && !args[2].equalsIgnoreCase("off"))) return false;
+                        protectBoss = args[2].equalsIgnoreCase("on");
+                        sender.sendMessage("Bảo vệ Boss: " + (protectBoss ? "§aBẬT" : "§cTẮT"));
+                    }
+                    default -> { return false; }
+                }
+            }
             case "mode" -> {
                 if (args.length == 3) {
                     CombatMode mode; Level level;
@@ -1373,7 +1460,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         List<String> options;
         if (args.length == 1) {
             options = List.of("help", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
-                    "follow", "goto", "look", "settings", "mode", "pvptech", "createkit", "updatekit",
+                    "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
                     "deletekit", "renamekit", "kiticon", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool");
         } else {
@@ -1381,6 +1468,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             options = switch (sub) {
                 case "view" -> args.length == 2 ? List.of("inventory", "enderchest") : botNames();
                 case "kill", "follow", "look", "goto", "givekitid", "randomgear" -> args.length == 2 ? botNames() : (sub.equals("follow") || sub.equals("look") ? onlineNamesAndStop() : Collections.emptyList());
+                case "boss" -> args.length == 2 ? List.of("set", "clear", "target", "stop", "protect")
+                        : args.length == 3 && args[1].equalsIgnoreCase("protect") ? List.of("on", "off")
+                        : args.length == 3 && (args[1].equalsIgnoreCase("set") || args[1].equalsIgnoreCase("target"))
+                        ? onlineNamesAndStop() : Collections.emptyList();
                 case "movement" -> List.of("freeze", "unfreeze");
                 case "mode" -> args.length == 2 ? Arrays.stream(CombatMode.values()).map(Enum::name).toList() : List.of("EASY", "NORMAL", "HARD", "PERFECT");
                 case "pvptech" -> args.length == 2 ? List.of("list") : args.length == 3 ? Arrays.stream(Technique.values()).map(Enum::name).toList() : List.of("on", "off");
