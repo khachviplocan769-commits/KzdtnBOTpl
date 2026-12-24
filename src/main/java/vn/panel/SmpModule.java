@@ -627,7 +627,7 @@ final class SmpModule implements Listener {
     private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
         for (Vector offset : orbitalOffsets(pattern)) {
             Location at = target.clone().add(offset).add(0, height, 0);
-            if (!at.getChunk().isLoaded()) continue;
+            if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
             TNTPrimed tnt = (TNTPrimed) at.getWorld().spawnEntity(at, EntityType.TNT);
             tnt.setFuseTicks(fuse);
             tnt.setYield(yield);
