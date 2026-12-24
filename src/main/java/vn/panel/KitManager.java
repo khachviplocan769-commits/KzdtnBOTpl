@@ -25,6 +25,9 @@ final class KitManager {
         this.jsFolder = new File(plugin.getDataFolder(), "Kz_kits");
         createFolder(plugin, folder);
         createFolder(plugin, jsFolder);
+        if (!new File(jsFolder, "NetherKnight.js").exists()) {
+            plugin.saveResource("Kz_kits/NetherKnight.js", false);
+        }
     }
 
     boolean createFromPlayer(String name, Player player) throws IOException {
