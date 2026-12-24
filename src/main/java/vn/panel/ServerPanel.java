@@ -568,14 +568,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.ORBITALS) {
-            list.add(row("Nuke Formation: " + smp.orbitalPattern("nuke"),
-                "Bấm để đổi kiểu rải TNT: Rings, Double Rings, Flower, Original, Even.",
+            list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"),
+                "Bấm để đổi đội hình TNT: Rings, Double Rings, Flower, Original, Even.",
                 () -> {
                     String next = smp.cycleOrbitalPattern("nuke");
                     p.sendMessage(text("Orbital Nuke formation: " + next, NamedTextColor.GOLD));
                 }));
-            list.add(row("Stab Formation: " + smp.orbitalPattern("stab"),
-                "Bấm để đổi kiểu rải TNT: Rings, Double Rings, Flower, Original, Even.",
+            list.add(row("Đội hình Stab: " + smp.orbitalPattern("stab"),
+                "Bấm để đổi đội hình TNT: Rings, Double Rings, Flower, Original, Even.",
                 () -> {
                     String next = smp.cycleOrbitalPattern("stab");
                     p.sendMessage(text("Orbital Stab formation: " + next, NamedTextColor.GOLD));
