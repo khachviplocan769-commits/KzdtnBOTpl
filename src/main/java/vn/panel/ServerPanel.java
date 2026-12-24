@@ -244,8 +244,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getCommand("kzitem").setTabCompleter(this);
         if (getCommand("announce") != null) getCommand("announce").setExecutor(this);
         getConfig().addDefault("web-panel.enabled", true);
-        getConfig().addDefault("web-panel.host", "127.0.0.1");
-        getConfig().addDefault("web-panel.port", 8765);
+        getConfig().addDefault("web-panel.host", "0.0.0.0");
+        getConfig().addDefault("web-panel.port", 25031);
         getConfig().addDefault("web-panel.public-url", "");
         getConfig().addDefault("itemRules.storageBlocked", List.of("DIAMOND", "NETHERITE_INGOT", "NETHERITE_SCRAP"));
         getConfig().addDefault("itemRules.banned", List.of());
