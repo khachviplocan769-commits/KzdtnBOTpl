@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.util.*;
 
 final class KitManager {
+    private final JavaPlugin plugin;
     private final File folder;
 
     KitManager(JavaPlugin plugin) {
+        this.plugin = plugin;
         this.folder = new File(plugin.getDataFolder(), "kits");
         if (!folder.exists() && !folder.mkdirs()) {
             plugin.getLogger().severe("Could not create kits folder: " + folder.getAbsolutePath());
