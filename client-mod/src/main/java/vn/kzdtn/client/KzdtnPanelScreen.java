@@ -149,7 +149,7 @@ public final class KzdtnPanelScreen extends Screen {
         int start = page * pageSize;
         int end = Math.min(visibleFeatures.size(), start + pageSize);
 
-        int controlsY = navBottom + 43;
+        int controlsY = navBottom + (selectedCategory.equals("HORNS") ? 68 : 47);
         int cardsTop = navBottom + 82;
         if (selectedCategory.equals("BOTS")) {
             String[] keys = {"count","level","gear","follow","bow","autoTarget",
