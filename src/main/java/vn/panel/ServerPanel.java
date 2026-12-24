@@ -65,7 +65,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), BOTS("Bots", "item/goat_horn"),
-        BOT_TEAMS("Team Bots", "item:shield"),
+        BOT_TEAMS("Team Bots", "item/shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
@@ -371,7 +371,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private Component icon(String sprite, String label, TextColor color) {
-        return Component.object(ObjectContents.sprite(Key.key("minecraft", "items"), Key.key("minecraft", sprite)))
+        // Sprite keys dùng đường dẫn dạng item/shield; chuẩn hóa dữ liệu cũ dạng item:shield.
+        String normalizedSprite = sprite != null && sprite.startsWith("item:")
+            ? "item/" + sprite.substring("item:".length())
+            : sprite;
+        return Component.object(ObjectContents.sprite(Key.key("minecraft", "items"), Key.key("minecraft", normalizedSprite)))
             .append(Component.text(" " + label, color));
     }
 
