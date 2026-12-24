@@ -767,6 +767,32 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         view.filter = filter; view.search = ""; view.pick = ""; view.page = 0;
                         open(player);
                     }
+                    case "feature" -> {
+                        Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
+                        openFeatureDialog(player, feature);
+                    }
+                    case "feature-toggle" -> {
+                        Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
+                        toggle(feature);
+                        openFeatureDialog(player, feature);
+                    }
+                    case "feature-value" -> {
+                        Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
+                        if (feature.values.length == 0) return true;
+                        int current = 0;
+                        while (current < feature.values.length && feature.values[current] != value(feature)) current++;
+                        getConfig().set("features." + feature.name() + ".value", feature.values[(current + 1) % feature.values.length]);
+                        saveConfig();
+                        openFeatureDialog(player, feature);
+                    }
+                    case "feature-favorite" -> {
+                        Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
+                        Set<String> mine = favorites(player);
+                        if (!mine.remove(feature.name())) mine.add(feature.name());
+                        getConfig().set("favorites." + player.getUniqueId(), new ArrayList<>(mine));
+                        saveConfig();
+                        openFeatureDialog(player, feature);
+                    }
                     case "toggle" -> {
                         Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
                         toggle(feature); player.sendMessage(text(feature.title + ": " + (on(feature) ? "ĐÃ BẬT" : "ĐÃ TẮT"), ACCENT));
@@ -909,7 +935,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private void openHomebasePanel(Player player) {
         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
         List<Row> list = rows(player, view);
-        final int perPage = 5;
+        final int perPage = 10;
         int pages = Math.max(1, (list.size() + perPage - 1) / perPage);
         view.page = Math.max(0, Math.min(view.page, pages - 1));
 
@@ -926,59 +952,63 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             .append(Component.text("     MODULES ", NamedTextColor.GRAY))
             .append(Component.text(enabledFeatures + "/" + Feature.values().length, NamedTextColor.GOLD))
             .append(Component.newline())
-            .append(Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY))
+            .append(Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY))
             .append(Component.newline())
-            .append(Component.text(view.search.isEmpty() ? "DANH MỤC  /  " + view.cat.title : "KẾT QUẢ TÌM KIẾM: " + view.search,
+            .append(Component.text("NAVIGATION", ACCENT, TextDecoration.BOLD))
+            .append(Component.text("                         ", NamedTextColor.DARK_GRAY))
+            .append(Component.text(view.search.isEmpty() ? "SETTINGS  /  " + view.cat.title : "SEARCH  /  " + view.search,
                 NamedTextColor.YELLOW, TextDecoration.BOLD))
             .append(Component.newline());
 
-        List<ActionButton> buttons = new ArrayList<>();
-        for (Cat category : Cat.values()) {
-            String marker = category == view.cat && view.search.isEmpty() ? "◆ " : "◇ ";
-            buttons.add(panelButton(marker + category.title, "Mở mục " + category.title,
-                "/panel cat " + category.name()));
-        }
-
+        Cat[] categories = Cat.values();
         int from = view.page * perPage;
         int to = Math.min(list.size(), from + perPage);
-        if (list.isEmpty()) {
-            body = body.append(Component.text("Không có chức năng phù hợp bộ lọc.", NamedTextColor.GRAY))
-                .append(Component.newline());
-        }
-        for (int i = from; i < to; i++) {
-            Row row = list.get(i);
-            String label = PlainTextComponentSerializer.plainText().serialize(row.name());
-            body = body.append(Component.newline())
-                .append(Component.text("▸ " + label, NamedTextColor.WHITE, TextDecoration.BOLD))
-                .append(Component.newline())
-                .append(Component.text(row.info() == null ? "" : row.info(), NamedTextColor.GRAY))
-                .append(Component.newline());
+        for (int i = 0; i < categories.length; i++) {
+            Cat category = categories[i];
+            boolean selected = category == view.cat && view.search.isEmpty();
+            String navLabel = (selected ? "◆ " : "◇ ") + category.title;
+            body = body.append(Component.text(String.format(Locale.ROOT, "%-15s", navLabel),
+                    selected ? ACCENT : NamedTextColor.GRAY)
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/panel cat " + category.name())))
+                .append(Component.text(" │ ", NamedTextColor.DARK_GRAY));
 
-            if (row.feature() != null) {
-                Feature feature = row.feature();
-                buttons.add(panelButton((on(feature) ? "● TẮT  " : "○ BẬT  ") + feature.title,
-                    row.info(), "/panel toggle " + feature.name()));
-                if (feature.values.length > 0) {
-                    buttons.add(panelButton("⚙ " + feature.title + "  ·  " + value(feature) + (feature.unit == null ? "" : " " + feature.unit),
-                        "Đổi mức cấu hình", "/panel value " + feature.name()));
+            int rowIndex = from + i;
+            if (rowIndex < to) {
+                Row row = list.get(rowIndex);
+                String label = PlainTextComponentSerializer.plainText().serialize(row.name());
+                String command;
+                if (row.feature() != null) {
+                    command = "/panel feature " + row.feature().name();
+                    body = body.append(Component.text((on(row.feature()) ? "● " : "○ ") + label,
+                        on(row.feature()) ? NamedTextColor.GREEN : NamedTextColor.WHITE)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand(command)));
+                } else if (row.open() != null) {
+                    String actionId = Integer.toString(actions.size());
+                    actions.put(actionId, row.open());
+                    command = "/panel action " + actionId;
+                    body = body.append(Component.text("› " + label, NamedTextColor.WHITE)
+                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand(command)));
+                } else {
+                    body = body.append(Component.text("—", NamedTextColor.DARK_GRAY));
                 }
-                buttons.add(panelButton((favorites(player).contains(feature.name()) ? "★ BỎ YÊU THÍCH  " : "☆ YÊU THÍCH  ") + feature.title,
-                    "Đánh dấu chức năng yêu thích", "/panel favorite " + feature.name()));
-            } else if (row.open() != null) {
-                String actionId = Integer.toString(actions.size());
-                actions.put(actionId, row.open());
-                buttons.add(panelButton("MỞ  ·  " + label, "Mở phần quản lý " + label, "/panel action " + actionId));
+                if (row.info() != null && !row.info().isBlank()) {
+                    body = body.append(Component.text("  ·  " + row.info(), NamedTextColor.DARK_GRAY));
+                }
+            } else {
+                body = body.append(Component.text("—", NamedTextColor.DARK_GRAY));
             }
+            body = body.append(Component.newline());
         }
 
-        body = body.append(Component.newline())
-            .append(Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY))
+        body = body.append(Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY))
             .append(Component.newline())
             .append(Component.text("TRANG " + (view.page + 1) + "/" + pages + "     ", NamedTextColor.GRAY))
             .append(Component.text("BỘ LỌC: " + FILTERS[view.filter], ACCENT))
             .append(Component.newline())
-            .append(Component.text("Chọn danh mục hoặc nút chức năng bên dưới.", NamedTextColor.DARK_GRAY));
+            .append(Component.text("Bấm danh mục bên trái hoặc chức năng bên phải để mở cài đặt.",
+                NamedTextColor.DARK_GRAY));
 
+        List<ActionButton> buttons = new ArrayList<>();
         buttons.add(panelButton("◀ TRANG TRƯỚC", "Trang trước", "/panel page " + Math.max(0, view.page - 1)));
         buttons.add(panelButton("TRANG SAU ▶", "Trang tiếp theo", "/panel page " + Math.min(pages - 1, view.page + 1)));
         buttons.add(panelButton("TẤT CẢ", "Hiển thị mọi chức năng", "/panel filter 0"));
@@ -986,7 +1016,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         buttons.add(panelButton("ĐANG TẮT", "Chỉ chức năng đang tắt", "/panel filter 2"));
         buttons.add(panelButton("★ YÊU THÍCH", "Chỉ chức năng đã đánh dấu", "/panel filter 3"));
         buttons.add(ActionButton.create(Component.text("⌕ TÌM KIẾM", NamedTextColor.YELLOW),
-            Component.text("Nhập /panel search <từ khóa> trong chat", NamedTextColor.GRAY), 180,
+            Component.text("Nhập từ khóa tìm kiếm", NamedTextColor.GRAY), 180,
             DialogAction.staticAction(net.kyori.adventure.text.event.ClickEvent.suggestCommand("/panel search "))));
         buttons.add(panelButton("XÓA TÌM KIẾM", "Xóa từ khóa và bộ lọc", "/panel clear"));
         buttons.add(panelButton("⌂ TRANG CHỦ", "Quay về tổng quan", "/panel home"));
@@ -999,6 +1029,42 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 .body(List.of(DialogBody.plainMessage(dialogBody, 520)))
                 .build())
             .type(DialogType.multiAction(dialogButtons, null, 2)));
+        player.showDialog(dialog);
+    }
+
+    private void openFeatureDialog(Player player, Feature feature) {
+        Component body = Component.text(feature.title, ACCENT, TextDecoration.BOLD)
+            .append(Component.newline())
+            .append(Component.text(feature.info, NamedTextColor.GRAY))
+            .append(Component.newline())
+            .append(Component.newline())
+            .append(Component.text("TRẠNG THÁI  ", NamedTextColor.GRAY))
+            .append(Component.text(on(feature) ? "● ĐANG BẬT" : "○ ĐANG TẮT",
+                on(feature) ? NamedTextColor.GREEN : NamedTextColor.RED));
+        if (feature.values.length > 0) {
+            body = body.append(Component.newline())
+                .append(Component.text("GIÁ TRỊ  ", NamedTextColor.GRAY))
+                .append(Component.text(value(feature) + (feature.unit == null ? "" : " " + feature.unit), NamedTextColor.AQUA));
+        }
+
+        List<ActionButton> buttons = new ArrayList<>();
+        buttons.add(panelButton(on(feature) ? "● TẮT CHỨC NĂNG" : "○ BẬT CHỨC NĂNG",
+            "Thay đổi trạng thái " + feature.title, "/panel feature-toggle " + feature.name()));
+        if (feature.values.length > 0) {
+            buttons.add(panelButton("⚙ ĐỔI GIÁ TRỊ",
+                "Giá trị hiện tại: " + value(feature) + (feature.unit == null ? "" : " " + feature.unit),
+                "/panel feature-value " + feature.name()));
+        }
+        buttons.add(panelButton(favorites(player).contains(feature.name()) ? "★ BỎ YÊU THÍCH" : "☆ THÊM YÊU THÍCH",
+            "Đánh dấu chức năng", "/panel feature-favorite " + feature.name()));
+        buttons.add(panelButton("← QUAY LẠI PANEL", "Trở về danh mục", "/panel home"));
+
+        Dialog dialog = Dialog.create(builder -> builder.empty()
+            .base(DialogBase.builder(Component.text("KZDTN  •  FEATURE SETTINGS", ACCENT, TextDecoration.BOLD))
+                .canCloseWithEscape(true)
+                .body(List.of(DialogBody.plainMessage(body, 460)))
+                .build())
+            .type(DialogType.multiAction(List.copyOf(buttons), null, 2)));
         player.showDialog(dialog);
     }
 
