@@ -595,7 +595,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         String path = "features." + f.name() + ".on";
         if (getConfig().contains(path)) return getConfig().getBoolean(path);
         // Config cũ dùng chung UNSTABLE; chỉ dùng làm giá trị di trú khi chưa có setting riêng.
-        if (f == Feature.HORN || f == Feature.ORBITAL) return getConfig().getBoolean("features.UNSTABLE.on", false);
+        if (f == Feature.HORN) return getConfig().getBoolean("features.UNSTABLE.on", false);
         return false;
     }
 
@@ -819,7 +819,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (args.length == 3 && args[0].equalsIgnoreCase("give")) {
                 Player target = getServer().getPlayerExact(args[1]);
                 if (target == null) { sender.sendMessage("§cKhông tìm thấy người chơi."); return true; }
-                if (!smp.give(target, args[2])) { sender.sendMessage("§cID không hợp lệ. Ví dụ: cannon_nuke, gem_fire, glitch_blink, infuse_speed."); return true; }
+                if (!smp.give(target, args[2])) { sender.sendMessage("§cID không hợp lệ. Ví dụ: gem_fire, glitch_blink, infuse_speed."); return true; }
                 sender.sendMessage("§aĐã phát vật phẩm SMP cho " + target.getName() + "."); return true;
             }
             if (args.length == 2 && args[0].equalsIgnoreCase("revive")) {
@@ -828,7 +828,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 if (!on(Feature.LIFESTEAL)) { sender.sendMessage("§cLifesteal SMP hiện không hoạt động."); return true; }
                 smp.revive(target); sender.sendMessage("§aĐã hồi sinh " + target.getName() + " với 3 tim."); return true;
             }
-            sender.sendMessage("§e/smp give <player> <cannon_nuke|gem_fire|glitch_blink|infuse_speed>");
+            sender.sendMessage("§e/smp give <player> <gem_fire|glitch_blink|infuse_speed>");
             sender.sendMessage("§e/smp revive <player>");
             sender.sendMessage("§e/smp infuse <primary> <support> | /smp spark"); return true;
         }
@@ -1216,7 +1216,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.HORNS) {
             list.add(toggleRow(Feature.HORN));
-            list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn", "Triệu hồi quân Nether qua cổng."));
+            list.add(itemGiveRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn", "Triệu hồi quân Nether qua cổng."));
             for (String key : List.of("army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent","portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"))
                 list.add(row("Horn · " + key + ": " + bots.hornSetting(key), "Nhấn để chuyển sang giá trị kế tiếp.",
                     () -> p.sendMessage(text(key + ": " + bots.cycleHornSetting(key), ACCENT))));
