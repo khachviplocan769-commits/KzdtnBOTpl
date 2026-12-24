@@ -131,7 +131,7 @@ final class KitManager {
             }
             File file = file(name);
             return file.isFile() ? YamlConfiguration.loadConfiguration(file).getString("id") : null;
-        } catch (IllegalArgumentException ex) { return null; }
+        } catch (IllegalArgumentException | IOException ex) { return null; }
     }
 
     String nameById(String id) {
@@ -148,7 +148,7 @@ final class KitManager {
             if (!file.isFile()) return null;
             ItemStack icon = YamlConfiguration.loadConfiguration(file).getItemStack("icon");
             return icon == null ? null : icon.clone();
-        } catch (IllegalArgumentException ex) { return null; }
+        } catch (IllegalArgumentException | IOException ex) { return null; }
     }
 
 
@@ -166,7 +166,10 @@ final class KitManager {
     private JsonObject readScriptKit(File file) throws IOException {
         if (file.length() > 256 * 1024) throw new IOException("File vượt quá 256 KB");
         String source = java.nio.file.Files.readString(file.toPath(), java.nio.charset.StandardCharsets.UTF_8).trim();
-        if (!source.startsWith("module.exports") || source.indexOf('=') < 0) throw new IOException("Thiếu module.exports =");
+        int declaration = source.indexOf("module.exports");
+        if (declaration < 0) throw new IOException("Thiếu module.exports =");
+        source = source.substring(declaration);
+        if (source.indexOf('=') < 0) throw new IOException("Thiếu dấu = sau module.exports");
         String payload = source.substring(source.indexOf('=') + 1).trim();
         if (payload.endsWith(";")) payload = payload.substring(0, payload.length() - 1).trim();
         JsonElement parsed = JsonParser.parseString(payload);
