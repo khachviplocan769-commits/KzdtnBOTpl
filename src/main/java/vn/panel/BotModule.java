@@ -1631,6 +1631,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     sender.sendMessage(namePool.clear() ? "Đã xóa toàn bộ NamePool." : "Không thể lưu NamePool.");
                 } else return false;
             }
+            case "importkits" -> {
+                List<String> imported = kits.names();
+                sender.sendMessage("§6Thư mục nhập kit độc lập: plugins/KzdtnBOTpl/VexBot_kits/");
+                sender.sendMessage("§7Đặt file kit .yml/.yaml hoặc wrapper .js vào thư mục trên.");
+                sender.sendMessage("§aKit đang nhận diện: §f" + String.join(", ", imported));
+                sender.sendMessage("§7Dùng /kz getkitid để xem ID và /kz givekitid <ID> để áp dụng.");
+            }
             case "createkit" -> {
                 if (args.length != 2 || !(sender instanceof Player player)) return false;
                 try {
@@ -1792,7 +1799,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (args.length == 1) {
             options = List.of("help", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
                     "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
-                    "deletekit", "renamekit", "kiticon", "givekit", "givekitall", "givekitid",
+                    "deletekit", "renamekit", "kiticon", "importkits", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
@@ -1808,7 +1815,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 case "pvptech" -> args.length == 2 ? List.of("list") : args.length == 3 ? Arrays.stream(Technique.values()).map(Enum::name).toList() : List.of("on", "off");
                 case "settings" -> args.length == 2 ? List.of("list", "count", "team", "level", "gear", "follow", "bow", "autoTarget", "targetPlayers", "targetBots", "targetMobs", "retreat", "attackRange") : List.of("true", "false");
                 case "namepool" -> args.length == 2 ? List.of("list", "add", "remove", "clear") : Collections.emptyList();
-                case "deletekit" -> kits.names();
+                case "deletekit", "givekit" -> kits.names();
                 case "givekit" -> kits.names();
                 default -> Collections.emptyList();
             };
