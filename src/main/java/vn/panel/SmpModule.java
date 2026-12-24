@@ -708,8 +708,49 @@ final class SmpModule implements Listener {
 
     private enum OrbitalPattern { RINGS, DOUBLE_RINGS, FLOWER, ORIGINAL, EVEN }
 
+    int orbitalTntCount() {
+        return Math.max(1, Math.min(10000, plugin.getConfig().getInt("unstable.orbitals.tnt-count", 3200)));
+    }
+
+    int orbitalRingCount() {
+        return Math.max(6, Math.min(40, plugin.getConfig().getInt("unstable.orbitals.ring-count", 20)));
+    }
+
+    int cycleOrbitalTntCount() {
+        int[] values = {3200, 5000, 7500, 10000};
+        int current = orbitalTntCount(), index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        int next = values[(index + 1) % values.length];
+        plugin.getConfig().set("unstable.orbitals.tnt-count", next);
+        plugin.saveConfig();
+        return next;
+    }
+
+    int cycleOrbitalRingCount() {
+        int[] values = {6, 10, 20, 30, 40};
+        int current = orbitalRingCount(), index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        int next = values[(index + 1) % values.length];
+        plugin.getConfig().set("unstable.orbitals.ring-count", next);
+        plugin.saveConfig();
+        return next;
+    }
+
     private List<Vector> orbitalOffsets(String pattern) {
         List<Vector> offsets = new ArrayList<>();
+        if ("RINGS".equals(pattern)) {
+            int count = orbitalTntCount();
+            int rings = orbitalRingCount();
+            int pointsPerRing = (count + rings - 1) / rings;
+            for (int i = 0; i < count; i++) {
+                int ring = i % rings;
+                int point = i / rings;
+                double radius = 2.5 + ring * 0.36;
+                double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
+                offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+            }
+            return offsets;
+        }
         switch (pattern) {
             case "RINGS" -> {
                 addOrbitalRing(offsets, 2.5, 8);
@@ -750,14 +791,27 @@ final class SmpModule implements Listener {
     }
 
     private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
-        for (Vector offset : orbitalOffsets(pattern)) {
-            Location at = target.clone().add(offset).add(0, height, 0);
-            if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
-            TNTPrimed tnt = (TNTPrimed) at.getWorld().spawnEntity(at, EntityType.TNT);
-            tnt.setFuseTicks(fuse);
-            tnt.setYield(yield);
-            tnt.setSource(player);
-        }
+        List<Vector> offsets = orbitalOffsets(pattern);
+        int perTick = Math.max(1, Math.min(100,
+            plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int index;
+            @Override
+            public void run() {
+                int spawnedThisTick = 0;
+                while (index < offsets.size() && spawnedThisTick < perTick) {
+                    Vector offset = offsets.get(index++);
+                    Location at = target.clone().add(offset).add(0, height, 0);
+                    if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    TNTPrimed tnt = (TNTPrimed) at.getWorld().spawnEntity(at, EntityType.TNT);
+                    tnt.setFuseTicks(fuse + (index / perTick) * 2);
+                    tnt.setYield(yield);
+                    tnt.setSource(player);
+                    spawnedThisTick++;
+                }
+                if (index >= offsets.size()) cancel();
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
     }
 
     private void useMinecartCannon(Player player) {
