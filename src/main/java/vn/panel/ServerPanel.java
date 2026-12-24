@@ -374,6 +374,22 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         json.append("\"tps\":").append(String.format(Locale.US, "%.2f", Math.min(20.0, getServer().getTPS()[0])));
         json.append(",\"onlinePlayers\":").append(getServer().getOnlinePlayers().size());
         json.append(",\"enabledCount\":").append(Arrays.stream(Feature.values()).filter(this::on).count());
+        json.append(",\"botCount\":").append(bots == null ? 0 : bots.panelActiveBotCount());
+        json.append(",\"hornSettings\":{");
+        String[] hornKeys = {"army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent","portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"};
+        for (int i = 0; i < hornKeys.length; i++) {
+            if (i > 0) json.append(',');
+            String key = hornKeys[i];
+            json.append('"').append(key).append("\":\"").append(jsonEscape(bots.hornSetting(key))).append('"');
+        }
+        json.append("},\"formationSettings\":{");
+        String[] formationKeys = {"shape","radius","spacing","horn"};
+        for (int i = 0; i < formationKeys.length; i++) {
+            if (i > 0) json.append(',');
+            String key = formationKeys[i];
+            json.append('"').append(key).append("\":\"").append(jsonEscape(bots.formationSetting(key))).append('"');
+        }
+        json.append('}');
         json.append(",\"features\":[");
         boolean first = true;
         for (Feature feature : Feature.values()) {
@@ -408,6 +424,27 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             String action = parts[0].toLowerCase(Locale.ROOT);
             switch (action) {
                 case "sync" -> sendPanelState(player);
+                case "summon" -> {
+                    if (parts.length < 2) return;
+                    int hornType = Integer.parseInt(parts[1]);
+                    if (hornType < 1 || hornType > 3) return;
+                    bots.summonNetherArmy(player, hornType);
+                    sendPanelState(player);
+                }
+                case "gather" -> {
+                    bots.gatherTeam(player);
+                    sendPanelState(player);
+                }
+                case "hornsetting" -> {
+                    if (parts.length < 2) return;
+                    bots.cycleHornSetting(parts[1]);
+                    sendPanelState(player);
+                }
+                case "formation" -> {
+                    if (parts.length < 2) return;
+                    bots.cycleFormationSetting(parts[1]);
+                    sendPanelState(player);
+                }
                 case "toggle" -> {
                     if (parts.length < 2) return;
                     Feature feature = Feature.valueOf(parts[1].toUpperCase(Locale.ROOT));
