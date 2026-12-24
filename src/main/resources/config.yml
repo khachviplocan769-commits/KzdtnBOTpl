@@ -41,6 +41,9 @@ unstable:
     patterns:
       nuke: RINGS
       stab: ORIGINAL
+  rods:
+    # Rain Rod mặc định tạo mưa trong 10 phút.
+    rain-duration-seconds: 600
   horn:
     army-per-wave: 10
     waves: 3
