@@ -243,7 +243,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getConfig().options().copyDefaults(true);
         registerCustomRecipes();
         saveConfig();
-        smp = new SmpModule(this);
+        smp = new SmpModule(this, bots);
         smp.registerTrimRecipes();
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -477,7 +477,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (args.length == 3 && args[0].equalsIgnoreCase("infuse"))
                 return List.of("emerald","ocean","speed","fire","invisibility","thunder","regeneration","frost","feather","haste","strength","heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             if (args.length == 3 && args[0].equalsIgnoreCase("give"))
-                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
+                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
                     "glitch_blink","glitch_rewind","glitch_swap","glitch_blue_screen","glitch_dash","glitch_xray","glitch_virus","glitch_phase","glitch_clone","glitch_gravity","glitch_freeze","glitch_bounce","glitch_shock","glitch_invisibility","glitch_heal","glitch_firewall","glitch_pull","glitch_push","glitch_silence","glitch_rift","glitch_time_stop",
                     "infuse_emerald","infuse_ocean","infuse_speed","infuse_fire","infuse_invisibility","infuse_thunder","infuse_regeneration","infuse_frost","infuse_feather","infuse_haste","infuse_strength","infuse_heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();
@@ -588,6 +588,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 "Cấp cần câu bắn loạt Wither Skull về phía mục tiêu."));
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog",
                 "Cấp cần câu triệu hồi bầy sói tấn công mục tiêu."));
+            list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn",
+                "Mở cổng Nether bằng hiệu ứng và triệu hồi Ghast, Blaze, Wither Skeleton, Piglin."));
             return list;
         }
         if (v.cat == Cat.DIMENSIONS) {
