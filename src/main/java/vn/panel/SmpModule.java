@@ -15,6 +15,8 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerFishEvent;
+import org.bukkit.event.Event;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
@@ -492,7 +494,15 @@ final class SmpModule implements Listener {
         String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
         if (id == null) return;
         Player p = e.getPlayer();
-        e.setCancelled(true);
+        // Orbital chỉ kích hoạt khi thu cần câu, không phải lúc nhấp chuột nhìn block.
+        if (id.startsWith("cannon_")) return;
+        boolean horn = id.startsWith("nether_horn") || "formation_horn".equals(id);
+        if (horn) {
+            // Giữ vanilla item-use để Goat Horn phát tiếng thổi.
+            e.setUseInteractedBlock(Event.Result.DENY);
+        } else {
+            e.setCancelled(true);
+        }
         if (id.startsWith("trim_sword_")) { activateTrim(p); return; }
         if ("formation_horn".equals(id)) {
             if (!plugin.on(ServerPanel.Feature.HORN)) { p.sendMessage(Component.text("Horn hiện đang tắt trong Panel > Horns.", NamedTextColor.RED)); return; }
@@ -524,12 +534,41 @@ final class SmpModule implements Listener {
             };
             bots.summonNetherArmy(p, type);
         }
-        else if (orbital) {
-            useCannon(p, id.substring(7));
-            // Chỉ tiêu hao sau khi đã kích hoạt orbital thành công.
-            item.setAmount(item.getAmount() - 1);
-        }
         if (!orbital) abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onOrbitalReel(PlayerFishEvent e) {
+        PlayerFishEvent.State state = e.getState();
+        if (state != PlayerFishEvent.State.REEL_IN
+                && state != PlayerFishEvent.State.CAUGHT_FISH
+                && state != PlayerFishEvent.State.CAUGHT_ENTITY
+                && state != PlayerFishEvent.State.IN_GROUND
+                && state != PlayerFishEvent.State.FAILED_ATTEMPT) return;
+
+        Player player = e.getPlayer();
+        ItemStack rod = findOrbitalRod(player);
+        if (rod == null) return;
+        String id = rod.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        if (id == null || !id.startsWith("cannon_") || !activeFor(id)) return;
+
+        // Quăng cần (FISHING) không kích hoạt; chỉ thu cần mới bắn Orbital.
+        useCannon(player, id.substring(7));
+        rod.setAmount(0); // Một cần câu = một lần quăng và thu về.
+        player.updateInventory();
+    }
+
+    private ItemStack findOrbitalRod(Player player) {
+        ItemStack main = player.getInventory().getItemInMainHand();
+        if (isOrbitalRod(main)) return main;
+        ItemStack off = player.getInventory().getItemInOffHand();
+        return isOrbitalRod(off) ? off : null;
+    }
+
+    private boolean isOrbitalRod(ItemStack item) {
+        if (item == null || item.getType() != Material.FISHING_ROD || !item.hasItemMeta()) return false;
+        String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        return id != null && id.startsWith("cannon_");
     }
 
     private boolean activeFor(String id) {
