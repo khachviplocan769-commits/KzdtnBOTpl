@@ -610,6 +610,38 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 "Cấp cần câu triệu hồi bầy sói tấn công mục tiêu."));
             list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn",
                 "Mở cổng Nether bằng hiệu ứng và triệu hồi Ghast, Blaze, Wither Skeleton, Piglin."));
+
+            // Nether Horn settings: mỗi dòng bấm để chuyển sang giá trị kế tiếp.
+            list.add(row("Horn · Quân mỗi đợt: " + bots.hornSetting("army-per-wave"),
+                "Số bot xuất hiện trong mỗi đợt (3 / 5 / 8 / 10).",
+                () -> p.sendMessage(text("Quân mỗi đợt: " + bots.cycleHornSetting("army-per-wave"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Số đợt: " + bots.hornSetting("waves"),
+                "Số lần quân tràn ra từ cổng (1–6 đợt).",
+                () -> p.sendMessage(text("Số đợt: " + bots.cycleHornSetting("waves"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Tổng quân tối đa: " + bots.hornSetting("max-army"),
+                "Giới hạn quân cho mỗi lần kích hoạt (10–60), vẫn tuân thủ trần 200 bot toàn server.",
+                () -> p.sendMessage(text("Tổng quân tối đa: " + bots.cycleHornSetting("max-army"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Khoảng cách đợt: " + bots.hornSetting("wave-delay-ticks"),
+                "Thời gian chờ giữa hai đợt (1–20 giây).",
+                () -> p.sendMessage(text("Khoảng cách đợt: " + bots.cycleHornSetting("wave-delay-ticks"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Kỵ binh Ghast: " + bots.hornSetting("ghast-rider-percent"),
+                "Tỉ lệ bot cưỡi Ghast; chỉ áp dụng với Sky Portal và Nether War Horn.",
+                () -> p.sendMessage(text("Tỉ lệ kỵ binh Ghast: " + bots.cycleHornSetting("ghast-rider-percent"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Độ cao cổng: " + bots.hornSetting("portal-height"),
+                "Độ cao cổng Nether lớn so với mặt đất (5–30 block).",
+                () -> p.sendMessage(text("Độ cao cổng: " + bots.cycleHornSetting("portal-height"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Độ rộng đội hình: " + bots.hornSetting("spawn-spread"),
+                "Khoảng cách giữa các bot khi bước ra khỏi cổng.",
+                () -> p.sendMessage(text("Độ rộng đội hình: " + bots.cycleHornSetting("spawn-spread"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Mini portal: " + bots.hornSetting("mini-portals"),
+                "Bật/tắt mini portal riêng cho từng bot ở Mini Portal Horn và Nether War Horn.",
+                () -> p.sendMessage(text("Mini portal: " + bots.cycleHornSetting("mini-portals"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Hạt portal: " + bots.hornSetting("portal-particles"),
+                "Bật/tắt hiệu ứng hạt portal.",
+                () -> p.sendMessage(text("Hạt portal: " + bots.cycleHornSetting("portal-particles"), NamedTextColor.GOLD))));
+            list.add(row("Horn · Âm thanh portal: " + bots.hornSetting("portal-sounds"),
+                "Bật/tắt âm thanh cổng và mini portal.",
+                () -> p.sendMessage(text("Âm thanh portal: " + bots.cycleHornSetting("portal-sounds"), NamedTextColor.GOLD))));
             return list;
         }
         if (v.cat == Cat.DIMENSIONS) {
