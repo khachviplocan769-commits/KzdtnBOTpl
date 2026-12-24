@@ -196,7 +196,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             double radius = wave[i] == EntityType.GHAST ? 5.0 : 2.5;
             Location spawnAt = center.clone().add(Math.cos(angle) * radius,
                 wave[i] == EntityType.GHAST ? 5.0 : 0.0, Math.sin(angle) * radius);
-            if (!spawnAt.getChunk().isLoaded()) continue;
+            if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
             if (!spawnAt.getBlock().isPassable() && wave[i] != EntityType.GHAST)
                 spawnAt = center.clone().add(0, 1, 0);
             final Location targetOrigin = spawnAt.clone();
@@ -353,6 +353,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return Math.max(1, Math.min(20, plugin.getConfig().getInt("bot.performance.target-refresh-ticks", 5)));
     }
 
+    private int maxAiUpdatesPerTick() {
+        return Math.max(1, Math.min(200, plugin.getConfig().getInt("bot.performance.max-ai-updates-per-tick", 32)));
+    }
+
     private double number(String key, double def) { return plugin.getConfig().getDouble("bot." + key, def); }
 
     private void delete(Bot bot) {
@@ -398,6 +402,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             entitySnapshotTick = botTick;
         }
         int interval = thinkInterval();
+        int thinkBudget = maxAiUpdatesPerTick();
         for (Bot bot : new ArrayList<>(bots.values())) {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
@@ -405,7 +410,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             // Quản lý trang bị theo chu kỳ, tránh quét túi đồ mỗi tick.
             if (botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
             if (movementFrozen) bot.fake.input(0, 0, false, false);
-            else if (Math.floorMod(botTick + bot.thinkOffset, interval) == 0) control(bot);
+            else if (thinkBudget > 0 && Math.floorMod(botTick + bot.thinkOffset, interval) == 0) {
+                control(bot);
+                thinkBudget--;
+            }
             if (bot.jumpResetTicks > 0) {
                 if (mob.isOnGround() && !movementFrozen) {
                     bot.fake.input(0, 0, true, false);
