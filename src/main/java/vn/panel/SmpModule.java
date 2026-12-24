@@ -333,7 +333,7 @@ final class SmpModule implements Listener {
 
     ItemStack createItem(String id) {
         Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
-            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") || id.equals("minecart_cannon") || id.equals("minecart_cannon") ? Material.FISHING_ROD
+            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
@@ -520,7 +520,7 @@ final class SmpModule implements Listener {
         }
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
-        boolean oneUseRod = id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod");
+        boolean oneUseRod = id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon");
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
         int cooldown = id.startsWith("nether_horn") ? plugin.value(ServerPanel.Feature.HORN)
             : id.startsWith("infuse_") ? plugin.value(ServerPanel.Feature.INFUSE) : 5;
@@ -619,7 +619,7 @@ final class SmpModule implements Listener {
 
     private boolean activeFor(String id) {
         if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.ORBITAL);
-        if (id.equals("rain_rod") || id.equals("null_rod")) return plugin.on(ServerPanel.Feature.CUSTOM_ITEMS);
+        if (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon")) return plugin.on(ServerPanel.Feature.CUSTOM_ITEMS);
         if (id.startsWith("nether_horn") || id.equals("formation_horn")) return plugin.on(ServerPanel.Feature.HORN);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
         if (id.startsWith("glitch_")) return plugin.on(ServerPanel.Feature.GLITCH);
