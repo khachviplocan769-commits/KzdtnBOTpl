@@ -131,6 +131,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     // Quân Nether cũng dùng chung giới hạn 200 bot toàn server.
     private final Map<UUID, Mob> netherArmy = new HashMap<>();
     private final Map<UUID, UUID> netherArmyOwners = new HashMap<>();
+    // Ghast được tạo riêng để chở fake-player bot; key là UUID của bot.
+    private final Map<UUID, Ghast> netherGhastMounts = new HashMap<>();
     private final Map<UUID, Team> teams = new HashMap<>();
     private final Map<UUID, Settings> settings = new HashMap<>();
     private final Random random = new Random();
@@ -158,6 +160,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         netherArmy.values().forEach(Entity::remove);
         netherArmy.clear();
         netherArmyOwners.clear();
+        netherGhastMounts.values().forEach(Entity::remove);
+        netherGhastMounts.clear();
     }
 
     private int activeBotCount() {
@@ -169,7 +173,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return bots.size() + netherArmy.size();
     }
 
-    void summonNetherArmy(Player owner) {
+    void summonNetherArmy(Player owner) { summonNetherArmy(owner, 3); }
+
+    // 1: mỗi bot có mini portal; 2: cổng lớn trên cao + Ghast cưỡi; 3: kết hợp cả hai.
+    void summonNetherArmy(Player owner, int hornType) {
+        final int selectedHorn = Math.max(1, Math.min(3, hornType));
         if (MAX_BOTS - activeBotCount() <= 0) {
             owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
             return;
@@ -177,45 +185,48 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final World portalWorld = owner.getWorld();
         final Vector forward = owner.getLocation().getDirection().setY(0).normalize();
         if (forward.lengthSquared() < 0.01) forward.setX(0).setZ(1);
-        // Căn hướng theo trục X/Z để các khối obsidian không bị lệch khi người chơi nhìn chéo.
         if (Math.abs(forward.getX()) >= Math.abs(forward.getZ())) {
             forward.setX(Math.signum(forward.getX())).setZ(0);
         } else {
             forward.setX(0).setZ(Math.signum(forward.getZ()));
         }
         final Vector right = new Vector(-forward.getZ(), 0, forward.getX());
-        final Location portalBase = owner.getLocation().getBlock().getLocation()
-            .add(forward.clone().multiply(3));
-        final Location portalCenter = buildNetherPortal(portalBase, right, forward);
-        owner.sendMessage("§6Horn vang lên! §5Khung Obsidian đã dựng xong, cổng Nether được kích hoạt. §eQuân sẽ tràn ra theo 3 đợt.");
+        final Location portalBase = owner.getLocation().getBlock().getLocation().add(forward.clone().multiply(3));
+        final boolean miniPortals = selectedHorn == 1 || selectedHorn == 3;
+        final boolean skyPortal = selectedHorn == 2 || selectedHorn == 3;
+        final Location portalCenter = skyPortal
+            ? buildLargeNetherPortal(portalBase.clone().add(0, 10, 0), right)
+            : portalBase.clone().add(0, 1, 0);
+        // Mỗi lần gọi tối đa 30 quân (3 đợt x 10); 5% làm tròn lên để đội nhỏ vẫn có kỵ binh.
+        final int plannedArmy = Math.min(30, MAX_BOTS - activeBotCount());
+        final int[] ridersRemaining = {skyPortal && plannedArmy > 0
+            ? Math.max(1, (int) Math.ceil(plannedArmy * 0.05)) : 0};
+        String hornName = selectedHorn == 1 ? "Mini Portal Horn"
+            : selectedHorn == 2 ? "Sky Portal Horn" : "Nether War Horn";
+        owner.sendMessage("§6" + hornName + " kích hoạt! §5"
+            + (skyPortal ? "Cổng Nether lớn mở ở độ cao 10 block. " : "")
+            + (miniPortals ? "Mỗi bot sẽ mở một mini portal riêng. " : "")
+            + (ridersRemaining[0] > 0 ? "§d5% quân số sẽ cưỡi Ghast. " : "")
+            + "§eQuân tràn ra theo 3 đợt.");
 
         new org.bukkit.scheduler.BukkitRunnable() {
-            private int waveNumber = 0;
-            private int totalSpawned = 0;
-
-            @Override
-            public void run() {
+            private int waveNumber;
+            private int totalSpawned;
+            @Override public void run() {
                 if (!owner.isOnline() || !owner.getWorld().equals(portalWorld)
                         || activeBotCount() >= MAX_BOTS || waveNumber >= 3) {
-                    if (owner.isOnline()) {
-                        owner.sendMessage("§6Cổng Nether khép lại. §eĐã gọi " + totalSpawned
-                            + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
-                    }
-                    cancel();
-                    return;
+                    if (owner.isOnline()) owner.sendMessage("§6Cổng Nether khép lại. §eĐã gọi "
+                        + totalSpawned + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
+                    cancel(); return;
                 }
-
-                for (int y = 0; y < 4; y++) {
-                    for (int x = -1; x <= 1; x++) {
-                        Location point = portalCenter.clone().add(x * 0.75, y * 0.75, 0);
-                        portalWorld.spawnParticle(Particle.PORTAL, point, 16, 0.16, 0.16, 0.08, 0.03);
-                        portalWorld.spawnParticle(Particle.FLAME, point, 3, 0.12, 0.18, 0.08, 0.01);
-                    }
+                if (skyPortal) {
+                    portalWorld.spawnParticle(Particle.PORTAL, portalCenter, 100, 1.2, 2.0, 0.18, 0.06);
+                    portalWorld.spawnParticle(Particle.REVERSE_PORTAL, portalCenter, 45, 1.0, 1.8, 0.12, 0.04);
+                    portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.3f, 0.7f);
                 }
-                portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.2f, 0.75f);
-                totalSpawned += spawnNetherWave(owner, portalCenter, waveNumber, forward, right);
+                totalSpawned += spawnNetherWave(owner, portalCenter, waveNumber, forward, right,
+                    miniPortals, ridersRemaining);
                 waveNumber++;
-
                 if (waveNumber >= 3 || activeBotCount() >= MAX_BOTS) {
                     owner.sendMessage("§6Đợt quân Nether hoàn tất. §eĐã gọi " + totalSpawned
                         + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
@@ -223,6 +234,29 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 }
             }
         }.runTaskTimer(plugin, 1L, 40L);
+    }
+
+    private Location buildLargeNetherPortal(Location base, Vector right) {
+        World world = base.getWorld();
+        if (world == null) return base.clone();
+        // Cổng lớn: khung 6x8, mặt portal 4x6; base đã được nâng đúng 10 block.
+        for (int u = -1; u <= 4; u++) {
+            for (int y = 0; y <= 7; y++) {
+                if (u != -1 && u != 4 && y != 0 && y != 7) continue;
+                Location at = base.clone().add(right.clone().multiply(u)).add(0, y, 0);
+                at.getBlock().setType(Material.OBSIDIAN, false);
+            }
+        }
+        org.bukkit.block.data.BlockData data = Bukkit.createBlockData(Material.NETHER_PORTAL);
+        if (data instanceof org.bukkit.block.data.Orientable orientable)
+            orientable.setAxis(Math.abs(right.getX()) >= Math.abs(right.getZ()) ? org.bukkit.Axis.X : org.bukkit.Axis.Z);
+        for (int u = 0; u <= 3; u++) for (int y = 1; y <= 6; y++)
+            base.clone().add(right.clone().multiply(u)).add(0, y, 0).getBlock().setBlockData(data, false);
+        Location center = base.clone().add(right.clone().multiply(1.5)).add(0, 3.5, 0);
+        world.playSound(center, Sound.BLOCK_PORTAL_AMBIENT, 1.8f, 0.55f);
+        world.spawnParticle(Particle.PORTAL, center, 180, 1.2, 2.0, 0.18, 0.08);
+        world.spawnParticle(Particle.REVERSE_PORTAL, center, 80, 1.0, 1.8, 0.15, 0.05);
+        return center;
     }
 
     private Location buildNetherPortal(Location base, Vector right, Vector forward) {
@@ -256,7 +290,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private int spawnNetherWave(Player owner, Location center, int waveNumber,
-                                Vector forward, Vector right) {
+                                Vector forward, Vector right, boolean miniPortals, int[] ridersRemaining) {
         World world = center.getWorld();
         if (world == null || !owner.isOnline()) return 0;
 
@@ -285,6 +319,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (!spawnAt.getBlock().isPassable() || !spawnAt.clone().add(0, 1, 0).getBlock().isPassable())
                 spawnAt = center.clone().add(0, 0, 2 + i * 0.15);
             if (!spawnAt.getBlock().isPassable() || !spawnAt.clone().add(0, 1, 0).getBlock().isPassable()) continue;
+
+            if (miniPortals) {
+                Location mini = spawnAt.clone().add(0, 0.7, 0);
+                world.spawnParticle(Particle.PORTAL, mini, 55, 0.32, 0.65, 0.32, 0.08);
+                world.spawnParticle(Particle.REVERSE_PORTAL, mini, 18, 0.25, 0.5, 0.25, 0.04);
+                world.playSound(mini, Sound.BLOCK_PORTAL_TRAVEL, 0.35f, 1.4f);
+            }
 
             Bot bot = new Bot();
             bot.owner = ownerId;
@@ -328,6 +369,20 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (bot.bow) {
                 bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
                 bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
+            }
+            if (ridersRemaining[0] > 0) {
+                Ghast mount = world.spawn(spawnAt.clone().add(0, 1.8, 0), Ghast.class, ghast -> {
+                    ghast.setPersistent(false);
+                    ghast.setRemoveWhenFarAway(true);
+                    ghast.setCustomNameVisible(false);
+                    ghast.setSilent(true);
+                });
+                if (mount.addPassenger(bot.mob)) {
+                    netherGhastMounts.put(bot.mob.getUniqueId(), mount);
+                    ridersRemaining[0]--;
+                } else {
+                    mount.remove();
+                }
             }
             spawned++;
         }
@@ -483,7 +538,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private double number(String key, double def) { return plugin.getConfig().getDouble("bot." + key, def); }
 
     private void delete(Bot bot) {
-        if (bots.remove(bot.mob.getUniqueId()) != null) bot.fake.remove();
+        UUID id = bot.mob.getUniqueId();
+        Ghast mount = netherGhastMounts.remove(id);
+        if (mount != null && mount.isValid()) mount.remove();
+        if (bots.remove(id) != null) bot.fake.remove();
     }
 
     private LivingEntity findEnemy(Bot bot) {
