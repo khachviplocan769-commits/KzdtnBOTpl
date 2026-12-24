@@ -568,7 +568,11 @@ final class SmpModule implements Listener {
                 default -> 3;
             };
             Block aimedBlock = p.getTargetBlockExact(32);
-            bots.summonNetherArmy(p, type, aimedBlock == null ? null : aimedBlock.getLocation());
+            if (aimedBlock == null) {
+                p.sendMessage(Component.text("Hãy ngắm thẳng vào một block trong phạm vi 32 block rồi dùng Nether Horn.", NamedTextColor.RED));
+                return;
+            }
+            bots.summonNetherArmy(p, type, aimedBlock.getLocation());
         }
         if (!oneUseRod) abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
     }
