@@ -311,7 +311,7 @@ final class SmpModule implements Listener {
                     killer.sendMessage(Component.text("Bạn tìm được Glitch: " + glitch.toUpperCase(Locale.ROOT), NamedTextColor.LIGHT_PURPLE));
                 }
             }
-            if (plugin.on(ServerPanel.Feature.UNSTABLE)) killer.sendMessage(Component.text("Orbital kill confirmed."));
+            if (plugin.on(ServerPanel.Feature.ORBITAL)) killer.sendMessage(Component.text("Orbital kill confirmed."));
         }
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             setup(victim);
