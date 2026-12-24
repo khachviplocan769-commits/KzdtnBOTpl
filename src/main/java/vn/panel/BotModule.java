@@ -215,6 +215,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             var eq = bot.mob.getEquipment();
             if (setting("equipArmor")) wear(bot); else eq.setChestplate(shirt);
             eq.setItemInMainHand(new ItemStack(bot.sword));
+            // Cung/đạn nằm trong túi đồ; AI sẽ chọn đúng slot khi cần bắn.
+            if (bot.bow && setting("useBows")) bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
             equipModeItems(bot);
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
             Boolean state = hornState.get(bot.team);
@@ -282,6 +284,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
             if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
+            // Quản lý trang bị theo chu kỳ, tránh quét túi đồ mỗi tick.
+            if (botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
             if (movementFrozen) bot.fake.input(0, 0, false, false);
             else if (Math.floorMod(botTick + bot.thinkOffset, interval) == 0) control(bot);
             if (bot.jumpResetTicks > 0) {
@@ -630,9 +634,81 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         bot.fake.look(yaw, pitch);
     }
 
+    // Chọn món đồ đang có trong inventory; không tạo bản sao và không ghi đè món đang cầm.
     private void hold(Player mob, Material type) {
-        if (mob.getEquipment().getItemInMainHand().getType() != type) {
-            mob.getEquipment().setItemInMainHand(new ItemStack(type));
+        if (mob.getInventory().getItemInMainHand().getType() == type) return;
+        for (int slot = 0; slot < mob.getInventory().getStorageContents().length; slot++) {
+            ItemStack item = mob.getInventory().getItem(slot);
+            if (item != null && item.getType() == type) {
+                mob.getInventory().setHeldItemSlot(Math.min(slot, 8));
+                if (slot > 8) {
+                    ItemStack selected = mob.getInventory().getItem(slot);
+                    ItemStack displaced = mob.getInventory().getItemInMainHand();
+                    mob.getInventory().setItem(slot, displaced);
+                    mob.getInventory().setItemInMainHand(selected);
+                }
+                return;
+            }
+        }
+        // Một số hành vi chiến đấu cũ cần vật phẩm nền (ví dụ kiếm cấu hình).
+        // Chỉ thêm nếu thực sự chưa có, không thay thế vật phẩm khác.
+        Map<Integer, ItemStack> leftovers = mob.getInventory().addItem(new ItemStack(type));
+        if (leftovers.isEmpty()) {
+            for (int slot = 0; slot < 9; slot++) {
+                ItemStack item = mob.getInventory().getItem(slot);
+                if (item != null && item.getType() == type) {
+                    mob.getInventory().setHeldItemSlot(slot);
+                    return;
+                }
+            }
+        }
+    }
+
+    private int armorTier(Material material) {
+        String name = material.name();
+        if (name.contains("NETHERITE")) return 6;
+        if (name.contains("DIAMOND")) return 5;
+        if (name.contains("IRON")) return 4;
+        if (name.contains("CHAINMAIL")) return 3;
+        if (name.contains("GOLDEN")) return 2;
+        if (name.contains("LEATHER")) return 1;
+        if (name.equals("TURTLE_HELMET")) return 2;
+        return 0;
+    }
+
+    // Tự trang bị giáp tốt hơn từ túi đồ, cất giáp cũ lại thay vì làm mất.
+    private void manageArmor(Bot bot) {
+        Player mob = bot.mob;
+        if (Boolean.FALSE.equals(hornState.get(bot.team))) return;
+        var inventory = mob.getInventory();
+        var equipment = mob.getEquipment();
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        ItemStack[] worn = {equipment.getHelmet(), equipment.getChestplate(), equipment.getLeggings(), equipment.getBoots()};
+        for (int i = 0; i < slots.length; i++) {
+            int bestSlot = -1;
+            int bestTier = armorTier(worn[i] == null ? Material.AIR : worn[i].getType());
+            for (int slot = 0; slot < 36; slot++) {
+                ItemStack candidate = inventory.getItem(slot);
+                if (candidate == null || candidate.getType().isAir()) continue;
+                if (candidate.getType().getEquipmentSlot() != slots[i]) continue;
+                int tier = armorTier(candidate.getType());
+                if (tier > bestTier) { bestTier = tier; bestSlot = slot; }
+            }
+            if (bestSlot < 0) continue;
+            ItemStack replacement = inventory.getItem(bestSlot).clone();
+            ItemStack previous = worn[i];
+            if (previous != null && !previous.getType().isAir()) {
+                Map<Integer, ItemStack> overflow = inventory.addItem(previous.clone());
+                for (ItemStack item : overflow.values()) mob.getWorld().dropItemNaturally(mob.getLocation(), item);
+            }
+            inventory.setItem(bestSlot, null);
+            switch (slots[i]) {
+                case HEAD -> equipment.setHelmet(replacement);
+                case CHEST -> equipment.setChestplate(replacement);
+                case LEGS -> equipment.setLeggings(replacement);
+                case FEET -> equipment.setBoots(replacement);
+                default -> { }
+            }
         }
     }
 
