@@ -417,6 +417,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (commandedTarget != null && commandedTarget.isOnline()
                 && commandedTarget.getWorld().equals(bot.mob.getWorld())
                 && !commandedTarget.getUniqueId().equals(bossPlayer)
+                && (bot.owner == null || !commandedTarget.getUniqueId().equals(bot.owner))
                 && !(setting("ignoreCreative") && (commandedTarget.getGameMode() == GameMode.CREATIVE
                     || commandedTarget.getGameMode() == GameMode.SPECTATOR))) return commandedTarget;
         LivingEntity best = null;
