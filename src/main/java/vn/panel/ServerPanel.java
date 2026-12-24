@@ -190,17 +190,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     /** Một dòng trong danh sách; star/gear/toggle chỉ có ở chức năng bật/tắt. */
     record Row(Component name, String info, Runnable open, Feature feature) {}
 
-    private static final class PanelHolder implements InventoryHolder {
-        final UUID viewer;
-        Inventory inventory;
-        PanelHolder(UUID viewer) { this.viewer = viewer; }
-        @Override public Inventory getInventory() { return inventory; }
-    }
-
-    private static final int PER_PAGE = 27;
-    private final Map<UUID, Map<Integer, Row>> guiRows = new HashMap<>();
     private static final TextColor ACCENT = TextColor.color(0xFFD43B);
-    private static final String[] FILTERS = {"Tất cả", "Bật", "Tắt", "Yêu thích"};
+    private final DialogMenu menu = new DialogMenu(this);
     private final Map<UUID, View> views = new HashMap<>();
     private final Set<UUID> frozen = new HashSet<>(), vanished = new HashSet<>();
     private final Map<UUID, Long> tagged = new HashMap<>(), lastChat = new ConcurrentHashMap<>();
@@ -389,7 +380,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return getConfig().getInt("features." + f.name() + ".value", defaultValue);
     }
 
-    private Set<String> favorites(Player p) {
+    Set<String> favorites(Player p) {
         return new HashSet<>(getConfig().getStringList("favorites." + p.getUniqueId()));
     }
 
@@ -512,6 +503,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     private boolean handlePanelCommand(org.bukkit.command.CommandSender sender, String[] args) {
         String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("selftest") && !(sender instanceof Player)) {
+            Player any = getServer().getOnlinePlayers().stream().findFirst().orElse(null);
+            if (any == null) sender.sendMessage("Cần ít nhất một người chơi để thử menu.");
+            else { menu.selfTest(any); sender.sendMessage("Menu selftest OK"); }
+            return true;
+        }
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Lệnh này chỉ dùng trong game.");
             return true;
@@ -690,7 +687,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH, Feature.TRIM, Feature.LEVEL
     );
 
-    private void toggle(Feature f) {
+    void toggle(Feature f) {
         boolean enable = !on(f);
         getConfig().set("features." + f.name() + ".on", enable);
         saveConfig();
@@ -702,7 +699,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
     }
 
-    private List<Row> rows(Player p, View v) {
+    List<Row> rows(Player p, View v) {
         List<Row> list = new ArrayList<>();
         Set<String> fav = favorites(p);
         if (!v.pick.isEmpty()) {
@@ -851,187 +848,23 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
     }
 
-    private ItemStack guiItem(Material material, String title, String lore, boolean selected) {
-        return guiItem(material, Component.text(title, selected ? ACCENT : NamedTextColor.WHITE), lore);
+    private void open(Player player) {
+        menu.show(player, views.computeIfAbsent(player.getUniqueId(), k -> new View()));
     }
 
-    private ItemStack guiItem(Material material, Component title, String lore) {
-        ItemStack item = new ItemStack(material == null || material.isAir() ? Material.PAPER : material);
-        ItemMeta meta = item.getItemMeta();
-        meta.displayName(title.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE));
-        if (lore != null && !lore.isBlank()) meta.lore(List.of(text(lore, NamedTextColor.GRAY)));
-        item.setItemMeta(meta);
-        return item;
+    void toggleFavorite(Player player, Feature feature) {
+        Set<String> mine = favorites(player);
+        if (!mine.remove(feature.name())) mine.add(feature.name());
+        getConfig().set("favorites." + player.getUniqueId(), new ArrayList<>(mine));
+        saveConfig();
     }
 
-    private Component categoryTitle(Cat category, boolean selected) {
-        String glyph = switch (category) {
-            case HOME -> "⌂"; case ORBITALS -> "✦"; case BOTS -> "♟"; case BOT_TEAMS -> "⬟";
-            case HORNS -> "♫"; case DIMENSIONS -> "◉"; case STRUCTURES -> "▦";
-            case COMBAT -> "⚔"; case ITEMS -> "◆"; case WORLD -> "☼"; case PLAYERS -> "♙";
-            case STAFF -> "⚑"; case PLUGINS -> "✧";
-        };
-        return text(glyph, ACCENT)
-            .append(Component.text(" " + category.title, selected ? ACCENT : NamedTextColor.WHITE));
+    void cycleValue(Feature feature) {
+        int n = 0;
+        while (n < feature.values.length && feature.values[n] != value(feature)) n++;
+        getConfig().set("features." + feature.name() + ".value", feature.values[(n + 1) % feature.values.length]);
+        saveConfig();
     }
-
-    private ItemStack filler(Material material) {
-        ItemStack item = new ItemStack(material);
-        ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(" "));
-        item.setItemMeta(meta);
-        return item;
-    }
-
-private void open(Player player) {
-        View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
-        List<Row> list = rows(player, view);
-        final int perPage = 28;
-        int pages = Math.max(1, (list.size() + perPage - 1) / perPage);
-        view.page = Math.max(0, Math.min(view.page, pages - 1));
-
-        int active = (int) Arrays.stream(Feature.values()).filter(this::on).count();
-        PanelHolder holder = new PanelHolder(player.getUniqueId());
-        Inventory inventory = Bukkit.createInventory(holder, 54,
-            Component.text("⚡ KZDTN  /  " + (view.search.isEmpty() ? view.cat.title : "SEARCH"), ACCENT));
-        holder.inventory = inventory;
-        Map<Integer, Row> actions = new HashMap<>();
-
-        // Nền tối: sidebar 2 cột, phần nội dung 7 cột.
-        for (int slot = 0; slot < 54; slot++) {
-            int column = slot % 9;
-            inventory.setItem(slot, filler(column < 2 ? Material.BLACK_STAINED_GLASS_PANE : Material.GRAY_STAINED_GLASS_PANE));
-        }
-
-        Cat[] categories = Cat.values();
-        int[] navSlots = {0, 1, 9, 10, 18, 19, 27, 28, 36, 37, 45, 46};
-        int navPage = Math.max(0, Math.min(view.tabPage, (categories.length - 1) / navSlots.length));
-        view.tabPage = navPage;
-        int navStart = navPage * navSlots.length;
-        for (int i = 0; i < navSlots.length; i++) {
-            int index = navStart + i;
-            if (index >= categories.length) break;
-            Cat category = categories[index];
-            Material icon = Material.matchMaterial(category.sprite.substring(category.sprite.lastIndexOf('/') + 1).toUpperCase(Locale.ROOT));
-            boolean selected = category == view.cat && view.search.isEmpty();
-            inventory.setItem(navSlots[i], guiItem(icon, categoryTitle(category, selected),
-                selected ? "● ĐANG CHỌN" : "Mở mục " + category.title));
-        }
-        inventory.setItem(8, guiItem(Material.COMPASS,
-            "Danh mục " + (navPage + 1) + "/" + Math.max(1, (categories.length + navSlots.length - 1) / navSlots.length),
-            "Nhấn để xem nhóm danh mục tiếp theo", false));
-
-        // Thanh tiêu đề và trạng thái tổng quan.
-        inventory.setItem(3, guiItem(Material.LIGHTNING_ROD,
-            Component.text("ϟ KZDTN  /  " + (view.search.isEmpty() ? view.cat.title : "KẾT QUẢ TÌM KIẾM"), ACCENT),
-            active + "/" + Feature.values().length + " module đang bật"));
-        inventory.setItem(5, guiItem(Material.PLAYER_HEAD, "Người chơi trực tuyến",
-            getServer().getOnlinePlayers().size() + " người", false));
-        inventory.setItem(7, guiItem(Material.CLOCK, "TPS máy chủ",
-            String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0])), false));
-
-        // Thẻ chức năng trong vùng nội dung, 7 cột x 4 hàng.
-        int[] contentSlots = {
-            11,12,13,14,15,16,17,
-            20,21,22,23,24,25,26,
-            29,30,31,32,33,34,35,
-            38,39,40,41,42,43,44
-        };
-        for (int i = 0; i < contentSlots.length; i++) {
-            int index = view.page * perPage + i;
-            if (index >= list.size()) break;
-            Row row = list.get(index);
-            Material material = row.feature() != null ? row.feature().icon : Material.PAPER;
-            ItemStack item = guiItem(material, PlainTextComponentSerializer.plainText().serialize(row.name()),
-                row.info(), row.feature() != null && on(row.feature()));
-            if (row.feature() != null) {
-                ItemMeta meta = item.getItemMeta();
-                List<Component> lore = new ArrayList<>();
-                lore.add(text(row.info(), NamedTextColor.GRAY));
-                lore.add(text(on(row.feature()) ? "● ĐANG BẬT" : "○ ĐANG TẮT",
-                    on(row.feature()) ? ACCENT : NamedTextColor.DARK_GRAY));
-                lore.add(text("Trái: bật/tắt · Phải: yêu thích · Giữa: đổi mức", NamedTextColor.YELLOW));
-                meta.lore(lore);
-                item.setItemMeta(meta);
-            }
-            inventory.setItem(contentSlots[i], item);
-            actions.put(contentSlots[i], row);
-        }
-
-        // Thanh điều khiển dưới cùng của vùng nội dung.
-        inventory.setItem(47, guiItem(Material.ARROW, "Trang trước", "Trang " + (view.page + 1) + "/" + pages, false));
-        inventory.setItem(48, guiItem(Material.HOPPER, "Lọc: " + FILTERS[view.filter], "Nhấn để đổi: Tất cả / Bật / Tắt / Yêu thích", false));
-        inventory.setItem(49, guiItem(Material.COMPASS, view.search.isEmpty() ? "Tìm kiếm" : "Tìm: " + view.search,
-            "Dùng /panel search <từ khóa> · /panel clear", false));
-        inventory.setItem(50, guiItem(Material.GOLD_INGOT, "KZDTN HOMEBASE",
-            active + "/" + Feature.values().length + " module · Vàng sấm sét", true));
-        inventory.setItem(51, guiItem(Material.ARROW, "Trang sau", "Trang " + (view.page + 1) + "/" + pages, false));
-        inventory.setItem(52, guiItem(Material.NETHER_STAR, "Trang chủ",
-            "Quay về tổng quan và mục yêu thích", false));
-        inventory.setItem(53, guiItem(Material.BARRIER, "Đóng bảng", "Thoát giao diện", false));
-
-        guiRows.put(player.getUniqueId(), actions);
-        player.openInventory(inventory);
-    }
-
-    @EventHandler
-    public void onPanelClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof PanelHolder holder)) return;
-        event.setCancelled(true);
-        if (!(event.getWhoClicked() instanceof Player player) || !holder.viewer.equals(player.getUniqueId())) return;
-        int slot = event.getRawSlot();
-        if (slot < 0 || slot >= event.getView().getTopInventory().getSize()) return;
-        View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
-
-        int[] navSlots = {0, 1, 9, 10, 18, 19, 27, 28, 36, 37, 45, 46};
-        for (int i = 0; i < navSlots.length; i++) {
-            if (slot == navSlots[i]) {
-                int index = view.tabPage * navSlots.length + i;
-                Cat[] cats = Cat.values();
-                if (index < cats.length) {
-                    view.cat = cats[index];
-                    view.page = 0; view.filter = 0; view.search = ""; view.pick = "";
-                }
-                open(player);
-                return;
-            }
-        }
-        if (slot == 8) {
-            int maxPage = (Cat.values().length - 1) / navSlots.length;
-            view.tabPage = (view.tabPage + 1) % (maxPage + 1);
-            open(player);
-            return;
-        }
-        if (slot >= 2 && slot <= 7) return;
-        if (slot >= 11 && slot <= 44) {
-            Row row = guiRows.getOrDefault(player.getUniqueId(), Map.of()).get(slot);
-            if (row == null) return;
-            if (row.feature() != null) {
-                Feature feature = row.feature();
-                if (event.getClick().isRightClick()) {
-                    Set<String> mine = favorites(player);
-                    if (!mine.remove(feature.name())) mine.add(feature.name());
-                    getConfig().set("favorites." + player.getUniqueId(), new ArrayList<>(mine));
-                    saveConfig();
-                } else if (event.getClick() == ClickType.MIDDLE && feature.values.length > 0) {
-                    int n = 0;
-                    while (n < feature.values.length && feature.values[n] != value(feature)) n++;
-                    getConfig().set("features." + feature.name() + ".value", feature.values[(n + 1) % feature.values.length]);
-                    saveConfig();
-                } else toggle(feature);
-            } else if (row.open() != null) row.open().run();
-            if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() instanceof PanelHolder) open(player);
-            return;
-        }
-        if (slot == 47) { view.page = Math.max(0, view.page - 1); open(player); return; }
-        if (slot == 48) { view.filter = (view.filter + 1) % FILTERS.length; view.page = 0; open(player); return; }
-        if (slot == 49) { player.sendMessage(text("Tìm kiếm: /panel search <từ khóa> · Xóa: /panel clear", ACCENT)); return; }
-        if (slot == 51) { view.page++; open(player); return; }
-        if (slot == 52) { view.cat = Cat.HOME; view.page = 0; view.filter = 0; view.search = ""; view.pick = ""; open(player); return; }
-        if (slot == 53) player.closeInventory();
-    }
-
-    // ---------- Item rules ----------
 
     @EventHandler(ignoreCancelled = true)
     public void onStorageClick(InventoryClickEvent e) {

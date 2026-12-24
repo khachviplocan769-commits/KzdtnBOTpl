@@ -1,3 +1,6 @@
+# Màu menu /panel: yellow hoặc purple
+menu:
+  theme: yellow
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:
