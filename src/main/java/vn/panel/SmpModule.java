@@ -768,50 +768,72 @@ final class SmpModule implements Listener {
     }
 
     private List<Vector> orbitalOffsets(String pattern) {
-        List<Vector> offsets = new ArrayList<>();
-        if ("RINGS".equals(pattern)) {
-            int count = orbitalTntCount();
-            int rings = orbitalRingCount();
-            int pointsPerRing = (count + rings - 1) / rings;
-            for (int i = 0; i < count; i++) {
-                int ring = i % rings;
-                int point = i / rings;
-                double radius = 2.5 + ring * 0.36;
-                double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
-                offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
-            }
-            return offsets;
-        }
-        switch (pattern) {
-            case "RINGS" -> {
-                addOrbitalRing(offsets, 2.5, 8);
-                addOrbitalRing(offsets, 5.0, 8);
-                addOrbitalRing(offsets, 7.5, 8);
-            }
+        int count = orbitalTntCount();
+        int rings = orbitalRingCount();
+        List<Vector> offsets = new ArrayList<>(count);
+        String selected = pattern == null ? "RINGS" : pattern.toUpperCase(Locale.ROOT);
+
+        switch (selected) {
             case "DOUBLE_RINGS" -> {
-                addOrbitalRing(offsets, 3.5, 12);
-                addOrbitalRing(offsets, 7.0, 12);
+                int pointsPerRing = (count + 1) / 2;
+                for (int i = 0; i < count; i++) {
+                    int ring = i & 1;
+                    int point = i / 2;
+                    double radius = ring == 0 ? 3.5 : 7.0;
+                    double angle = Math.PI * 2.0 * point / pointsPerRing + ring * Math.PI / pointsPerRing;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
             }
             case "FLOWER" -> {
-                offsets.add(new Vector(0, 0, 0));
-                for (int i = 0; i < 8; i++) {
-                    double angle = Math.PI * 2.0 * i / 8.0;
-                    offsets.add(new Vector(Math.cos(angle) * 3.0, 0, Math.sin(angle) * 3.0));
-                    offsets.add(new Vector(Math.cos(angle) * 6.0, 0, Math.sin(angle) * 6.0));
+                // Phân bố theo cánh hoa; số điểm luôn đúng bằng cấu hình TNT.
+                for (int i = 0; i < count; i++) {
+                    double angle = Math.PI * 2.0 * i / count;
+                    double petal = 0.5 + 0.5 * Math.cos(8.0 * angle);
+                    double radius = 2.0 + petal * 6.0;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
                 }
             }
             case "EVEN" -> {
-                for (int x = -2; x <= 2; x++)
-                    for (int z = -2; z <= 2; z++)
-                        offsets.add(new Vector(x * 2.5, 0, z * 2.5));
+                // Lưới vuông cân tâm, mở rộng theo căn bậc hai của tổng TNT.
+                int side = (int) Math.ceil(Math.sqrt(count));
+                double center = (side - 1) / 2.0;
+                for (int i = 0; i < count; i++) {
+                    int x = i % side;
+                    int z = i / side;
+                    offsets.add(new Vector((x - center) * 2.5, 0, (z - center) * 2.5));
+                }
+            }
+            case "ORIGINAL" -> {
+                // Mẫu ngẫu nhiên trải rộng theo quy mô đợt, tránh dồn 1.000 TNT vào một điểm.
+                double radius = Math.max(5.0, Math.sqrt(count) * 0.48);
+                for (int i = 0; i < count; i++) {
+                    double angle = ThreadLocalRandom.current().nextDouble(0.0, Math.PI * 2.0);
+                    double distance = Math.sqrt(ThreadLocalRandom.current().nextDouble()) * radius;
+                    offsets.add(new Vector(Math.cos(angle) * distance, 0, Math.sin(angle) * distance));
+                }
+            }
+            case "RINGS" -> {
+                int pointsPerRing = (count + rings - 1) / rings;
+                for (int i = 0; i < count; i++) {
+                    int ring = i % rings;
+                    int point = i / rings;
+                    double radius = 2.5 + ring * 0.36;
+                    double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
             }
             default -> {
-                for (int i = 0; i < 9; i++)
-                    offsets.add(new Vector(ThreadLocalRandom.current().nextDouble(-4, 5), 0,
-                        ThreadLocalRandom.current().nextDouble(-4, 5)));
+                int pointsPerRing = (count + rings - 1) / rings;
+                for (int i = 0; i < count; i++) {
+                    int ring = i % rings;
+                    int point = i / rings;
+                    double radius = 2.5 + ring * 0.36;
+                    double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
             }
         }
-        return offsets.subList(0, Math.min(25, offsets.size()));
+        return offsets;
     }
 
     private void addOrbitalRing(List<Vector> offsets, double radius, int points) {
