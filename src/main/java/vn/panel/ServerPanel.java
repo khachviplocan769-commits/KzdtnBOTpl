@@ -602,24 +602,24 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.cat = category; view.page = args.length > 2 ? Math.max(0, Integer.parseInt(args[2])) : 0;
                         view.search = ""; view.filter = 0; view.pick = "";
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     case "page" -> {
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.page = args.length > 1 ? Math.max(0, Integer.parseInt(args[1])) : 0;
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     case "search" -> {
                         if (args.length < 2) { player.sendMessage("§e/panel search <từ khóa>"); return true; }
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.search = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).toLowerCase(Locale.ROOT);
                         view.page = 0; view.filter = 0; view.pick = "";
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     case "clear" -> {
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.search = ""; view.page = 0; view.filter = 0; view.pick = "";
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     case "filter" -> {
                         if (args.length < 2) { player.sendMessage("§e/panel filter <0|1|2|3>"); return true; }
@@ -627,12 +627,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         if (filter < 0 || filter > 3) { player.sendMessage("§cBộ lọc phải từ 0 đến 3."); return true; }
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.filter = filter; view.search = ""; view.pick = ""; view.page = 0;
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     case "toggle" -> {
                         Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
                         toggle(feature); player.sendMessage(text(feature.title + ": " + (on(feature) ? "ĐÃ BẬT" : "ĐÃ TẮT"), ACCENT));
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     case "value" -> {
                         Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
@@ -640,21 +640,21 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         int current = 0;
                         while (current < feature.values.length && feature.values[current] != value(feature)) current++;
                         getConfig().set("features." + feature.name() + ".value", feature.values[(current + 1) % feature.values.length]);
-                        saveConfig(); openHomebasePanel(player);
+                        saveConfig(); openClientPanel(player);
                     }
                     case "favorite" -> {
                         Feature feature = Feature.valueOf(args[1].toUpperCase(Locale.ROOT));
                         Set<String> mine = favorites(player);
                         if (!mine.remove(feature.name())) mine.add(feature.name());
                         getConfig().set("favorites." + player.getUniqueId(), new ArrayList<>(mine));
-                        saveConfig(); openHomebasePanel(player);
+                        saveConfig(); openClientPanel(player);
                     }
                     case "action" -> {
                         if (args.length < 2) return true;
                         Runnable action = panelActions.getOrDefault(player.getUniqueId(), Map.of()).get(args[1]);
                         if (action == null) { player.sendMessage("§cThao tác đã hết hạn. Mở lại /panel."); return true; }
                         action.run();
-                        openHomebasePanel(player);
+                        openClientPanel(player);
                     }
                     default -> {
                         player.sendMessage("§e/panel · /panel cat <category> · /panel search <text> · /panel clear");
