@@ -932,7 +932,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 getConfig().set("features." + feature.name() + ".value", feature.values[(n + 1) % feature.values.length]); saveConfig();
             } else toggle(feature);
         } else if (row.open() != null) row.open().run();
-        open(player);
+        if (player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() instanceof PanelHolder) open(player);
     }
 
     // ---------- Item rules ----------
