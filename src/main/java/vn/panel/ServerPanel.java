@@ -653,7 +653,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         Map<String, Runnable> actions = new LinkedHashMap<>();
         bookActions.put(player.getUniqueId(), actions);
         long enabledFeatures = Arrays.stream(Feature.values()).filter(this::on).count();
-        Component page = Component.empty()
+        Component page = Component.empty().font(Key.key("kzdtn", "panel"))
             .append(Component.text("✦ KZDTN CONTROL  /  " + (view.search.isEmpty() ? view.cat.title : "SEARCH") + "\n", ACCENT, TextDecoration.BOLD))
             .append(Component.text("TPS " + String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0]))
                 + "  ·  ONLINE " + getServer().getOnlinePlayers().size()
