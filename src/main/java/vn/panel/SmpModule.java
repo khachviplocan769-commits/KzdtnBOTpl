@@ -40,6 +40,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 
 final class SmpModule implements Listener {
     private final ServerPanel plugin;
+    private final BotModule bots;
     private final File file;
     private final YamlConfiguration data;
     private final NamespacedKey itemKey;
@@ -65,8 +66,9 @@ final class SmpModule implements Listener {
         Material.DIAMOND, Material.EMERALD, Material.GOLD_INGOT, Material.IRON_INGOT, Material.LAPIS_LAZULI,
         Material.NETHERITE_INGOT, Material.QUARTZ, Material.REDSTONE);
 
-    SmpModule(ServerPanel plugin) {
+    SmpModule(ServerPanel plugin, BotModule bots) {
         this.plugin = plugin;
+        this.bots = bots;
         file = new File(plugin.getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
         itemKey = new NamespacedKey(plugin, "smp_item");
@@ -317,12 +319,15 @@ final class SmpModule implements Listener {
     }
 
     ItemStack createItem(String id) {
-        Material material = id.startsWith("cannon_") ? Material.FISHING_ROD
+        Material material = id.equals("nether_horn") ? Material.GOAT_HORN
+            : id.startsWith("cannon_") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text("SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' '), NamedTextColor.LIGHT_PURPLE));
+        meta.displayName(id.equals("nether_horn")
+            ? Component.text("Nether Army Horn", NamedTextColor.GOLD)
+            : Component.text("SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' '), NamedTextColor.LIGHT_PURPLE));
         meta.lore(List.of(Component.text("Chuột phải để kích hoạt", NamedTextColor.GRAY)));
         meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, id.toLowerCase(Locale.ROOT));
         item.setItemMeta(meta);
@@ -336,7 +341,7 @@ final class SmpModule implements Listener {
                 .filter(stack -> stack.hasItemMeta() && normalizedGlitch(stack)).count();
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
-        boolean valid = normalized.matches("cannon_(nuke|stab|wither|dog)")
+        boolean valid = normalized.equals("nether_horn") || normalized.matches("cannon_(nuke|stab|wither|dog)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -480,7 +485,7 @@ final class SmpModule implements Listener {
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
-        int cooldown = id.startsWith("cannon_") ? plugin.value(ServerPanel.Feature.UNSTABLE)
+        int cooldown = (id.startsWith("cannon_") || id.equals("nether_horn")) ? plugin.value(ServerPanel.Feature.UNSTABLE)
             : id.startsWith("infuse_") ? plugin.value(ServerPanel.Feature.INFUSE) : 5;
         if (now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
         if (id.startsWith("gem_")) {
@@ -490,12 +495,13 @@ final class SmpModule implements Listener {
             useGem(p, id.substring(4));
         } else if (id.startsWith("glitch_")) useGlitch(p, id.substring(7));
         else if (id.startsWith("infuse_")) useInfusion(p, id.substring(7));
+        else if (id.equals("nether_horn")) bots.summonNetherArmy(p);
         else if (id.startsWith("cannon_")) useCannon(p, id.substring(7));
         abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
     }
 
     private boolean activeFor(String id) {
-        if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.UNSTABLE);
+        if (id.startsWith("cannon_") || id.equals("nether_horn")) return plugin.on(ServerPanel.Feature.UNSTABLE);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
         if (id.startsWith("glitch_")) return plugin.on(ServerPanel.Feature.GLITCH);
         if (id.startsWith("infuse_")) return plugin.on(ServerPanel.Feature.INFUSE);
