@@ -7,7 +7,9 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.PrepareSmithingEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
@@ -323,7 +325,7 @@ final class SmpModule implements Listener {
 
     ItemStack createItem(String id) {
         Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
-            : id.startsWith("cannon_") ? Material.FISHING_ROD
+            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
@@ -351,7 +353,8 @@ final class SmpModule implements Listener {
                 .filter(stack -> stack.hasItemMeta() && normalizedGlitch(stack)).count();
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
-        boolean valid = normalized.equals("formation_horn") || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
+        boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod")
+            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -509,13 +512,26 @@ final class SmpModule implements Listener {
         }
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
-        boolean orbital = id.startsWith("cannon_");
+        boolean oneUseRod = id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod");
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
         int cooldown = id.startsWith("nether_horn") ? plugin.value(ServerPanel.Feature.HORN)
             : id.startsWith("infuse_") ? plugin.value(ServerPanel.Feature.INFUSE) : 5;
-        // Orbital không có hồi chiêu; giới hạn bằng vật phẩm cần câu dùng một lần.
-        if (!orbital && now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
-        if (id.startsWith("gem_")) {
+        // Các rod kiểu Unstable dùng một lần; không có cooldown riêng.
+        if (!oneUseRod && now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
+        if (id.equals("rain_rod")) {
+            int seconds = Math.max(30, Math.min(3600,
+                plugin.getConfig().getInt("unstable.rods.rain-duration-seconds", 600)));
+            World world = p.getWorld();
+            world.setThundering(false);
+            world.setStorm(true);
+            world.setWeatherDuration(seconds * 20);
+            world.setThunderDuration(0);
+            p.sendMessage(Component.text("Rain Rod: trời sẽ mưa trong " + seconds + " giây.", NamedTextColor.AQUA));
+            consumeRod(p, item);
+        } else if (id.equals("null_rod")) {
+            bots.summonNullArmy(p);
+            consumeRod(p, item);
+        } else if (id.startsWith("gem_")) {
             UUID uuid = p.getUniqueId();
             if (get(uuid, "energy", 0) < 3) { p.sendMessage(Component.text("Cần ít nhất 3 Bliss Energy.")); return; }
             set(uuid, "energy", get(uuid, "energy", 0) - 3);
@@ -530,7 +546,30 @@ final class SmpModule implements Listener {
             };
             bots.summonNetherArmy(p, type);
         }
-        if (!orbital) abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
+        if (!oneUseRod) abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
+    }
+
+    private void consumeRod(Player player, ItemStack rod) {
+        if (rod == null || rod.getType().isAir()) return;
+        if (rod.getAmount() <= 1) rod.setAmount(0);
+        else rod.setAmount(rod.getAmount() - 1);
+        player.updateInventory();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onHalfHeartProtection(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player) || !plugin.on(ServerPanel.Feature.HALF_HEART)) return;
+        if (holdsTotem(player)) return; // Totem vanilla phải được phép kích hoạt bình thường.
+        if (player.getHealth() - event.getFinalDamage() > 1.0) return;
+        event.setCancelled(true);
+        player.setHealth(1.0);
+        player.setNoDamageTicks(Math.max(player.getNoDamageTicks(), 10));
+        player.sendActionBar(Component.text("Unstable: bạn được giữ lại ở nửa tim!", NamedTextColor.GOLD));
+    }
+
+    private boolean holdsTotem(Player player) {
+        return player.getInventory().getItemInMainHand().getType() == Material.TOTEM_OF_UNDYING
+            || player.getInventory().getItemInOffHand().getType() == Material.TOTEM_OF_UNDYING;
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -569,6 +608,7 @@ final class SmpModule implements Listener {
 
     private boolean activeFor(String id) {
         if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.ORBITAL);
+        if (id.equals("rain_rod") || id.equals("null_rod")) return plugin.on(ServerPanel.Feature.CUSTOM_ITEMS);
         if (id.startsWith("nether_horn") || id.equals("formation_horn")) return plugin.on(ServerPanel.Feature.HORN);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
         if (id.startsWith("glitch_")) return plugin.on(ServerPanel.Feature.GLITCH);
