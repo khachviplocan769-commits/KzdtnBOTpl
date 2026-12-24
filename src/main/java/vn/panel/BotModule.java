@@ -39,17 +39,22 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         this.plugin = plugin;
         this.kits = new KitManager(plugin);
         this.namePool = new NamePoolManager(plugin);
+        registerBuiltInTeams();
+        loadTeamData();
     }
 
     private Server getServer() { return plugin.getServer(); }
 
-    enum Team {
-        RED(NamedTextColor.RED, Color.RED, Material.RED_WOOL),
-        BLUE(NamedTextColor.BLUE, Color.BLUE, Material.BLUE_WOOL),
-        GREEN(NamedTextColor.GREEN, Color.LIME, Material.LIME_WOOL),
-        YELLOW(NamedTextColor.YELLOW, Color.YELLOW, Material.YELLOW_WOOL);
-        final NamedTextColor text; final Color dye; final Material wool;
-        Team(NamedTextColor t, Color d, Material w) { text = t; dye = d; wool = w; }
+    static final class Team {
+        static final Team RED = new Team("red", NamedTextColor.RED, Color.RED, Material.RED_WOOL);
+        static final Team BLUE = new Team("blue", NamedTextColor.BLUE, Color.BLUE, Material.BLUE_WOOL);
+        static final Team GREEN = new Team("green", NamedTextColor.GREEN, Color.LIME, Material.LIME_WOOL);
+        static final Team YELLOW = new Team("yellow", NamedTextColor.YELLOW, Color.YELLOW, Material.YELLOW_WOOL);
+        final String name; final NamedTextColor text; final Color dye; final Material wool;
+        Team(String name, NamedTextColor text, Color dye, Material wool) {
+            this.name = name; this.text = text; this.dye = dye; this.wool = wool;
+        }
+        @Override public String toString() { return name; }
     }
 
     // cooldown: tick giữa 2 đòn; crit: tỉ lệ nhảy chém; miss: đánh trượt; reaction: tick phản xạ
@@ -85,7 +90,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Settings(JavaPlugin plugin) {
             var config = plugin.getConfig();
             count = Math.max(1, Math.min(10, config.getInt("bot.count", 3)));
-            botTeam = enumValue(Team.class, config.getString("bot.team"), Team.BLUE);
+            botTeam = Team.BLUE;
             level = enumValue(Level.class, config.getString("bot.level"), Level.PERFECT);
             gear = enumValue(Gear.class, config.getString("bot.gear"), Gear.DIAMOND);
             follow = config.getBoolean("bot.follow", true);
@@ -134,6 +139,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     // Ghast được tạo riêng để chở fake-player bot; key là UUID của bot.
     private final Map<UUID, Ghast> netherGhastMounts = new HashMap<>();
     private final Map<UUID, Team> teams = new HashMap<>();
+    private final Map<String, Team> teamRegistry = new LinkedHashMap<>();
     private final Map<UUID, Settings> settings = new HashMap<>();
     private final Random random = new Random();
     // Cache entity lists per world; scanning every entity for every bot every tick is expensive.
@@ -411,8 +417,121 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private Team teamOf(Entity e) {
         Bot bot = bots.get(e.getUniqueId());
         if (bot != null) return bot.team;
-        if (e instanceof Player) return teams.getOrDefault(e.getUniqueId(), Team.RED);
-        return null;
+        return e instanceof Player ? teams.get(e.getUniqueId()) : null;
+    }
+
+    private void registerBuiltInTeams() {
+        teamRegistry.put("red", Team.RED); teamRegistry.put("blue", Team.BLUE);
+        teamRegistry.put("green", Team.GREEN); teamRegistry.put("yellow", Team.YELLOW);
+    }
+    private String normalizeTeamName(String raw) {
+        if (raw == null) return "";
+        String name = raw.trim().toLowerCase(Locale.ROOT);
+        return name.matches("[a-z0-9_-]{1,24}") ? name : "";
+    }
+    private Team createTeamObject(String name) {
+        NamedTextColor[] colors = {NamedTextColor.AQUA, NamedTextColor.GOLD, NamedTextColor.LIGHT_PURPLE,
+            NamedTextColor.GREEN, NamedTextColor.YELLOW, NamedTextColor.RED, NamedTextColor.BLUE,
+            NamedTextColor.DARK_AQUA, NamedTextColor.WHITE};
+        Color[] dyes = {Color.AQUA, Color.ORANGE, Color.FUCHSIA, Color.LIME, Color.YELLOW,
+            Color.RED, Color.BLUE, Color.TEAL, Color.WHITE};
+        Material[] wools = {Material.LIGHT_BLUE_WOOL, Material.ORANGE_WOOL, Material.PURPLE_WOOL,
+            Material.LIME_WOOL, Material.YELLOW_WOOL, Material.RED_WOOL, Material.BLUE_WOOL,
+            Material.CYAN_WOOL, Material.WHITE_WOOL};
+        int i = Math.floorMod(name.hashCode(), colors.length);
+        return new Team(name, colors[i], dyes[i], wools[i]);
+    }
+    private Team getTeam(String raw) {
+        String key = normalizeTeamName(raw);
+        return key.isEmpty() ? null : teamRegistry.get(key);
+    }
+    private void loadTeamData() {
+        var config = plugin.getConfig();
+        for (String raw : config.getStringList("teams.registered")) {
+            String key = normalizeTeamName(raw);
+            if (!key.isEmpty()) teamRegistry.putIfAbsent(key, createTeamObject(key));
+        }
+        for (String key : teamRegistry.keySet()) for (String raw : config.getStringList("teams.members." + key)) {
+            try { teams.put(UUID.fromString(raw), teamRegistry.get(key)); } catch (IllegalArgumentException ignored) { }
+        }
+    }
+    private void saveTeamData() {
+        var config = plugin.getConfig();
+        config.set("teams.registered", teamRegistry.keySet().stream()
+            .filter(k -> !List.of("red", "blue", "green", "yellow").contains(k)).toList());
+        var section = config.getConfigurationSection("teams.members");
+        if (section != null) for (String key : section.getKeys(false)) config.set("teams.members." + key, null);
+        Map<Team, List<String>> members = new HashMap<>();
+        teams.forEach((id, team) -> members.computeIfAbsent(team, ignored -> new ArrayList<>()).add(id.toString()));
+        members.forEach((team, ids) -> config.set("teams.members." + team.name, ids));
+        plugin.saveConfig();
+    }
+    private Team nextTeam(Team current) {
+        List<Team> all = new ArrayList<>(teamRegistry.values());
+        if (all.isEmpty()) return Team.BLUE;
+        int i = all.indexOf(current);
+        return all.get((i + 1 + all.size()) % all.size());
+    }
+    private boolean handleTeamCommand(CommandSender sender, String[] args) {
+        if (args.length == 0 || args[0].equalsIgnoreCase("list")) {
+            sender.sendMessage("§6Teams: §e" + String.join(", ", teamRegistry.keySet())); return true;
+        }
+        String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("create")) {
+            if (args.length != 2) return false;
+            String key = normalizeTeamName(args[1]);
+            if (key.isEmpty()) { sender.sendMessage("§cTên đội không hợp lệ (1-24 ký tự: a-z, 0-9, _ -)."); return true; }
+            if (teamRegistry.containsKey(key)) { sender.sendMessage("§cĐội đã tồn tại."); return true; }
+            teamRegistry.put(key, createTeamObject(key)); saveTeamData();
+            sender.sendMessage("§aĐã tạo đội §e" + key); return true;
+        }
+        if (action.equals("delete")) {
+            if (args.length != 2) return false;
+            String key = normalizeTeamName(args[1]);
+            if (List.of("red", "blue", "green", "yellow").contains(key)) {
+                sender.sendMessage("§cKhông thể xóa đội mặc định."); return true;
+            }
+            Team removed = teamRegistry.remove(key);
+            if (removed == null) { sender.sendMessage("§cKhông tìm thấy đội."); return true; }
+            teams.entrySet().removeIf(e -> e.getValue() == removed);
+            for (Bot bot : bots.values()) if (bot.team == removed) bot.team = Team.BLUE;
+            hornState.remove(removed); saveTeamData();
+            sender.sendMessage("§aĐã xóa đội " + key + ". Thành viên/bot được chuyển sang blue."); return true;
+        }
+        if (action.equals("deleteall")) {
+            if (args.length != 1) return false;
+            for (String key : new ArrayList<>(teamRegistry.keySet()))
+                if (!List.of("red", "blue", "green", "yellow").contains(key)) teamRegistry.remove(key);
+            teams.entrySet().removeIf(e -> !teamRegistry.containsValue(e.getValue()));
+            for (Bot bot : bots.values()) if (!teamRegistry.containsValue(bot.team)) bot.team = Team.BLUE;
+            hornState.keySet().removeIf(t -> !teamRegistry.containsValue(t));
+            saveTeamData(); sender.sendMessage("§aĐã xóa toàn bộ đội tùy chỉnh."); return true;
+        }
+        if (action.equals("join") || action.equals("leave")) {
+            boolean joining = action.equals("join");
+            if ((joining && args.length < 2) || args.length > (joining ? 3 : 2)) return false;
+            Team target = joining ? getTeam(args[1]) : null;
+            if (joining && target == null) { sender.sendMessage("§cKhông tìm thấy đội."); return true; }
+            List<Player> targets = new ArrayList<>();
+            String selector = args.length == (joining ? 3 : 2) ? args[args.length - 1] : null;
+            if (selector == null || selector.equalsIgnoreCase("@self")) {
+                if (sender instanceof Player p) targets.add(p);
+            } else for (String name : selector.split(",")) {
+                Player p = getServer().getPlayerExact(name);
+                if (p != null) targets.add(p);
+            }
+            if (targets.isEmpty()) { sender.sendMessage("§cKhông tìm thấy người chơi online."); return true; }
+            for (Player p : targets) {
+                if (joining) teams.put(p.getUniqueId(), target); else teams.remove(p.getUniqueId());
+                p.sendMessage(joining ? "§aBạn đã vào đội §e" + target.name : "§7Bạn đã rời đội.");
+            }
+            saveTeamData(); return true;
+        }
+        Team chosen = getTeam(args[0]);
+        if (chosen == null) { sender.sendMessage("§cĐội/lệnh không tồn tại. Dùng /kz team list."); return true; }
+        if (!(sender instanceof Player p)) return false;
+        teams.put(p.getUniqueId(), chosen); saveTeamData();
+        p.sendMessage(text("Bạn đã vào đội " + chosen.name, chosen.text)); return true;
     }
 
     private Component text(String s, NamedTextColor c) {
@@ -1399,18 +1518,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (command.getName().equalsIgnoreCase("kz")) return botCommand(sender, args);
-        if (!(sender instanceof Player p)) return true;
+        if (command.getName().equalsIgnoreCase("kz")) {
+            if (args.length > 0 && args[0].equalsIgnoreCase("team"))
+                return handleTeamCommand(sender, Arrays.copyOfRange(args, 1, args.length));
+            return botCommand(sender, args);
+        }
         if (command.getName().equalsIgnoreCase("team")) {
-            if (args.length != 1) return false;
-            try {
-                Team t = Team.valueOf(args[0].toUpperCase(Locale.ROOT));
-                teams.put(p.getUniqueId(), t);
-                p.sendMessage(text("Bạn đã vào đội " + t, t.text));
-            } catch (IllegalArgumentException ex) {
-                return false;
-            }
-            return true;
+            if (!(sender instanceof Player p) || args.length != 1) return false;
+            Team t = getTeam(args[0]);
+            if (t == null) { p.sendMessage("§cKhông tìm thấy đội. Dùng /kz team list."); return true; }
+            teams.put(p.getUniqueId(), t); saveTeamData();
+            p.sendMessage(text("Bạn đã vào đội " + t.name, t.text)); return true;
         }
         return true;
     }
@@ -1797,13 +1915,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (!command.getName().equalsIgnoreCase("kz")) return Collections.emptyList();
         List<String> options;
         if (args.length == 1) {
-            options = List.of("help", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
+            options = List.of("help", "team", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
                     "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
                     "deletekit", "renamekit", "kiticon", "importkits", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {
+                case "team" -> args.length == 2 ? new ArrayList<>(List.of("list", "create", "delete", "deleteall", "join", "leave")) {{ addAll(teamRegistry.keySet()); }}
+                        : args.length == 3 && args[1].equalsIgnoreCase("delete") ? new ArrayList<>(teamRegistry.keySet())
+                        : args.length == 3 && args[1].equalsIgnoreCase("join") ? new ArrayList<>(teamRegistry.keySet())
+                        : Collections.emptyList();
                 case "view" -> args.length == 2 ? List.of("inventory", "enderchest") : botNames();
                 case "kill", "follow", "look", "goto", "givekitid", "randomgear" -> args.length == 2 ? botNames() : (sub.equals("follow") || sub.equals("look") ? onlineNamesAndStop() : Collections.emptyList());
                 case "boss" -> args.length == 2 ? List.of("set", "clear", "target", "stop", "protect")
@@ -1865,7 +1987,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Player target = bossTarget == null ? null : getServer().getPlayer(bossTarget);
         return List.of(
             new Entry("Đội bot: " + s.botTeam, "Đổi đội mặc định cho bot bạn triệu hồi", () -> s.botTeam = next(s.botTeam)),
-            new Entry("Đội của bạn: " + mine, "Đổi đội người chơi", () -> teams.put(p.getUniqueId(), next(mine))),
+            new Entry("Đội của bạn: " + (mine == null ? "none" : mine.name), "Chuyển sang đội tiếp theo", () -> {
+                teams.put(p.getUniqueId(), nextTeam(mine)); saveTeamData();
+            }),
             new Entry("Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cài đặt chung cho toàn server", () -> friendlyFire = !friendlyFire),
             new Entry("Boss: " + (boss == null ? "Chưa chọn" : boss.getName()), "Bấm để chọn người chơi online tiếp theo", () -> {
                 List<Player> online = new ArrayList<>(getServer().getOnlinePlayers());
@@ -1901,7 +2025,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         );
     }
 
-    String teamName(Player p) { return teamOf(p).name(); }
+    String teamName(Player p) { Team t = teamOf(p); return t == null ? "none" : t.name; }
 
     private <E extends Enum<E>> E next(E v) {
         E[] all = v.getDeclaringClass().getEnumConstants();
