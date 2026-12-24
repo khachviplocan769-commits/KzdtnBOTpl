@@ -734,6 +734,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             try {
                 switch (sub) {
                     case "home" -> open(player);
+                    case "reload" -> {
+                        reloadConfig();
+                        getServer().getOnlinePlayers().forEach(smp::setup);
+                        player.sendMessage(text("Đã tải lại cấu hình.", NamedTextColor.GREEN));
+                        openHomebasePanel(player);
+                    }
                     case "cat", "category" -> {
                         if (args.length < 2) { player.sendMessage("§e/panel cat <home|bots|bot_teams|horns|...>"); return true; }
                         Cat category = Cat.valueOf(args[1].toUpperCase(Locale.ROOT));
@@ -928,6 +934,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         );
     }
 
+    private ActionButton panelSuggestButton(String label, String tooltip, String command) {
+        return ActionButton.create(Component.text(label, NamedTextColor.WHITE),
+            Component.text(tooltip, NamedTextColor.GRAY), 180,
+            DialogAction.staticAction(net.kyori.adventure.text.event.ClickEvent.suggestCommand(command)));
+    }
+
     /**
      * Native Minecraft Dialog UI (Paper 1.21.11+).
      * Không mở inventory, không mở sách và không phụ thuộc web server/resource pack.
@@ -959,7 +971,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             buttons.add(panelButton(category.title.toUpperCase(Locale.ROOT),
                 "Mở danh mục " + category.title, "/panel cat " + category.name()));
         }
-        buttons.add(panelButton("TÌM KIẾM", "Tìm chức năng trong toàn bộ panel", "/panel search "));
+        buttons.add(panelSuggestButton("TÌM KIẾM", "Nhập từ khóa tìm chức năng", "/panel search "));
         buttons.add(panelButton("TẢI LẠI CẤU HÌNH", "Đọc lại config.yml", "/panel reload"));
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  CONTROL PANEL", ACCENT, TextDecoration.BOLD))
@@ -1010,7 +1022,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (view.page > 0) buttons.add(panelButton("◀ TRANG TRƯỚC", "Trang trước", "/panel page " + (view.page - 1)));
         if (view.page + 1 < pages) buttons.add(panelButton("TRANG SAU ▶", "Trang tiếp theo", "/panel page " + (view.page + 1)));
-        buttons.add(panelButton("TÌM KIẾM", "Tìm chức năng", "/panel search "));
+        buttons.add(panelSuggestButton("TÌM KIẾM", "Nhập từ khóa tìm chức năng", "/panel search "));
         buttons.add(panelButton("BỘ LỌC: " + FILTERS[view.filter], "Chuyển bộ lọc", "/panel filter " + ((view.filter + 1) % FILTERS.length)));
         buttons.add(panelButton("← DANH MỤC", "Quay lại màn hình danh mục", "/panel home"));
 
