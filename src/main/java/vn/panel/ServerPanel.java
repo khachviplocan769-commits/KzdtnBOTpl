@@ -431,6 +431,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                     bots.summonNetherArmy(player, hornType);
                     sendPanelState(player);
                 }
+                case "botspawn" -> {
+                    bots.panelSpawn(player);
+                    sendPanelState(player);
+                }
                 case "gather" -> {
                     bots.gatherTeam(player);
                     sendPanelState(player);
