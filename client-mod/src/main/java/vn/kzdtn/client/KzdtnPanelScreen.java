@@ -132,8 +132,8 @@ public final class KzdtnPanelScreen extends Screen {
         int columns = contentWidth >= 720 ? 2 : 1;
         int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
         int cardHeight = 112;
-        boolean controlPage = selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS") || selectedCategory.equals("HORNS");
-        int cardTop = selectedCategory.equals("HORNS") ? 188 : (controlPage ? 174 : 104);
+        boolean controlPage = selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS") || selectedCategory.equals("HORNS") || selectedCategory.equals("ORBITALS");
+        int cardTop = selectedCategory.equals("HORNS") ? 188 : selectedCategory.equals("ORBITALS") ? 190 : (controlPage ? 174 : 104);
         if (selectedCategory.equals("BOTS")) {
             addRenderableWidget(Button.builder(Component.literal("＋ Spawn 1 bot"), button -> KzdtnClient.send("botspawn"))
                 .bounds(contentX, 104, 130, 22).build());
@@ -151,6 +151,30 @@ public final class KzdtnPanelScreen extends Screen {
             addRenderableWidget(Button.builder(Component.literal("Gather team"),
                 button -> KzdtnClient.send("gather"))
                 .bounds(contentX + 4 * (buttonWidth + 12), 104, buttonWidth, 22).build());
+        } else if (selectedCategory.equals("ORBITALS")) {
+            JsonObject settings = latestState == null ? new JsonObject() : latestState.getAsJsonObject("orbitalSettings");
+            String[][] controls = {
+                {"tnt", "TNT", "tntCount"}, {"rings", "Rings", "ringCount"},
+                {"speed", "TNT/tick", "spawnPerTick"}, {"nuke", "Nuke", "nukePattern"},
+                {"stab", "Stab", "stabPattern"}
+            };
+            int buttonWidth = Math.max(86, (contentWidth - 12 * 2) / 3);
+            for (int i = 0; i < controls.length; i++) {
+                String[] control = controls[i];
+                String value = settings != null && settings.has(control[2]) ? settings.get(control[2]).getAsString() : "—";
+                int col = i % 3, row = i / 3;
+                addRenderableWidget(Button.builder(Component.literal(control[1] + ": " + value),
+                    button -> KzdtnClient.send("orbitalsetting|" + control[0]))
+                    .bounds(contentX + col * (buttonWidth + 12), 104 + row * 26, buttonWidth, 22).build());
+            }
+            String[] weapons = {"nuke", "stab", "wither", "dog"};
+            int weaponWidth = Math.max(82, (contentWidth - 12 * 3) / 4);
+            for (int i = 0; i < weapons.length; i++) {
+                String weapon = weapons[i];
+                addRenderableWidget(Button.builder(Component.literal("Get " + weapon),
+                    button -> KzdtnClient.send("orbitalgive|" + weapon))
+                    .bounds(contentX + i * (weaponWidth + 12), 158, weaponWidth, 22).build());
+            }
         } else if (selectedCategory.equals("HORNS")) {
             String[] keys = {"army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent",
                 "portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"};
@@ -246,7 +270,7 @@ public final class KzdtnPanelScreen extends Screen {
             int columns = contentWidth >= 720 ? 2 : 1;
             int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
             int cardHeight = 112;
-            int cardTop = selectedCategory.equals("HORNS") ? 188 : ((selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS")) ? 174 : 104);
+            int cardTop = selectedCategory.equals("HORNS") ? 188 : selectedCategory.equals("ORBITALS") ? 190 : ((selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS")) ? 174 : 104);
             int pageSize = 6;
             int start = page * pageSize;
             int end = Math.min(visibleFeatures.size(), start + pageSize);
