@@ -479,6 +479,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             String sub = args[0].toLowerCase(Locale.ROOT);
             try {
                 switch (sub) {
+                    case "home" -> {
+                        View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
+                        view.cat = Cat.HOME; view.page = 0; view.search = ""; view.filter = 0; view.pick = "";
+                        openHomebasePanel(player);
+                    }
                     case "cat", "category" -> {
                         if (args.length < 2) { player.sendMessage("§e/panel cat <home|bots|bot_teams|horns|orbitals|...>"); return true; }
                         Cat category = Cat.valueOf(args[1].toUpperCase(Locale.ROOT));
