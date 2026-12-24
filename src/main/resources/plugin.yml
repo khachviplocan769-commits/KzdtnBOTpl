@@ -4,7 +4,7 @@ main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
   panel:
-    description: Mở bảng điều khiển KzdtnBOTpl bằng Inventory GUI
+    description: Mở bảng điều khiển KzdtnBOTpl bằng Paper Dialog API
     usage: /panel [home|cat|search|filter|toggle|value|favorite|page]
     aliases: [sp]
     permission: panel.admin
