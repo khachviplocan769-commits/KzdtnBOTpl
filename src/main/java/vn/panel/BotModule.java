@@ -174,6 +174,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final World portalWorld = owner.getWorld();
         final Vector forward = owner.getLocation().getDirection().setY(0).normalize();
         if (forward.lengthSquared() < 0.01) forward.setX(0).setZ(1);
+        // Căn hướng theo trục X/Z để các khối obsidian không bị lệch khi người chơi nhìn chéo.
+        if (Math.abs(forward.getX()) >= Math.abs(forward.getZ())) {
+            forward.setX(Math.signum(forward.getX())).setZ(0);
+        } else {
+            forward.setX(0).setZ(Math.signum(forward.getZ()));
+        }
         final Vector right = new Vector(-forward.getZ(), 0, forward.getX());
         final Location portalBase = owner.getLocation().getBlock().getLocation()
             .add(forward.clone().multiply(3));
