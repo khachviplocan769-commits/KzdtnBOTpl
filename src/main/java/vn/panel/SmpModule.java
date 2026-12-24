@@ -320,7 +320,7 @@ final class SmpModule implements Listener {
     }
 
     ItemStack createItem(String id) {
-        Material material = id.equals("nether_horn") ? Material.GOAT_HORN
+        Material material = id.equals("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
             : id.startsWith("cannon_") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
@@ -332,6 +332,7 @@ final class SmpModule implements Listener {
             damageable.setDamage(Material.FISHING_ROD.getMaxDurability() - 1);
         }
         String hornName = switch (id) {
+            case "formation_horn" -> "Formation Horn";
             case "nether_horn", "nether_horn_war" -> "Nether War Horn";
             case "nether_horn_mini" -> "Mini Portal Horn";
             case "nether_horn_sky" -> "Sky Portal Horn";
@@ -352,7 +353,7 @@ final class SmpModule implements Listener {
                 .filter(stack -> stack.hasItemMeta() && normalizedGlitch(stack)).count();
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
-        boolean valid = normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
+        boolean valid = normalized.equals("formation_horn") || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -493,6 +494,12 @@ final class SmpModule implements Listener {
         Player p = e.getPlayer();
         e.setCancelled(true);
         if (id.startsWith("trim_sword_")) { activateTrim(p); return; }
+        if ("formation_horn".equals(id)) {
+            if (bots.useGoatHornForFormation()) {
+                p.sendActionBar(Component.text("Panel đang chọn Goat Horn làm kèn tập hợp.", NamedTextColor.YELLOW));
+            } else bots.gatherTeam(p);
+            return;
+        }
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
         boolean orbital = id.startsWith("cannon_");
