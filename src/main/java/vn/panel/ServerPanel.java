@@ -1220,7 +1220,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             for (String key : List.of("army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent","portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"))
                 list.add(row("Horn · " + key + ": " + bots.hornSetting(key), "Nhấn để chuyển sang giá trị kế tiếp.",
                     () -> p.sendMessage(text(key + ": " + bots.cycleHornSetting(key), ACCENT))));
-            list.add(orbitalRow(p, "Formation Horn", Material.GOAT_HORN, "formation_horn", "Tập hợp bot theo đội hình."));
+            list.add(itemGiveRow(p, "Formation Horn", Material.GOAT_HORN, "formation_horn", "Tập hợp bot theo đội hình."));
             list.add(row("Horn · Kit Nether: " + bots.netherKitSetting(p), "Chọn kit cho quân Nether.",
                 () -> p.sendMessage(text("Kit Nether: " + bots.cycleNetherKit(p), ACCENT))));
             for (String key : List.of("shape","radius","spacing","horn"))
@@ -1265,7 +1265,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return list;
     }
 
-    private Row orbitalRow(Player player, String name, Material iconMaterial, String itemId, String info) {
+    private Row itemGiveRow(Player player, String name, Material iconMaterial, String itemId, String info) {
         return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
             () -> {
                 Feature requiredFeature = (itemId.startsWith("nether_horn") || itemId.equals("formation_horn"))
