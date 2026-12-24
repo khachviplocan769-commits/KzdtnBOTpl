@@ -589,12 +589,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (!spawnAt.getBlock().isPassable() || !spawnAt.clone().add(0, 1, 0).getBlock().isPassable()) continue;
 
             if (miniPortals) {
-                Location mini = spawnAt.clone().add(0, 0.7, 0);
+                // Mỗi player-bot có một cổng Nether vật lý riêng; bot xuất hiện phía trước
+                // mặt cổng để tạo cảm giác bước từ Nether sang Overworld.
+                Location portalBase = spawnAt.clone()
+                    .subtract(forward.clone().multiply(2.5))
+                    .subtract(right.clone().multiply(0.5))
+                    .subtract(0, 2.0, 0);
+                buildNetherPortal(portalBase, right, forward);
+                Location portalCenter = portalBase.clone().add(right.clone().multiply(0.5)).add(0, 2.0, 0);
                 if (portalParticles) {
-                    world.spawnParticle(Particle.PORTAL, mini, 55, 0.32, 0.65, 0.32, 0.08);
-                    world.spawnParticle(Particle.REVERSE_PORTAL, mini, 18, 0.25, 0.5, 0.25, 0.04);
+                    world.spawnParticle(Particle.PORTAL, portalCenter, 55, 0.32, 0.65, 0.32, 0.08);
+                    world.spawnParticle(Particle.REVERSE_PORTAL, portalCenter, 18, 0.25, 0.5, 0.25, 0.04);
                 }
-                if (portalSounds) world.playSound(mini, Sound.BLOCK_PORTAL_TRAVEL, 0.35f, 1.4f);
+                if (portalSounds) world.playSound(portalCenter, Sound.BLOCK_PORTAL_TRAVEL, 0.55f, 1.0f);
             }
 
             Bot bot = new Bot();
