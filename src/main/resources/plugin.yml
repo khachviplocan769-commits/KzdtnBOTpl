@@ -4,7 +4,8 @@ main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
   panel:
-    description: Mở bảng điều khiển
+    description: Tạo link đăng nhập Web Panel
+    usage: /panel link
     aliases: [sp]
     permission: panel.admin
   team:
