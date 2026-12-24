@@ -197,7 +197,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         @Override public Inventory getInventory() { return inventory; }
     }
 
-    private static final int PER_PAGE = 27;\n    private final Map<UUID, Map<Integer, Row>> guiRows = new HashMap<>();
+    private static final int PER_PAGE = 27;
+    private final Map<UUID, Map<Integer, Row>> guiRows = new HashMap<>();
     private static final TextColor ACCENT = TextColor.color(0xFFD43B);
     private static final String[] FILTERS = {"Tất cả", "Bật", "Tắt", "Yêu thích"};
     private final Map<UUID, View> views = new HashMap<>();
