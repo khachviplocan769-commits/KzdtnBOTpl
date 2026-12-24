@@ -568,18 +568,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.ORBITALS) {
-            list.add(structureRow(p, "Orbital Nuke", Material.TNT,
-                "Pháo quỹ đạo Nuke trong Unstable SMP.",
-                "Vật phẩm cannon_nuke thuộc hệ thống Unstable. Đây là trang thông tin; không tự tạo tọa độ hay công trình."));
-            list.add(structureRow(p, "Orbital Stab", Material.TRIDENT,
-                "Pháo quỹ đạo Stab trong Unstable SMP.",
-                "Vật phẩm cannon_stab thuộc hệ thống Unstable."));
-            list.add(structureRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL,
-                "Pháo quỹ đạo Wither trong Unstable SMP.",
-                "Vật phẩm cannon_wither thuộc hệ thống Unstable."));
-            list.add(structureRow(p, "Orbital Dog", Material.BONE,
-                "Pháo quỹ đạo Dog trong Unstable SMP.",
-                "Vật phẩm cannon_dog thuộc hệ thống Unstable."));
+            list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke",
+                "Cấp cần câu gọi mưa TNT xuống khu vực được ngắm."));
+            list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab",
+                "Cấp cần câu gọi một đòn TNT xuyên thẳng từ trên cao."));
+            list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither",
+                "Cấp cần câu bắn loạt Wither Skull về phía mục tiêu."));
+            list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog",
+                "Cấp cần câu triệu hồi bầy sói tấn công mục tiêu."));
             return list;
         }
         if (v.cat == Cat.DIMENSIONS) {
@@ -637,6 +633,24 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         for (Feature f : Feature.values()) if (f.cat == v.cat) list.add(toggleRow(f));
         return list;
+    }
+
+    
+    private Row orbitalRow(Player player, String name, Material iconMaterial, String itemId, String info) {
+        return new Row(icon("item/" + iconMaterial.name().toLowerCase(), name, NamedTextColor.GOLD),
+            info + " Nhấn để nhận cần câu chức năng.",
+            () -> {
+                if (!on(Feature.UNSTABLE)) {
+                    player.sendMessage(text("Hãy bật Unstable SMP trước khi nhận cần câu Orbital.", NamedTextColor.RED));
+                    return;
+                }
+                if (smp.give(player, itemId)) {
+                    player.sendMessage(text("Đã cấp " + name + " vào túi đồ.", NamedTextColor.GOLD));
+                    player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 1f, 1.25f);
+                } else {
+                    player.sendMessage(text("Không thể cấp cần câu " + name + ".", NamedTextColor.RED));
+                }
+            }, null);
     }
 
     private Row structureRow(Player player, String name, Material icon, String... pages) {
