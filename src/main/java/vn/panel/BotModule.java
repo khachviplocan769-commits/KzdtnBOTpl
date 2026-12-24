@@ -214,89 +214,81 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         World world = center.getWorld();
         if (world == null || !owner.isOnline()) return 0;
 
-        EntityType[][] waves = {
-            { EntityType.GHAST, EntityType.GHAST, EntityType.BLAZE, EntityType.BLAZE,
-              EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON,
-              EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN },
-            { EntityType.GHAST, EntityType.GHAST, EntityType.BLAZE, EntityType.BLAZE,
-              EntityType.BLAZE, EntityType.BLAZE, EntityType.PIGLIN, EntityType.PIGLIN,
-              EntityType.PIGLIN, EntityType.PIGLIN },
-            { EntityType.GHAST, EntityType.GHAST, EntityType.WITHER_SKELETON,
-              EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON,
-              EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN }
+        // Nether Horn triệu hồi player-bot thật của plugin, không dùng mob vanilla.
+        // Các bot này chạy chung vòng AI PvP, di chuyển, nhảy, chọn vũ khí và tìm mục tiêu.
+        String[] roles = switch (waveNumber) {
+            case 0 -> new String[] {"GHAST", "GHAST", "BLAZE", "BLAZE", "KNIGHT",
+                "KNIGHT", "PIGLIN", "PIGLIN", "PIGLIN", "PIGLIN"};
+            case 1 -> new String[] {"GHAST", "GHAST", "BLAZE", "BLAZE", "BLAZE",
+                "BLAZE", "PIGLIN", "PIGLIN", "PIGLIN", "PIGLIN"};
+            default -> new String[] {"GHAST", "GHAST", "KNIGHT", "KNIGHT", "KNIGHT",
+                "KNIGHT", "PIGLIN", "PIGLIN", "PIGLIN", "PIGLIN"};
         };
-        EntityType[] wave = waves[Math.max(0, Math.min(waveNumber, waves.length - 1))];
+
+        UUID ownerId = owner.getUniqueId();
+        settings.computeIfAbsent(ownerId, ignored -> new Settings(plugin));
         int available = MAX_BOTS - activeBotCount();
         int spawned = 0;
-
-        for (int i = 0; i < Math.min(wave.length, available); i++) {
-            double angle = (Math.PI * 2.0 * i) / wave.length;
-            double radius = wave[i] == EntityType.GHAST ? 4.0 : 2.0;
-            Location spawnAt = center.clone().add(Math.cos(angle) * radius,
-                wave[i] == EntityType.GHAST ? 4.0 : 1.0, Math.sin(angle) * radius);
+        for (int i = 0; i < Math.min(roles.length, available); i++) {
+            double angle = (Math.PI * 2.0 * i) / roles.length;
+            double radius = 2.0 + (i % 2) * 1.1;
+            Location spawnAt = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
             if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
-            if (!spawnAt.getBlock().isPassable() && wave[i] != EntityType.GHAST)
-                spawnAt = center.clone().add(0, 1, 0);
-            final Location targetOrigin = spawnAt.clone();
+            if (!spawnAt.getBlock().isPassable() || !spawnAt.clone().add(0, 1, 0).getBlock().isPassable())
+                spawnAt = center.clone().add(0, 0, 2 + i * 0.15);
+            if (!spawnAt.getBlock().isPassable() || !spawnAt.clone().add(0, 1, 0).getBlock().isPassable()) continue;
 
-            Entity raw = world.spawnEntity(spawnAt, wave[i]);
-            if (!(raw instanceof Mob mob)) {
-                raw.remove();
-                continue;
+            Bot bot = new Bot();
+            bot.owner = ownerId;
+            bot.team = Team.BLUE;
+            bot.level = Level.HARD;
+            bot.techLevel = Level.HARD;
+            bot.gear = roles[i].equals("PIGLIN") ? Gear.IRON : Gear.NETHERITE;
+            bot.sword = bot.gear.sword;
+            bot.bow = roles[i].equals("GHAST") || roles[i].equals("BLAZE");
+            bot.apples = 2;
+            bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
+            String botName = "N" + UUID.randomUUID().toString().replace("-", "").substring(0, 7);
+            bot.fake = FakeBot.spawn(botName, spawnAt, owner);
+            bot.mob = bot.fake.player();
+            bots.put(bot.mob.getUniqueId(), bot);
+
+            bot.mob.setGameMode(GameMode.SURVIVAL);
+            bot.mob.getInventory().clear();
+            bot.mob.playerListName(text("[NETHER] " + botName, NamedTextColor.RED));
+            bot.mob.setDisplayName("§c" + roles[i] + " " + botName);
+            bot.mob.setCustomName("§c" + roles[i] + " " + botName);
+            bot.mob.setCustomNameVisible(true);
+
+            var equipment = bot.mob.getEquipment();
+            if (roles[i].equals("PIGLIN")) {
+                equipment.setHelmet(new ItemStack(Material.GOLDEN_HELMET));
+                equipment.setChestplate(new ItemStack(Material.GOLDEN_CHESTPLATE));
+                equipment.setLeggings(new ItemStack(Material.GOLDEN_LEGGINGS));
+                equipment.setBoots(new ItemStack(Material.GOLDEN_BOOTS));
+            } else if (roles[i].equals("KNIGHT")) {
+                wear(bot);
+                equipment.setItemInOffHand(new ItemStack(Material.SHIELD));
+            } else {
+                equipment.setHelmet(new ItemStack(Material.CHAINMAIL_HELMET));
+                equipment.setChestplate(new ItemStack(Material.CHAINMAIL_CHESTPLATE));
+                equipment.setLeggings(new ItemStack(Material.CHAINMAIL_LEGGINGS));
+                equipment.setBoots(new ItemStack(Material.CHAINMAIL_BOOTS));
             }
-
-            UUID id = mob.getUniqueId();
-            netherArmy.put(id, mob);
-            netherArmyOwners.put(id, owner.getUniqueId());
-            mob.setPersistent(false);
-            mob.setRemoveWhenFarAway(true);
-            mob.setCustomName(switch (wave[i]) {
-                case GHAST -> "§cNether Ghast";
-                case BLAZE -> "§6Nether Blaze";
-                case WITHER_SKELETON -> "§8Nether Knight";
-                default -> "§dNether Raider";
-            });
-            mob.setCustomNameVisible(true);
-
-            Player target = getServer().getOnlinePlayers().stream()
-                .filter(p -> p.isOnline() && !p.getUniqueId().equals(owner.getUniqueId()))
-                .filter(p -> p.getWorld().equals(world))
-                .filter(p -> p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR)
-                .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(targetOrigin)))
-                .orElse(null);
-            if (target != null) mob.setTarget(target);
+            equipment.setItemInMainHand(new ItemStack(bot.sword));
+            if (bot.bow) {
+                bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
+                bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
+            }
             spawned++;
         }
 
         if (spawned > 0) {
-            world.playSound(center, Sound.ENTITY_GHAST_AMBIENT, 0.8f, 1.1f);
-            owner.sendMessage("§eĐợt " + (waveNumber + 1) + "/3: §f+" + spawned + " quân Nether.");
+            world.playSound(center, Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 0.7f);
+            owner.sendMessage("§eĐợt " + (waveNumber + 1) + "/3: §f+" + spawned
+                + " player-bot Nether. Đã kích hoạt AI chiến đấu của /bot.");
         }
         return spawned;
-    }
-
-    @EventHandler
-    public void onNetherArmyDeath(EntityDeathEvent event) {
-        UUID id = event.getEntity().getUniqueId();
-        netherArmy.remove(id);
-        netherArmyOwners.remove(id);
-    }
-
-    @EventHandler
-    public void onNetherArmyTarget(EntityTargetLivingEntityEvent event) {
-        UUID ownerId = netherArmyOwners.get(event.getEntity().getUniqueId());
-        if (ownerId != null && event.getTarget() != null
-                && ownerId.equals(event.getTarget().getUniqueId())) event.setCancelled(true);
-    }
-
-    private void clearNetherArmy(UUID ownerId) {
-        for (var entry : new ArrayList<>(netherArmy.entrySet())) {
-            if (ownerId == null || ownerId.equals(netherArmyOwners.get(entry.getKey()))) {
-                entry.getValue().remove();
-                netherArmy.remove(entry.getKey());
-                netherArmyOwners.remove(entry.getKey());
-            }
-        }
     }
 
     private Team teamOf(Entity e) {
@@ -418,6 +410,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bot.mob.getWorld().getUID(), ignored -> new ArrayList<>(bot.mob.getWorld().getLivingEntities()));
         for (LivingEntity e : candidates) {
             if (e.equals(bot.mob) || e.isDead()) continue;
+            if (bot.owner != null && bot.owner.equals(e.getUniqueId())) continue;
             if (bossPlayer != null && e.getUniqueId().equals(bossPlayer)) continue;
             Team t = teamOf(e);
             boolean revenge = setting("revengeMode") && e.getUniqueId().equals(bot.revenge);
