@@ -133,7 +133,7 @@ public final class KzdtnPanelScreen extends Screen {
         int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
         int cardHeight = 112;
         boolean controlPage = selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS") || selectedCategory.equals("HORNS");
-        int cardTop = controlPage ? 174 : 104;
+        int cardTop = selectedCategory.equals("HORNS") ? 188 : (controlPage ? 174 : 104);
         if (selectedCategory.equals("BOTS")) {
             addRenderableWidget(Button.builder(Component.literal("＋ Spawn 1 bot"), button -> KzdtnClient.send("botspawn"))
                 .bounds(contentX, 104, 130, 22).build());
@@ -237,15 +237,16 @@ public final class KzdtnPanelScreen extends Screen {
             double tps = latestState.has("tps") ? latestState.get("tps").getAsDouble() : 0.0;
             int online = latestState.has("onlinePlayers") ? latestState.get("onlinePlayers").getAsInt() : 0;
             int enabled = latestState.has("enabledCount") ? latestState.get("enabledCount").getAsInt() : 0;
-            graphics.drawString(font, String.format(Locale.ROOT, "TPS %.1f     ONLINE %d     MODULES %d",
-                tps, online, enabled), contentX, 90, 0xFFBBA2FF, false);
+            int bots = latestState.has("botCount") ? latestState.get("botCount").getAsInt() : 0;
+            graphics.drawString(font, String.format(Locale.ROOT, "TPS %.1f     ONLINE %d     MODULES %d     BOTS %d/200",
+                tps, online, enabled, bots), contentX, 90, 0xFFBBA2FF, false);
 
             int contentWidth = width - contentX - 22;
             int gap = 12;
             int columns = contentWidth >= 720 ? 2 : 1;
             int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
             int cardHeight = 112;
-            int cardTop = (selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS") || selectedCategory.equals("HORNS")) ? 174 : 104;
+            int cardTop = selectedCategory.equals("HORNS") ? 188 : ((selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS")) ? 174 : 104);
             int pageSize = 6;
             int start = page * pageSize;
             int end = Math.min(visibleFeatures.size(), start + pageSize);
