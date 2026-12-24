@@ -240,6 +240,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             caller.sendActionBar(text("Đội " + selectedTeam.name + " không có bot ở thế giới này.", NamedTextColor.RED));
             return;
         }
+        if (members.stream().allMatch(bot -> bot.formationTarget != null)) {
+            members.forEach(bot -> bot.formationTarget = null);
+            caller.sendActionBar(text("Đội " + selectedTeam.name + " đã giải tán đội hình.", selectedTeam.text));
+            return;
+        }
         Location center = caller.getLocation().clone();
         Vector forward = center.getDirection().setY(0);
         if (forward.lengthSquared() < 0.001) forward = new Vector(0, 0, 1);
