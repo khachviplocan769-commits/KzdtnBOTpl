@@ -798,11 +798,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(row("Formation · Kèn kích hoạt: " + bots.formationSetting("horn"),
                 "Chọn Formation Horn riêng hoặc dùng Goat Horn vanilla để tập hợp (khi chọn Goat Horn, chức năng tàng hình/mặc giáp tạm nhường chỗ).",
                 () -> p.sendMessage(text("Kèn tập hợp: " + bots.cycleFormationSetting("horn"), NamedTextColor.GOLD))));
-            list.add(row("Nhận Formation Horn", "Kèn riêng để tập hợp toàn bộ bot cùng team ở thế giới hiện tại.",
-                () -> {
-                    if (smp.give(p, "formation_horn")) p.sendMessage(text("Đã nhận Formation Horn.", NamedTextColor.GREEN));
-                    else p.sendMessage(text("Không thể cấp Formation Horn.", NamedTextColor.RED));
-                }));
             return list;
         }
         if (v.cat == Cat.DIMENSIONS) {
@@ -865,7 +860,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     
     private Row orbitalRow(Player player, String name, Material iconMaterial, String itemId, String info) {
         return new Row(icon("item/" + iconMaterial.name().toLowerCase(), name, NamedTextColor.GOLD),
-            info + " Nhấn để nhận cần câu chức năng.",
+            info + " Nhấn để nhận vật phẩm chức năng.",
             () -> {
                 Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL : Feature.HORN;
                 if (!on(requiredFeature)) {
