@@ -38,10 +38,10 @@ jobs:
           gradle-version: '9.2.0'
 
       - name: Build plugin
-        run: gradle --no-daemon clean jar resourcePackZip --stacktrace
+        run: gradle --no-daemon clean jar --stacktrace
 
       - name: Verify JAR exists
-        run: test -s build/libs/KzdtnBOTpl.jar && test -s build/distributions/KzdtnBOTpl-ResourcePack.zip
+        run: test -s build/libs/KzdtnBOTpl.jar
 
       - name: Run Paper smoke test
         env:
@@ -55,7 +55,6 @@ jobs:
           name: KzdtnBOTpl-java25
           path: |
             build/libs/KzdtnBOTpl.jar
-            build/distributions/KzdtnBOTpl-ResourcePack.zip
           if-no-files-found: error
           retention-days: 14
 
