@@ -57,7 +57,6 @@ final class SmpModule implements Listener {
     private final Map<UUID, Long> abilityCooldowns
         = new HashMap<>();
     private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
-    private final Map<UUID, Long> unusedCooldownSentinel = new HashMap<>();
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
