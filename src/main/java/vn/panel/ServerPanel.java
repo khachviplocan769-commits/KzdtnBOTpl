@@ -541,6 +541,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 sender.sendMessage("§aĐã cấp Horn cho " + given + " người chơi.");
             }
             case "summon" -> {
+                if (!on(Feature.HORN)) { sender.sendMessage("§cHorn đang tắt trong /panel > Horns."); return true; }
                 if (!(sender instanceof Player player)) { sender.sendMessage("§cLệnh này chỉ dùng trong game."); return true; }
                 if (args.length != 2) return false;
                 int type = switch (args[1].toLowerCase(Locale.ROOT)) {
