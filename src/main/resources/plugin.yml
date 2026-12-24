@@ -4,8 +4,8 @@ main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
   panel:
-    description: Tạo link đăng nhập Web Panel
-    usage: /panel link
+    description: Mở KzdtnBOTpl Custom Book Panel
+    usage: /panel [cat|search|toggle|value]
     aliases: [sp]
     permission: panel.admin
   team:
