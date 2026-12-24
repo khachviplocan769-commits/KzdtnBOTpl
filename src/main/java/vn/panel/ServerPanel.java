@@ -646,7 +646,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private void openBookPanel(Player player) {
         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
         List<Row> list = rows(player, view);
-        final int perPage = 5;
+        final int perPage = 3;
         int pages = Math.max(1, (list.size() + perPage - 1) / perPage);
         view.page = Math.max(0, Math.min(view.page, pages - 1));
 
@@ -669,6 +669,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         page = page.append(Component.newline()).append(Component.text("────────────────────\n", NamedTextColor.DARK_GRAY));
 
+        if (list.isEmpty()) {
+            page = page.append(Component.text("Không có mục nào khớp bộ lọc hiện tại.\\n", NamedTextColor.GRAY))
+                .append(Component.text("Dùng TÌM KIẾM để nhập từ khóa hoặc chọn TẤT CẢ để xem lại.\\n", NamedTextColor.DARK_GRAY));
+        }
         int start = view.page * perPage;
         for (int i = start; i < Math.min(list.size(), start + perPage); i++) {
             Row row = list.get(i);
