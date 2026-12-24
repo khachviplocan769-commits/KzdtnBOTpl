@@ -47,17 +47,8 @@ bot:
   bunnyHopMode: "ON"
   attackRange: 3.0
 
-# Cấu hình kỹ năng Unstable SMP
+# Cấu hình vật phẩm và Horn của SMP
 unstable:
-  orbitals:
-    # Orbital Rings mặc định 500 TNT, có thể chỉnh từ 100 đến 1.000 trong Panel.
-    tnt-count: 500
-    ring-count: 20
-    # Số TNT tạo mỗi tick; giảm giá trị này nếu server yếu.
-    spawn-per-tick: 40
-    patterns:
-      nuke: RINGS
-      stab: ORIGINAL
   rods:
     # Rain Rod mặc định tạo mưa trong 10 phút.
     rain-duration-seconds: 600
