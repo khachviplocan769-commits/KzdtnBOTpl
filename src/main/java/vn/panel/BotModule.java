@@ -1545,7 +1545,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             new Entry("Bảo vệ Boss: " + (protectBoss ? "BẬT" : "TẮT"), "Bot tự phản công người tấn công Boss", () -> protectBoss = !protectBoss),
             new Entry("Mục tiêu Boss: " + (target == null ? "Không có" : target.getName()), "Bấm để chọn mục tiêu online tiếp theo", () -> {
                 if (bossPlayer == null) return;
-                List<Player> online = getServer().getOnlinePlayers().stream()
+                List<? extends Player> online = getServer().getOnlinePlayers().stream()
                     .filter(player -> !player.getUniqueId().equals(bossPlayer)).toList();
                 if (online.isEmpty()) { bossTarget = null; return; }
                 int current = -1;
