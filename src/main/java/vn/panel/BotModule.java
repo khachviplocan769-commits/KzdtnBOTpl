@@ -411,7 +411,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         plugin.getConfig().set(path, values[(index + 1) % values.length]);
     }
 
-    // 1: mỗi bot có mini portal; 2: cổng lớn trên cao + Ghast cưỡi; 3: kết hợp cả hai.
+    // 1: mỗi bot có cổng Nether riêng và bước ra; 2: cổng lớn trên cao + Ghast cưỡi; 3: kết hợp cả hai.
     void summonNetherArmy(Player owner, int hornType) {
         summonNetherArmy(owner, hornType, null, 0);
     }
@@ -579,8 +579,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int spawned = 0;
         for (int i = 0; i < Math.min(Math.min(roles.length, available), waveLimit); i++) {
             // Cho bot bước ra phía trước mặt cổng, tỏa thành hàng thay vì spawn vòng quanh chủ.
-            double lane = ((i % 5) - 2) * spawnSpread;
-            double depth = 1.0 + (i / 5) * spawnSpread * 1.18;
+            // Khi mỗi bot có cổng riêng, giãn cổng đủ rộng để khung obsidian
+            // không đè lên nhau; các đợt sau dùng hàng sâu hơn.
+            double lane = ((i % 5) - 2) * (miniPortals ? 4.5 : spawnSpread);
+            double depth = miniPortals
+                ? 3.0 + (waveNumber * 2 + i / 5) * 4.5
+                : 1.0 + (i / 5) * spawnSpread * 1.18;
             Location spawnAt = center.clone().add(forward.clone().multiply(depth))
                 .add(right.clone().multiply(lane)).add(0, 0.05, 0);
             if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
