@@ -4,7 +4,7 @@ main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
   panel:
-    description: Mở KzdtnBOTpl Homebase Dialog Panel
+    description: Mở KzdtnBOTpl in-game panel (cần Fabric Client Mod)
     usage: /panel [home|cat|search|filter|toggle|value|favorite|page]
     aliases: [sp]
     permission: panel.admin
