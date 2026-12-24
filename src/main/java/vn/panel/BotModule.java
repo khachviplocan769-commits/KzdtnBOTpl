@@ -120,6 +120,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int thinkOffset;
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
         ItemStack head, shirt;
+        boolean netherUnit;
             }
 
     private static final int MAX_BOTS = 200;
@@ -240,6 +241,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
             Bot bot = new Bot();
             bot.owner = ownerId;
+            bot.netherUnit = true;
             bot.team = Team.BLUE;
             bot.level = Level.HARD;
             bot.techLevel = Level.HARD;
@@ -289,6 +291,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 + " player-bot Nether. Đã kích hoạt AI chiến đấu của /bot.");
         }
         return spawned;
+    }
+
+    private void clearNetherArmy(UUID ownerId) {
+        for (Bot bot : new ArrayList<>(bots.values())) {
+            if (bot.netherUnit && (ownerId == null || ownerId.equals(bot.owner))) delete(bot);
+        }
+        for (var entry : new ArrayList<>(netherArmy.entrySet())) {
+            if (ownerId == null || ownerId.equals(netherArmyOwners.get(entry.getKey()))) {
+                entry.getValue().remove();
+                netherArmy.remove(entry.getKey());
+                netherArmyOwners.remove(entry.getKey());
+            }
+        }
     }
 
     private Team teamOf(Entity e) {
