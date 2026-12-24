@@ -42,7 +42,6 @@ say "kz mass_spawn 2 randomgear" 2
 say "kz list" 8
 say "kz list" 20
 say "kz list" 2
-say "panel link" 2
 say "kz kill all" 3
 say "stop" 1
 wait "$PID" || true
@@ -50,4 +49,3 @@ wait "$PID" || true
 cat log.txt
 ! grep -E 'Exception|Error occurred|Could not pass event|UnsupportedClassVersionError|NoSuchMethodError|NoClassDefFoundError' log.txt
 grep -q 'Bot đang hoạt động:' log.txt
-grep -q '?code=' log.txt

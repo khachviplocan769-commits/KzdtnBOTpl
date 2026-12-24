@@ -4,8 +4,8 @@ main: vn.panel.ServerPanel
 api-version: '1.21'
 commands:
   panel:
-    description: Mở menu quản trị hoặc tạo link Web Panel
-    usage: /panel [link|search <từ khóa>|clear]
+    description: Mở menu quản trị
+    usage: /panel [search <từ khóa>|clear]
     aliases: [sp]
     permission: panel.admin
   team:

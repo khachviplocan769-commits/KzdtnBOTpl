@@ -220,7 +220,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
-    private WebPanelServer webPanel;
 
     @Override
     public void onEnable() {
@@ -243,7 +242,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getCommand("kzitem").setExecutor(this);
         getCommand("kzitem").setTabCompleter(this);
         if (getCommand("announce") != null) getCommand("announce").setExecutor(this);
-        getConfig().addDefault("web-panel.enabled", true);
         getConfig().addDefault("itemRules.storageBlocked", List.of("DIAMOND", "NETHERITE_INGOT", "NETHERITE_SCRAP"));
         getConfig().addDefault("itemRules.banned", List.of());
         getConfig().addDefault("itemRules.maxBookPages", 50);
@@ -277,59 +275,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
         smp.modeChanged();
-        webPanel = new WebPanelServer(this);
-        webPanel.start();
-    }
-
-    String webPanelStateJson() {
-        StringBuilder json = new StringBuilder("{");
-        json.append("\"tps\":").append(String.format(Locale.US, "%.2f", Math.min(20.0, getServer().getTPS()[0])));
-        json.append(",\"onlinePlayers\":").append(getServer().getOnlinePlayers().size());
-        int enabled = (int) Arrays.stream(Feature.values()).filter(this::on).count();
-        json.append(",\"enabledCount\":").append(enabled).append(",\"features\":[");
-        boolean first = true;
-        for (Feature feature : Feature.values()) {
-            if (!first) json.append(',');
-            first = false;
-            json.append("{\"id\":\"").append(jsonEscape(feature.name()))
-                .append("\",\"title\":\"").append(jsonEscape(feature.title))
-                .append("\",\"description\":\"").append(jsonEscape(feature.info))
-                .append("\",\"category\":\"").append(feature.cat.name())
-                .append("\",\"icon\":\"⚡\",\"enabled\":").append(on(feature))
-                .append(",\"starred\":false}");
-        }
-        return json.append("]}").toString();
-    }
-
-    String webPanelTpsJson() {
-        return "{\"tps\":" + String.format(Locale.US, "%.2f", Math.min(20.0, getServer().getTPS()[0]))
-            + ",\"onlinePlayers\":" + getServer().getOnlinePlayers().size() + "}";
-    }
-
-    boolean webPanelToggle(String id) {
-        try {
-            Feature feature = Feature.valueOf(id.toUpperCase(Locale.ROOT));
-            toggle(feature);
-            return true;
-        } catch (IllegalArgumentException exception) {
-            return false;
-        }
-    }
-
-    void webPanelReload() {
-        reloadConfig();
-        registerCustomRecipes();
-        if (smp != null) smp.modeChanged();
-    }
-
-    private static String jsonEscape(String value) {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"")
-            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
     }
 
     @Override
     public void onDisable() {
-        if (webPanel != null) webPanel.stop();
         if (!doubleEnderInventories.isEmpty()) {
             doubleEnderInventories.forEach((id, inv) ->
                 getConfig().set("playerData.doubleEnder." + id, Arrays.asList(inv.getContents())));
@@ -563,19 +512,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     private boolean handlePanelCommand(org.bukkit.command.CommandSender sender, String[] args) {
         String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
-        if (sub.equals("link")) {
-            if (webPanel == null || !webPanel.isRunning()) {
-                sender.sendMessage("§cWeb Panel chưa chạy. Kiểm tra console, web-panel.enabled và kz-server.properties.");
-                return true;
-            }
-            String link = webPanel.createLinkCode();
-            sender.sendMessage("§6[KzdtnBOTpl] §eLink đăng nhập Web Panel (mã dùng một lần, hết hạn sau 90 giây):");
-            sender.sendMessage("§b" + link);
-            sender.sendMessage("§7Nếu host là 127.0.0.1, hãy mở link trên chính máy chạy Minecraft.");
-            return true;
-        }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage("Console chỉ dùng được: /panel link");
+            sender.sendMessage("Lệnh này chỉ dùng trong game.");
             return true;
         }
         View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
@@ -729,7 +667,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return List.of();
         }
         if (command.getName().equalsIgnoreCase("panel")) {
-            return args.length != 1 ? List.of() : List.of("link", "search", "clear").stream()
+            return args.length != 1 ? List.of() : List.of("search", "clear").stream()
                 .filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (!command.getName().equalsIgnoreCase("kzitem")) return List.of();

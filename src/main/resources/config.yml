@@ -1,7 +1,3 @@
-web-panel:
-  enabled: true
-  # Địa chỉ, cổng và link công khai chỉnh trong plugins/KzdtnBOTpl/kz-server.properties
-
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:
