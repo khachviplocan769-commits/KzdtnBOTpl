@@ -18,13 +18,16 @@ final class KitManager {
     private final JavaPlugin plugin;
     private final File folder;
     private final File jsFolder;
+    private final File importedFolder;
 
     KitManager(JavaPlugin plugin) {
         this.plugin = plugin;
         this.folder = new File(plugin.getDataFolder(), "kits");
         this.jsFolder = new File(plugin.getDataFolder(), "Kz_kits");
+        this.importedFolder = new File(plugin.getDataFolder(), "VexBot_kits");
         createFolder(plugin, folder);
         createFolder(plugin, jsFolder);
+        createFolder(plugin, importedFolder);
         if (!new File(jsFolder, "NetherKnight.js").exists()) {
             plugin.saveResource("Kz_kits/NetherKnight.js", false);
         }
@@ -64,6 +67,8 @@ final class KitManager {
         File legacy, script;
         try { legacy = file(name); script = jsFile(name); }
         catch (IllegalArgumentException ex) { return false; }
+        File imported = importedFile(name);
+        if (imported.isFile()) return giveImported(imported, inventory);
         if (script.isFile()) {
             try {
                 JsonObject data = readScriptKit(script);
@@ -119,11 +124,27 @@ final class KitManager {
         File[] jsFiles = jsFolder.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".js"));
         if (yamlFiles != null) for (File f : yamlFiles) result.add(f.getName().substring(0, f.getName().length() - 4));
         if (jsFiles != null) for (File f : jsFiles) result.add(f.getName().substring(0, f.getName().length() - 3));
+        File[] importedFiles = importedFolder.listFiles((dir, name) -> {
+            String n = name.toLowerCase(Locale.ROOT);
+            return n.endsWith(".yml") || n.endsWith(".yaml") || n.endsWith(".js");
+        });
+        if (importedFiles != null) for (File f : importedFiles) {
+            String n = f.getName(); int dot = n.lastIndexOf('.');
+            if (dot > 0) result.add(n.substring(0, dot));
+        }
         return new ArrayList<>(result);
     }
 
     String id(String name) {
         try {
+            File imported = importedFile(name);
+            if (imported.isFile()) {
+                if (imported.getName().endsWith(".js")) {
+                    JsonElement id = readScriptKit(imported).get("id");
+                    return id == null || id.isJsonNull() ? null : id.getAsString();
+                }
+                return YamlConfiguration.loadConfiguration(imported).getString("id");
+            }
             File script = jsFile(name);
             if (script.isFile()) {
                 JsonElement id = readScriptKit(script).get("id");
@@ -155,6 +176,40 @@ final class KitManager {
     private static void createFolder(JavaPlugin plugin, File directory) {
         if (!directory.exists() && !directory.mkdirs())
             plugin.getLogger().severe("Không thể tạo thư mục: " + directory.getAbsolutePath());
+    }
+
+    private File importedFile(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9_-]{1,32}")) throw new IllegalArgumentException("Invalid kit name");
+        for (String extension : List.of(".yml", ".yaml", ".js")) {
+            File candidate = new File(importedFolder, name + extension);
+            if (candidate.isFile()) return candidate;
+        }
+        return new File(importedFolder, name + ".yml");
+    }
+
+    private boolean giveImported(File source, PlayerInventory inventory) {
+        try {
+            if (source.length() > 1024 * 1024) throw new IOException("File kit vượt quá 1 MB");
+            if (source.getName().endsWith(".js")) {
+                JsonObject data = readScriptKit(source);
+                inventory.setStorageContents(readJsonStorage(data.getAsJsonArray("storage")));
+                inventory.setArmorContents(readJsonArmor(data.getAsJsonObject("armor")));
+                inventory.setItemInOffHand(readJsonItem(data.get("offhand")));
+                return true;
+            }
+            YamlConfiguration yaml = YamlConfiguration.loadConfiguration(source);
+            List<?> storage = yaml.getList("storage");
+            if (storage == null) storage = yaml.getList("inventory");
+            if (storage == null) throw new IOException("Không có storage/inventory được hỗ trợ");
+            inventory.setStorageContents(readItems(storage, 36));
+            inventory.setArmorContents(readItems(yaml.getList("armor"), 4));
+            ItemStack offhand = yaml.getItemStack("offhand");
+            inventory.setItemInOffHand(offhand == null ? null : offhand.clone());
+            return true;
+        } catch (Exception ex) {
+            plugin.getLogger().warning("Không thể nhập kit '" + source.getName() + "': " + ex.getMessage());
+            return false;
+        }
     }
 
     private File jsFile(String name) {
