@@ -1816,7 +1816,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 case "settings" -> args.length == 2 ? List.of("list", "count", "team", "level", "gear", "follow", "bow", "autoTarget", "targetPlayers", "targetBots", "targetMobs", "retreat", "attackRange") : List.of("true", "false");
                 case "namepool" -> args.length == 2 ? List.of("list", "add", "remove", "clear") : Collections.emptyList();
                 case "deletekit", "givekit" -> kits.names();
-                case "givekit" -> kits.names();
                 default -> Collections.emptyList();
             };
         }
