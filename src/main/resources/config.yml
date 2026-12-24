@@ -1,5 +1,7 @@
 web-panel:
-  enabled: true
+  # Panel chính chạy trực tiếp trong Minecraft qua Fabric Client Mod.
+  # HTTP panel cũ không được khởi động.
+  enabled: false
   host: "0.0.0.0"
   port: 25031
   # Điền hostname/IP public của PikaMC, ví dụ: "http://ten-server:25031"
