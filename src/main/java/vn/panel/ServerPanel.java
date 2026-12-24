@@ -61,7 +61,8 @@ import org.bukkit.event.enchantment.EnchantItemEvent;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.enchantments.Enchantment;
 
-public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter {
+public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter, org.bukkit.plugin.messaging.PluginMessageListener {
+    private static final String PANEL_CHANNEL = "kzdtnbotpl:panel";
 
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
@@ -228,6 +229,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         villagerItemKey = new NamespacedKey(this, "stored_villager");
         villagerDiscountKey = new NamespacedKey(this, "discounted_villager");
         saveDefaultConfig();
+        getServer().getMessenger().registerOutgoingPluginChannel(this, PANEL_CHANNEL);
+        getServer().getMessenger().registerIncomingPluginChannel(this, PANEL_CHANNEL, this);
         bots = new BotModule(this);
         bots.enable();
         if (getCommand("panel") != null) {
@@ -327,6 +330,115 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private static String jsonEscape(String value) {
         return value.replace("\\", "\\\\").replace("\"", "\\\"")
             .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    private byte[] encodePanelMessage(String message) {
+        byte[] data = message.getBytes(StandardCharsets.UTF_8);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(data.length + 5);
+        int length = data.length;
+        while ((length & 0xFFFFFF80) != 0) {
+            out.write((length & 0x7F) | 0x80);
+            length >>>= 7;
+        }
+        out.write(length);
+        out.writeBytes(data);
+        return out.toByteArray();
+    }
+
+    private String decodePanelMessage(byte[] data) {
+        int length = 0, shift = 0, index = 0, current;
+        do {
+            if (index >= data.length || shift >= 35) throw new IllegalArgumentException("Invalid panel payload");
+            current = data[index++] & 0xFF;
+            length |= (current & 0x7F) << shift;
+            shift += 7;
+        } while ((current & 0x80) != 0);
+        if (length < 0 || length > 32700 || index + length > data.length) throw new IllegalArgumentException("Invalid panel payload length");
+        return new String(data, index, length, StandardCharsets.UTF_8);
+    }
+
+    private void sendPanelState(Player player) {
+        if (player == null || !player.isOnline()) return;
+        player.sendPluginMessage(this, PANEL_CHANNEL, encodePanelMessage(panelClientStateJson(player)));
+    }
+
+    private String panelClientStateJson(Player player) {
+        Set<String> starred = favorites(player);
+        StringBuilder json = new StringBuilder("{");
+        json.append("\"tps\":").append(String.format(Locale.US, "%.2f", Math.min(20.0, getServer().getTPS()[0])));
+        json.append(",\"onlinePlayers\":").append(getServer().getOnlinePlayers().size());
+        json.append(",\"enabledCount\":").append(Arrays.stream(Feature.values()).filter(this::on).count());
+        json.append(",\"features\":[");
+        boolean first = true;
+        for (Feature feature : Feature.values()) {
+            if (!first) json.append(',');
+            first = false;
+            json.append("{\"id\":\"").append(feature.name())
+                .append("\",\"title\":\"").append(jsonEscape(feature.title))
+                .append("\",\"description\":\"").append(jsonEscape(feature.info))
+                .append("\",\"category\":\"").append(feature.cat.name())
+                .append("\",\"enabled\":").append(on(feature))
+                .append(",\"value\":").append(feature.values.length == 0 ? 0 : value(feature))
+                .append(",\"unit\":\"").append(jsonEscape(feature.unit == null ? "" : feature.unit)).append("\"")
+                .append(",\"values\":[");
+            for (int i = 0; i < feature.values.length; i++) {
+                if (i > 0) json.append(',');
+                json.append(feature.values[i]);
+            }
+            json.append("],\"starred\":").append(starred.contains(feature.name())).append('}');
+        }
+        return json.append("]}").toString();
+    }
+
+    @Override
+    public void onPluginMessageReceived(String channel, Player player, byte[] message) {
+        if (!PANEL_CHANNEL.equals(channel) || player == null) return;
+        if (!player.hasPermission("panel.admin")) {
+            player.sendMessage("§cBạn không có quyền điều khiển KzdtnBOTpl Panel.");
+            return;
+        }
+        try {
+            String[] parts = decodePanelMessage(message).split("\\|", 3);
+            String action = parts[0].toLowerCase(Locale.ROOT);
+            switch (action) {
+                case "sync" -> sendPanelState(player);
+                case "toggle" -> {
+                    if (parts.length < 2) return;
+                    Feature feature = Feature.valueOf(parts[1].toUpperCase(Locale.ROOT));
+                    toggle(feature);
+                    sendPanelState(player);
+                }
+                case "value" -> {
+                    if (parts.length < 2) return;
+                    Feature feature = Feature.valueOf(parts[1].toUpperCase(Locale.ROOT));
+                    if (feature.values.length == 0) return;
+                    int current = 0;
+                    while (current < feature.values.length && feature.values[current] != value(feature)) current++;
+                    int next = feature.values[(current + 1) % feature.values.length];
+                    getConfig().set("features." + feature.name() + ".value", next);
+                    saveConfig();
+                    applyNow(feature);
+                    sendPanelState(player);
+                }
+                case "favorite" -> {
+                    if (parts.length < 2) return;
+                    Feature feature = Feature.valueOf(parts[1].toUpperCase(Locale.ROOT));
+                    Set<String> mine = favorites(player);
+                    if (!mine.remove(feature.name())) mine.add(feature.name());
+                    getConfig().set("favorites." + player.getUniqueId(), new ArrayList<>(mine));
+                    saveConfig();
+                    sendPanelState(player);
+                }
+                case "reload" -> {
+                    reloadConfig();
+                    if (smp != null) smp.modeChanged();
+                    sendPanelState(player);
+                }
+                default -> player.sendMessage("§cPanel action không hợp lệ.");
+            }
+        } catch (IllegalArgumentException exception) {
+            player.sendMessage("§cYêu cầu panel không hợp lệ.");
+        }
     }
 
     @Override
