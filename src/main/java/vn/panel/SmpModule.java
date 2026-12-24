@@ -328,11 +328,7 @@ final class SmpModule implements Listener {
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        // Orbital dùng cần câu có độ bền 1: mỗi cần chỉ kích hoạt được đúng một lần.
-        if (id.startsWith("cannon_") && meta instanceof Damageable damageable) {
-            // Fishing rod còn đúng 1 điểm độ bền: hiển thị gần gãy và bị tiêu hao sau lần bắn.
-            damageable.setDamage(Material.FISHING_ROD.getMaxDurability() - 1);
-        }
+        // Orbital rod được tiêu hao thủ công khi thu cần; không làm nó gãy trước callback reel-in.
         String hornName = switch (id) {
             case "formation_horn" -> "Formation Horn";
             case "nether_horn", "nether_horn_war" -> "Nether War Horn";
