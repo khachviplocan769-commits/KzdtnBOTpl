@@ -658,6 +658,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.BOTS) {
             for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click()));
+            list.add(row("Nether · Kit quân triệu hồi: " + bots.netherKitSetting(p),
+                "Chọn kit trong plugins/KzdtnBOTpl/Kz_kits/. Kit được áp dụng cho quân Nether của bạn ở những đợt gọi tiếp theo; chọn mặc định để dùng trang bị theo từng vai trò.",
+                () -> p.sendMessage(text("Kit quân Nether: " + bots.cycleNetherKit(p), NamedTextColor.GOLD))));
             return list;
         }
         if (v.cat == Cat.BOT_TEAMS) {
