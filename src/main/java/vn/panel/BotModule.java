@@ -404,6 +404,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     // 1: mỗi bot có mini portal; 2: cổng lớn trên cao + Ghast cưỡi; 3: kết hợp cả hai.
     void summonNetherArmy(Player owner, int hornType) {
+        summonNetherArmy(owner, hornType, 0);
+    }
+
+    // Null Rod gọi đúng 16 quân tinh nhuệ, vẫn dùng chung giới hạn 200 bot toàn server.
+    void summonNullArmy(Player owner) {
+        summonNetherArmy(owner, 3, 16);
+    }
+
+    private void summonNetherArmy(Player owner, int hornType, int requestedArmy) {
         final int selectedHorn = Math.max(1, Math.min(3, hornType));
         if (MAX_BOTS - activeBotCount() <= 0) {
             owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
@@ -428,9 +437,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final Location portalCenter = skyPortal
             ? buildLargeNetherPortal(portalBase.clone().add(0, portalHeight, 0), right, portalParticles, portalSounds)
             : portalBase.clone().add(0, 1, 0);
-        final int waves = Math.max(1, Math.min(6, plugin.getConfig().getInt("unstable.horn.waves", 3)));
         final int armyPerWave = Math.max(1, Math.min(10, plugin.getConfig().getInt("unstable.horn.army-per-wave", 10)));
-        final int maxArmy = Math.max(1, Math.min(60, plugin.getConfig().getInt("unstable.horn.max-army", 30)));
+        final int waves = requestedArmy > 0
+            ? Math.max(1, Math.min(6, (requestedArmy + armyPerWave - 1) / armyPerWave))
+            : Math.max(1, Math.min(6, plugin.getConfig().getInt("unstable.horn.waves", 3)));
+        final int maxArmy = requestedArmy > 0 ? Math.max(1, Math.min(60, requestedArmy))
+            : Math.max(1, Math.min(60, plugin.getConfig().getInt("unstable.horn.max-army", 30)));
         final int plannedArmy = Math.min(Math.min(maxArmy, waves * armyPerWave), MAX_BOTS - activeBotCount());
         final int riderPercent = Math.max(0, Math.min(100, plugin.getConfig().getInt("unstable.horn.ghast-rider-percent", 20)));
         final int[] ridersRemaining = {skyPortal ? (int) Math.ceil(plannedArmy * riderPercent / 100.0) : 0};
