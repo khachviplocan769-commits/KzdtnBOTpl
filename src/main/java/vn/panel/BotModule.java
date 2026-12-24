@@ -205,8 +205,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             : portalBase.clone().add(0, 1, 0);
         // Mỗi lần gọi tối đa 30 quân (3 đợt x 10); 5% làm tròn lên để đội nhỏ vẫn có kỵ binh.
         final int plannedArmy = Math.min(30, MAX_BOTS - activeBotCount());
+        // 25% quân số là kỵ binh Ghast để dễ nhận ra đội hình cưỡi thú.
         final int[] ridersRemaining = {skyPortal && plannedArmy > 0
-            ? Math.max(1, (int) Math.ceil(plannedArmy * 0.05)) : 0};
+            ? Math.max(1, (int) Math.ceil(plannedArmy * 0.25)) : 0};
         String hornName = selectedHorn == 1 ? "Mini Portal Horn"
             : selectedHorn == 2 ? "Sky Portal Horn" : "Nether War Horn";
         owner.sendMessage("§6" + hornName + " kích hoạt! §5"
@@ -377,7 +378,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
             }
             if (ridersRemaining[0] > 0) {
-                Ghast mount = world.spawn(spawnAt.clone().add(0, 1.8, 0), Ghast.class, ghast -> {
+                // Ghast có hitbox lớn: đặt cao hơn điểm xuất quân để tránh kẹt trong cổng/địa hình.
+                Ghast mount = world.spawn(spawnAt.clone().add(0, 3.0, 0), Ghast.class, ghast -> {
                     ghast.setPersistent(false);
                     ghast.setRemoveWhenFarAway(true);
                     ghast.setCustomNameVisible(false);
@@ -709,9 +711,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
             if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
+            // Kỵ binh đang cưỡi Ghast không được chạy AI đi bộ, tránh input làm rơi khỏi thú.
+            Ghast mount = netherGhastMounts.get(mob.getUniqueId());
+            boolean ridingGhast = mount != null && mount.isValid() && mount.getPassengers().contains(mob);
             // Quản lý trang bị theo chu kỳ, tránh quét túi đồ mỗi tick.
-            if (botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
-            if (movementFrozen) bot.fake.input(0, 0, false, false);
+            if (!ridingGhast && botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
+            if (ridingGhast || movementFrozen) bot.fake.input(0, 0, false, false);
             else if (thinkBudget > 0 && Math.floorMod(botTick + bot.thinkOffset, interval) == 0) {
                 control(bot);
                 thinkBudget--;
