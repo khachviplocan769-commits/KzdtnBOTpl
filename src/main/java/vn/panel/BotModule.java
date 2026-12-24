@@ -229,14 +229,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     void gatherTeam(Player caller) {
         Team team = teamOf(caller);
         if (team == null) team = settings.computeIfAbsent(caller.getUniqueId(), ignored -> new Settings(plugin)).botTeam;
+        final Team selectedTeam = team;
         List<Bot> members = bots.values().stream()
-            .filter(bot -> bot.team == team && bot.mob.isValid() && !bot.mob.isDead()
+            .filter(bot -> bot.team == selectedTeam && bot.mob.isValid() && !bot.mob.isDead()
                 && bot.mob.getWorld().equals(caller.getWorld())
                 && !netherGhastMounts.containsKey(bot.mob.getUniqueId()))
             .sorted(Comparator.comparing(bot -> bot.mob.getUniqueId()))
             .toList();
         if (members.isEmpty()) {
-            caller.sendActionBar(text("Đội " + team.name + " không có bot ở thế giới này.", NamedTextColor.RED));
+            caller.sendActionBar(text("Đội " + selectedTeam.name + " không có bot ở thế giới này.", NamedTextColor.RED));
             return;
         }
         Location center = caller.getLocation().clone();
@@ -264,7 +265,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.formationTarget = target;
             bot.lookTarget = null;
         }
-        caller.sendActionBar(text("Đội " + team.name + " đang tập hợp: " + shape + " · " + members.size() + " bot",
+        caller.sendActionBar(text("Đội " + selectedTeam.name + " đang tập hợp: " + shape + " · " + members.size() + " bot",
             team.text));
     }
 
@@ -1642,6 +1643,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             String smpItem = item.getItemMeta().getPersistentDataContainer().get(
                 new NamespacedKey(plugin, "smp_item"), PersistentDataType.STRING);
             if ("nether_horn".equals(smpItem)) return;
+        }
+        if (useGoatHornForFormation()) {
+            gatherTeam(p);
+            return;
         }
         Team team = teamOf(p);
         boolean armored = !Boolean.TRUE.equals(hornState.get(team));
