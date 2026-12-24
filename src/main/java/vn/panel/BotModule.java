@@ -172,6 +172,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         netherGhastMounts.clear();
     }
 
+    int panelActiveBotCount() { return activeBotCount(); }
+
     private int activeBotCount() {
         netherArmy.entrySet().removeIf(entry -> {
             if (entry.getValue().isValid() && !entry.getValue().isDead()) return false;
