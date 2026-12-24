@@ -64,7 +64,8 @@ import org.bukkit.enchantments.Enchantment;
 public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter {
 
     enum Cat {
-        ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"), BOTS("Bots", "item/player_head"),
+        ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
+        RODS("Rods", "item/fishing_rod"), BOTS("Bots", "item/player_head"),
         BOT_TEAMS("Team Bots", "item/shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
@@ -632,7 +633,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (args.length == 3 && args[0].equalsIgnoreCase("infuse"))
                 return List.of("emerald","ocean","speed","fire","invisibility","thunder","regeneration","frost","feather","haste","strength","heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             if (args.length == 3 && args[0].equalsIgnoreCase("give"))
-                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","rain_rod","null_rod","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
+                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","rain_rod","null_rod","minecart_cannon","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
                     "glitch_blink","glitch_rewind","glitch_swap","glitch_blue_screen","glitch_dash","glitch_xray","glitch_virus","glitch_phase","glitch_clone","glitch_gravity","glitch_freeze","glitch_bounce","glitch_shock","glitch_invisibility","glitch_heal","glitch_firewall","glitch_pull","glitch_push","glitch_silence","glitch_rift","glitch_time_stop",
                     "infuse_emerald","infuse_ocean","infuse_speed","infuse_fire","infuse_invisibility","infuse_thunder","infuse_regeneration","infuse_frost","infuse_feather","infuse_haste","infuse_strength","infuse_heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();
@@ -724,6 +725,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.ORBITALS) {
             list.add(toggleRow(Feature.ORBITAL));
+            list.add(row("Orbital · Số TNT: " + smp.orbitalTntCount(),
+                "Số TNT của đội hình Rings. Chọn 3.200 / 5.000 / 7.500 / 10.000.",
+                () -> p.sendMessage(text("Orbital TNT: " + smp.cycleOrbitalTntCount(), NamedTextColor.GOLD))));
+            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(),
+                "Số vòng TNT đồng tâm, từ 6 đến 40 vòng.",
+                () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), NamedTextColor.GOLD))));
+            list.add(row("Orbital · TNT mỗi tick: " + smp.orbitalSpawnPerTick(),
+                "Giảm/tăng tốc độ tạo TNT để cân bằng hiệu ứng và TPS.",
+                () -> p.sendMessage(text("TNT mỗi tick: " + smp.cycleOrbitalSpawnPerTick(), NamedTextColor.GOLD))));
             list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"),
                 "Bấm để đổi đội hình TNT: Rings, Double Rings, Flower, Original, Even.",
                 () -> {
@@ -744,6 +754,16 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 "Cấp cần câu bắn loạt Wither Skull về phía mục tiêu."));
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog",
                 "Cấp cần câu triệu hồi bầy sói tấn công mục tiêu."));
+            return list;
+        }
+        if (v.cat == Cat.RODS) {
+            list.add(toggleRow(Feature.CUSTOM_ITEMS));
+            list.add(orbitalRow(p, "Rain Rod", Material.FISHING_ROD, "rain_rod",
+                "Kích hoạt mưa trong thời lượng đã cấu hình; một rod dùng một lần."));
+            list.add(orbitalRow(p, "Null Rod", Material.FISHING_ROD, "null_rod",
+                "Mở cổng gọi 16 quân tinh nhuệ; không vượt giới hạn 200 bot toàn server."));
+            list.add(orbitalRow(p, "Minecart Cannon", Material.TNT_MINECART, "minecart_cannon",
+                "Mở 50 cổng và phóng TNT minecart theo đợt; có giới hạn minecart đang hoạt động để giữ TPS."));
             return list;
         }
         if (v.cat == Cat.HORNS) {
@@ -863,7 +883,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return new Row(icon("item/" + iconMaterial.name().toLowerCase(), name, NamedTextColor.GOLD),
             info + " Nhấn để nhận vật phẩm chức năng.",
             () -> {
-                Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL : Feature.HORN;
+                Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL
+                    : (itemId.startsWith("nether_horn") || itemId.equals("formation_horn")) ? Feature.HORN
+                    : Feature.CUSTOM_ITEMS;
                 if (!on(requiredFeature)) {
                     player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước khi nhận vật phẩm.", NamedTextColor.RED));
                     return;
