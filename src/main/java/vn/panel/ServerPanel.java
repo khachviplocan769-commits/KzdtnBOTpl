@@ -64,7 +64,7 @@ import org.bukkit.enchantments.Enchantment;
 public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter {
 
     enum Cat {
-        ORBITALS("Orbitals", "item/lightning_rod"), BOTS("Bots", "item/goat_horn"),
+        ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"), BOTS("Bots", "item/player_head"),
         BOT_TEAMS("Team Bots", "item/shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
@@ -162,7 +162,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         NO_BREAK(Cat.STAFF, Material.BEDROCK, "Cấm phá block", "Trừ OP"),
         NO_PLACE(Cat.STAFF, Material.BRICKS, "Cấm đặt block", "Trừ OP"),
 
-        UNSTABLE(Cat.PLUGINS, Material.FISHING_ROD, "Unstable SMP", "Pháo quỹ đạo: Nuke, Stab, Wither, Dog", "giây", 10, 20, 30, 45, 60),
+        ORBITAL(Cat.ORBITALS, Material.FISHING_ROD, "Orbital", "Nuke, Stab, Wither và Dog; cần câu dùng một lần"),
+        HORN(Cat.HORNS, Material.GOAT_HORN, "Horn", "Nether Army Horn và Formation Horn", "giây", 10, 20, 30, 45, 60),
         BLISS(Cat.PLUGINS, Material.AMETHYST_SHARD, "Bliss SMP", "Gem có nội tại, kỹ năng và năng lượng", "năng lượng/kill", 1, 2, 3, 5),
         GLITCH(Cat.PLUGINS, Material.ECHO_SHARD, "Glitch SMP", "21 Glitch để tìm, cất và kích hoạt", "ô lưu trữ", 1, 3, 5, 7, 9),
         INFUSE(Cat.PLUGINS, Material.BREWING_STAND, "Infuse SMP", "Một ô Primary, một ô Support và Spark", "giây", 5, 10, 15, 20, 30),
@@ -271,7 +272,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (bots != null) bots.disable();
     }
 
-    boolean on(Feature f) { return getConfig().getBoolean("features." + f.name() + ".on"); }
+    boolean on(Feature f) {
+        String path = "features." + f.name() + ".on";
+        if (getConfig().contains(path)) return getConfig().getBoolean(path);
+        // Config cũ dùng chung UNSTABLE; chỉ dùng làm giá trị di trú khi chưa có setting riêng.
+        if (f == Feature.HORN || f == Feature.ORBITAL) return getConfig().getBoolean("features.UNSTABLE.on", false);
+        return false;
+    }
 
     private boolean listedItem(String path, Material material) {
         return getConfig().getStringList(path).stream()
@@ -666,7 +673,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private static final List<Feature> SMP_MODES = List.of(
-        Feature.UNSTABLE, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
+        Feature.ORBITAL, Feature.HORN, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
         Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH, Feature.TRIM, Feature.LEVEL
     );
 
@@ -734,6 +741,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 "Cấp cần câu bắn loạt Wither Skull về phía mục tiêu."));
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog",
                 "Cấp cần câu triệu hồi bầy sói tấn công mục tiêu."));
+            return list;
+        }
+        if (v.cat == Cat.HORNS) {
             list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn",
                 "Mở cổng Nether bằng hiệu ứng và triệu hồi Ghast, Blaze, Wither Skeleton, Piglin."));
 
@@ -784,9 +794,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.BOTS) {
             for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click()));
-            list.add(row("Nether · Kit quân triệu hồi: " + bots.netherKitSetting(p),
-                "Chọn kit trong plugins/KzdtnBOTpl/Kz_kits/. Kit được áp dụng cho quân Nether của bạn ở những đợt gọi tiếp theo; chọn mặc định để dùng trang bị theo từng vai trò.",
-                () -> p.sendMessage(text("Kit quân Nether: " + bots.cycleNetherKit(p), NamedTextColor.GOLD))));
             return list;
         }
         if (v.cat == Cat.BOT_TEAMS) {
