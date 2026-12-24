@@ -257,7 +257,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (commandedTarget != null && commandedTarget.isOnline()
                 && commandedTarget.getWorld().equals(bot.mob.getWorld())
                 && !commandedTarget.getUniqueId().equals(bossPlayer)
-                && teamOf(commandedTarget) != bot.team
                 && !(setting("ignoreCreative") && (commandedTarget.getGameMode() == GameMode.CREATIVE
                     || commandedTarget.getGameMode() == GameMode.SPECTATOR))) return commandedTarget;
         LivingEntity best = null;
@@ -333,15 +332,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             } else {
                 faceLocation(bot, destination);
                 walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), true);
-                return;
-            }
-        }
-        Player master = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
-        if (master != null && master.isOnline() && master.getWorld().equals(mob.getWorld())) {
-            double masterDistance = mob.getLocation().distanceSquared(master.getLocation());
-            if (masterDistance > 16) {
-                face(bot, master);
-                walk(bot, 1f, 0f, false, masterDistance > 100);
                 return;
             }
         }
@@ -1016,7 +1006,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (attacker instanceof Projectile pr && pr.getShooter() instanceof Entity s) attacker = s;
         if (attacker.equals(e.getEntity())) return;
         Team a = teamOf(attacker), b = teamOf(e.getEntity());
-        if (a != null && a == b && !friendlyFire) { e.setCancelled(true); return; }
+        boolean commandedBossTarget = bots.containsKey(attacker.getUniqueId())
+                && bossTarget != null && bossTarget.equals(e.getEntity().getUniqueId());
+        if (a != null && a == b && !friendlyFire && !commandedBossTarget) { e.setCancelled(true); return; }
+        if (protectBoss && bossPlayer != null && bossPlayer.equals(e.getEntity().getUniqueId())
+                && attacker instanceof LivingEntity && !attacker.getUniqueId().equals(bossPlayer)) {
+            for (Bot guardBot : bots.values()) {
+                if (guardBot.mob.getWorld().equals(e.getEntity().getWorld())
+                        && guardBot.mob.getLocation().distanceSquared(e.getEntity().getLocation()) <= 48 * 48) {
+                    guardBot.revenge = attacker.getUniqueId();
+                    guardBot.seen = guardBot.level.reaction;
+                }
+            }
+        }
         Bot attackingBot = bots.get(attacker.getUniqueId());
         if (attackingBot != null && e.getEntity() instanceof LivingEntity hit
                 && hasTechnique(attackingBot, Technique.STUN_SLAM) && attackingBot.maceEnabled
