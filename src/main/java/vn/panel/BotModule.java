@@ -652,7 +652,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return spawned;
     }
 
-    private void clearNetherArmy(UUID ownerId) {
+    void clearNetherArmy(UUID ownerId) {
         for (Bot bot : new ArrayList<>(bots.values())) {
             if (bot.netherUnit && (ownerId == null || ownerId.equals(bot.owner))) delete(bot);
         }
