@@ -38,27 +38,52 @@ final class KitManager {
     }
 
     private void migrateLegacyKits() {
-        File legacy = new File(plugin.getDataFolder(), "kits");
-        File[] files = legacy.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".yml"));
-        if (files == null) return;
-        for (File old : files) {
-            String name = old.getName().substring(0, old.getName().length() - 4);
-            try {
-                org.bukkit.configuration.file.YamlConfiguration yaml =
-                    org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(old);
-                JsonObject data = new JsonObject();
-                data.addProperty("id", yaml.getString("id", UUID.randomUUID().toString()));
-                data.add("storage", itemsToJson(yaml.getList("storage"), 36));
-                data.add("armor", armorToJson(yaml.getList("armor")));
-                data.add("offhand", itemToJson(yaml.getItemStack("offhand")));
-                data.add("icon", itemToJson(yaml.getItemStack("icon")));
-                File target = jsFile(name);
-                if (!target.exists()) Files.writeString(target.toPath(), "module.exports = " + GSON.toJson(data) + ";\n", StandardCharsets.UTF_8);
-            } catch (Exception ex) {
-                plugin.getLogger().warning("Không thể chuyển kit cũ '" + old.getName() + "': " + ex.getMessage());
+        File[] legacyDirs = {
+            new File(plugin.getDataFolder(), "kits"),
+            new File(plugin.getDataFolder(), "VexBot_kits")
+        };
+        for (File legacy : legacyDirs) {
+            File[] files = legacy.listFiles((dir, name) -> {
+                String lower = name.toLowerCase(Locale.ROOT);
+                return lower.endsWith(".yml") || lower.endsWith(".yaml") || lower.endsWith(".js");
+            });
+            if (files == null) continue;
+            for (File old : files) {
+                String filename = old.getName();
+                int dot = filename.lastIndexOf('.');
+                if (dot <= 0) continue;
+                String name = filename.substring(0, dot);
+                try {
+                    File target = jsFile(name);
+                    if (target.exists()) {
+                        // Existing Kz_kits file always wins; remove the obsolete duplicate.
+                        old.delete();
+                        continue;
+                    }
+                    if (filename.toLowerCase(Locale.ROOT).endsWith(".js")) {
+                        if (old.length() > MAX_FILE_BYTES) throw new IOException("File vượt quá 1 MB");
+                        JsonObject parsed = readKit(old);
+                        writeKit(target, parsed);
+                    } else {
+                        org.bukkit.configuration.file.YamlConfiguration yaml =
+                            org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(old);
+                        JsonObject data = new JsonObject();
+                        data.addProperty("id", yaml.getString("id", UUID.randomUUID().toString()));
+                        data.add("storage", itemsToJson(yaml.getList("storage") != null
+                            ? yaml.getList("storage") : yaml.getList("inventory"), 36));
+                        data.add("armor", armorToJson(yaml.getList("armor")));
+                        data.add("offhand", itemToJson(yaml.getItemStack("offhand")));
+                        data.add("icon", itemToJson(yaml.getItemStack("icon")));
+                        writeKit(target, data);
+                    }
+                    old.delete();
+                } catch (Exception ex) {
+                    plugin.getLogger().warning("Không thể chuyển kit cũ '" + old.getName() + "': " + ex.getMessage());
+                }
             }
+            File[] remaining = legacy.listFiles();
+            if (remaining != null && remaining.length == 0) legacy.delete();
         }
-        if (files.length > 0) plugin.getLogger().info("Đã chuyển dữ liệu kit cũ sang Kz_kits/*.js (thư mục kits cũ được giữ làm bản dự phòng).");
     }
 
     boolean createFromPlayer(String name, org.bukkit.entity.Player player) throws IOException {
