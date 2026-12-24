@@ -567,7 +567,8 @@ final class SmpModule implements Listener {
                 case "nether_horn_sky" -> 2;
                 default -> 3;
             };
-            bots.summonNetherArmy(p, type);
+            Block aimedBlock = p.getTargetBlockExact(32);
+            bots.summonNetherArmy(p, type, aimedBlock == null ? null : aimedBlock.getLocation());
         }
         if (!oneUseRod) abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
     }
@@ -938,20 +939,68 @@ final class SmpModule implements Listener {
         }
     }
 
+    private void spawnOrbitalStab(Player player, Location target) {
+        World world = target.getWorld();
+        if (world == null) return;
+        int depth = Math.min(48, Math.max(24, orbitalRingCount() * 2));
+        int perTick = Math.max(1, Math.min(20, orbitalSpawnPerTick()));
+        List<Location> column = new ArrayList<>(depth * 5);
+        for (int y = 0; y < depth; y++) {
+            int levelY = 28 - y;
+            column.add(target.clone().add(0, levelY, 0));
+            if (y % 3 == 0) {
+                column.add(target.clone().add(1, levelY, 0));
+                column.add(target.clone().add(-1, levelY, 0));
+                column.add(target.clone().add(0, levelY, 1));
+                column.add(target.clone().add(0, levelY, -1));
+            }
+        }
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int index;
+            @Override public void run() {
+                int spawned = 0;
+                while (index < column.size() && spawned < perTick) {
+                    Location at = column.get(index++);
+                    if (at.getY() < world.getMinHeight() || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
+                    tnt.setFuseTicks(45 + index / perTick);
+                    tnt.setYield(4.0f);
+                    tnt.setSource(player);
+                    spawned++;
+                }
+                if (index >= column.size()) cancel();
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    private void spawnOrbitalWither(Player player, Location target) {
+        World world = target.getWorld();
+        if (world == null) return;
+        Vector forward = target.toVector().subtract(player.getLocation().toVector()).setY(0);
+        if (forward.lengthSquared() < 0.01) forward = player.getLocation().getDirection().setY(0);
+        if (forward.lengthSquared() < 0.01) forward = new Vector(0, 0, 1);
+        forward.normalize();
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        for (int i = -2; i <= 2; i++) {
+            Location spawn = target.clone().add(right.clone().multiply(i * 1.35)).add(0, 22, 0);
+            if (!world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+            WitherSkull skull = world.spawn(spawn, WitherSkull.class);
+            skull.setShooter(player);
+            skull.setCharged(true);
+            Vector aim = target.clone().add(right.clone().multiply(i * 0.25)).subtract(spawn).toVector().normalize();
+            skull.setVelocity(aim.multiply(1.45));
+        }
+    }
+
     private void useCannon(Player p, String type) {
-        Block targetBlock = p.getTargetBlockExact(64);
-        Location target = targetBlock == null ? p.getLocation().add(p.getLocation().getDirection().multiply(24))
-            : targetBlock.getLocation().add(.5, 1, .5);
+        Block targetBlock = p.getTargetBlockExact(96);
+        Location target = targetBlock == null
+            ? p.getEyeLocation().add(p.getEyeLocation().getDirection().multiply(32))
+            : targetBlock.getLocation().add(0.5, 1.0, 0.5);
         switch (type.toLowerCase(Locale.ROOT)) {
             case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 24, 50, 4.0f);
-            case "stab" -> spawnOrbitalTnt(p, target, orbitalPattern("stab"), 30, 35, 5.0f);
-            case "wither" -> {
-                Vector direction = target.toVector().subtract(p.getEyeLocation().toVector()).normalize();
-                for (int i = -1; i <= 1; i++) {
-                    WitherSkull skull = p.launchProjectile(WitherSkull.class);
-                    skull.setVelocity(direction.clone().add(new Vector(i * .08, 0, 0)).multiply(1.6));
-                }
-            }
+            case "stab" -> spawnOrbitalStab(p, target);
+            case "wither" -> spawnOrbitalWither(p, target);
             case "dog" -> {
                 Player victim = p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance)
                     .map(Player.class::cast).filter(t -> !t.equals(p)).findFirst().orElse(null);
