@@ -1214,8 +1214,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         e.setCancelled(true);
         String token = UUID.randomUUID().toString();
         String path = "worldRules.storedVillagers." + token;
-        getConfig().set(path + ".type", villager.getVillagerType().name());
-        getConfig().set(path + ".profession", villager.getProfession().name());
+        getConfig().set(path + ".type", villager.getVillagerType().key().value());
+        getConfig().set(path + ".profession", villager.getProfession().key().value());
         getConfig().set(path + ".level", villager.getVillagerLevel());
         getConfig().set(path + ".experience", villager.getVillagerExperience());
         getConfig().set(path + ".adult", villager.isAdult());
@@ -1680,8 +1680,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                     Location spawn = e.getClickedBlock().getRelative(e.getBlockFace()).getLocation().add(0.5, 0, 0.5);
                     Villager villager = (Villager) spawn.getWorld().spawnEntity(spawn, EntityType.VILLAGER);
                     try {
-                        villager.setVillagerType(Villager.Type.valueOf(data.getString("type", "PLAINS")));
-                        villager.setProfession(Villager.Profession.valueOf(data.getString("profession", "NONE")));
+                        Villager.Type type = org.bukkit.Registry.VILLAGER_TYPE.get(org.bukkit.NamespacedKey.minecraft(
+                            data.getString("type", "plains").toLowerCase(Locale.ROOT)));
+                        if (type != null) villager.setVillagerType(type);
+                        Villager.Profession profession = org.bukkit.Registry.VILLAGER_PROFESSION.get(org.bukkit.NamespacedKey.minecraft(
+                            data.getString("profession", "none").toLowerCase(Locale.ROOT)));
+                        if (profession != null) villager.setProfession(profession);
                         villager.setVillagerLevel(Math.max(1, Math.min(5, data.getInt("level", 1))));
                         villager.setVillagerExperience(data.getInt("experience", 0));
                         if (!data.getBoolean("adult", true)) villager.setBaby();
