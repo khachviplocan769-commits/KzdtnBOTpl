@@ -736,6 +736,20 @@ final class SmpModule implements Listener {
         return next;
     }
 
+    int orbitalSpawnPerTick() {
+        return Math.max(1, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
+    }
+
+    int cycleOrbitalSpawnPerTick() {
+        int[] values = {10, 20, 40, 60, 80};
+        int current = orbitalSpawnPerTick(), index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        int next = values[(index + 1) % values.length];
+        plugin.getConfig().set("unstable.orbitals.spawn-per-tick", next);
+        plugin.saveConfig();
+        return next;
+    }
+
     private List<Vector> orbitalOffsets(String pattern) {
         List<Vector> offsets = new ArrayList<>();
         if ("RINGS".equals(pattern)) {
@@ -792,8 +806,7 @@ final class SmpModule implements Listener {
 
     private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
         List<Vector> offsets = orbitalOffsets(pattern);
-        int perTick = Math.max(1, Math.min(100,
-            plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
+        int perTick = orbitalSpawnPerTick();
         new org.bukkit.scheduler.BukkitRunnable() {
             private int index;
             @Override
