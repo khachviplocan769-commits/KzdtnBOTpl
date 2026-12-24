@@ -1,6 +1,11 @@
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:
+  formation:
+    shape: CIRCLE
+    radius: 8.0
+    spacing: 2.0
+    horn: FORMATION_HORN
   # Giảm tải AI: bot ra quyết định mỗi 2 tick; quét mục tiêu dùng cache 5 tick.
   performance:
     ai-interval-ticks: 2
