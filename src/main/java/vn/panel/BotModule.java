@@ -244,8 +244,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
         final Vector right = new Vector(-forward.getZ(), 0, forward.getX());
         final Location portalBase = owner.getLocation().getBlock().getLocation().add(forward.clone().multiply(3));
-        final boolean miniPortals = selectedHorn == 1 || selectedHorn == 3;
-        final boolean skyPortal = selectedHorn == 2 || selectedHorn == 3;
         final int portalHeight = Math.max(5, Math.min(30, plugin.getConfig().getInt("unstable.horn.portal-height", 10)));
         final boolean miniPortalEffects = plugin.getConfig().getBoolean("unstable.horn.mini-portals", true);
         final boolean portalParticles = plugin.getConfig().getBoolean("unstable.horn.portal-particles", true);
@@ -262,11 +260,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final int riderPercent = Math.max(0, Math.min(100, plugin.getConfig().getInt("unstable.horn.ghast-rider-percent", 20)));
         final int[] ridersRemaining = {skyPortal ? (int) Math.ceil(plannedArmy * riderPercent / 100.0) : 0};
         final int[] armyRemaining = {plannedArmy};
-        final double spawnSpread = Math.max(0.25, Math.min(3.0, plugin.getConfig().getDouble("unstable.horn.spawn-spread", 0.72))) ;
+        final double spawnSpread = Math.max(0.25, Math.min(3.0, plugin.getConfig().getDouble("unstable.horn.spawn-spread", 0.72)));
         String hornName = selectedHorn == 1 ? "Mini Portal Horn"
             : selectedHorn == 2 ? "Sky Portal Horn" : "Nether War Horn";
         owner.sendMessage("§6" + hornName + " kích hoạt! §5"
-            + (skyPortal ? "Cổng Nether lớn mở ở độ cao 10 block. " : "")
+            + (skyPortal ? "Cổng Nether lớn mở ở độ cao " + portalHeight + " block. " : "")
             + (miniPortals ? "Mỗi bot sẽ mở một mini portal riêng. " : "")
             + (ridersRemaining[0] > 0 ? "§d" + riderPercent + "% quân số sẽ cưỡi Ghast. " : "")
             + "§eQuân tràn ra theo " + waves + " đợt (" + plannedArmy + " quân tối đa).");
@@ -305,7 +303,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private Location buildLargeNetherPortal(Location base, Vector right, boolean particles, boolean sounds) {
         World world = base.getWorld();
         if (world == null) return base.clone();
-        // Cổng lớn: khung 6x8, mặt portal 4x6; base đã được nâng đúng 10 block.
+        // Cổng lớn: khung 6x8, mặt portal 4x6; base đã được nâng theo cấu hình.
         for (int u = -1; u <= 4; u++) {
             for (int y = 0; y <= 7; y++) {
                 if (u != -1 && u != 4 && y != 0 && y != 7) continue;
