@@ -22,7 +22,7 @@ public final class KzdtnPanelScreen extends Screen {
     private static final int TEXT = 0xFFF4F5F7;
     private static final int MUTED = 0xFF9BA3B2;
     private static final String[][] CATEGORIES = {
-        {"HOME", "Home"}, {"ORBITALS", "Orbitals"}, {"BOTS", "Bots"},
+        {"HOME", "Home"}, {"BOTS", "Bots"},
         {"BOT_TEAMS", "Team Bots"}, {"DIMENSIONS", "Dimensions"}, {"HORNS", "Horns"},
         {"STRUCTURES", "Structures"}, {"COMBAT", "Combat"}, {"ITEMS", "Items"},
         {"WORLD", "World"}, {"PLAYERS", "Players"}, {"STAFF", "Staff"}, {"PLUGINS", "SMP Modes"}
@@ -188,31 +188,6 @@ public final class KzdtnPanelScreen extends Screen {
             addAction("Gather team", contentX, controlsY + 27, 126, 22,
                 () -> KzdtnClient.send("gather"));
             cardsTop = controlsY + 65;
-        } else if (selectedCategory.equals("ORBITALS")) {
-            JsonObject settings = latestState == null || !latestState.has("orbitalSettings")
-                ? new JsonObject() : latestState.getAsJsonObject("orbitalSettings");
-            String[][] controls = {
-                {"tnt", "TNT", "tntCount"}, {"rings", "Rings", "ringCount"},
-                {"speed", "TNT/tick", "spawnPerTick"}, {"nuke", "Nuke", "nukePattern"},
-                {"stab", "Stab", "stabPattern"}
-            };
-            int buttonWidth = Math.max(60, (contentWidth - 12) / 3);
-            for (int i = 0; i < controls.length; i++) {
-                String[] control = controls[i];
-                String value = settings.has(control[2]) ? settings.get(control[2]).getAsString() : "—";
-                int col = i % 3, row = i / 3;
-                addAction(control[1] + ": " + value, contentX + col * (buttonWidth + 6),
-                    controlsY + row * 25, buttonWidth, 22,
-                    () -> KzdtnClient.send("orbitalsetting|" + control[0]));
-            }
-            String[] weapons = {"nuke", "stab", "wither", "dog"};
-            int weaponWidth = Math.max(54, (contentWidth - 18) / 4);
-            for (int i = 0; i < weapons.length; i++) {
-                String weapon = weapons[i];
-                addAction("Get " + weapon, contentX + i * (weaponWidth + 6), controlsY + 53,
-                    weaponWidth, 22, () -> KzdtnClient.send("orbitalgive|" + weapon));
-            }
-            cardsTop = controlsY + 88;
         } else if (selectedCategory.equals("STRUCTURES")) {
             visibleStructures = new ArrayList<>();
             if (latestState != null && latestState.has("structures")) {
@@ -360,7 +335,6 @@ public final class KzdtnPanelScreen extends Screen {
             int cardsTop = navBottom + 82;
             if (selectedCategory.equals("BOTS")) cardsTop = navBottom + 159;
             if (selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 108;
-            if (selectedCategory.equals("ORBITALS")) cardsTop = navBottom + 132;
             if (selectedCategory.equals("HORNS")) cardsTop = navBottom + 198;
 
             int pageSize = 4;
