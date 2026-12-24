@@ -356,9 +356,8 @@ public final class KzdtnPanelScreen extends Screen {
             int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
             int cardsTop = navBottom + 82;
             if (selectedCategory.equals("BOTS")) cardsTop = navBottom + 159;
-            if (selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 82;
+            if (selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 108;
             if (selectedCategory.equals("ORBITALS") || selectedCategory.equals("HORNS")) cardsTop = navBottom + 132;
-            if (selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS")) cardsTop = navBottom + 82;
 
             int pageSize = 6;
             int start = page * pageSize;
