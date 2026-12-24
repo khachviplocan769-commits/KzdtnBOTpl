@@ -221,6 +221,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             getCommand("panel").setExecutor(this);
             getCommand("panel").setTabCompleter(this);
         }
+        if (getCommand("horn") != null) {
+            getCommand("horn").setExecutor(this);
+            getCommand("horn").setTabCompleter(this);
+        }
         getCommand("team").setExecutor(bots);
         getCommand("kz").setExecutor(bots);
         getCommand("kz").setTabCompleter(bots);
@@ -542,10 +546,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 bots.summonNetherArmy(player, type);
             }
             case "clear" -> {
-                if (args.length > 2) return false;
-                if (args.length == 2 && !args[1].equalsIgnoreCase("all")) return false;
-                bots.clearNetherArmy(null);
-                sender.sendMessage("§aĐã thu hồi toàn bộ quân Nether.");
+                if (args.length > 2 || (args.length == 2 && !args[1].equalsIgnoreCase("all"))) return false;
+                if (args.length == 2 || !(sender instanceof Player player)) {
+                    bots.clearNetherArmy(null);
+                    sender.sendMessage("§aĐã thu hồi toàn bộ quân Nether.");
+                } else {
+                    bots.clearNetherArmy(player.getUniqueId());
+                    sender.sendMessage("§aĐã thu hồi quân Nether của bạn.");
+                }
             }
             case "settings" -> {
                 List<String> keys = List.of("army-per-wave", "waves", "max-army", "wave-delay-ticks",
