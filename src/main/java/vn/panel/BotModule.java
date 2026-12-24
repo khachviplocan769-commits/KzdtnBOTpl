@@ -171,9 +171,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
             return;
         }
-        final Location portalCenter = owner.getLocation().getBlock().getLocation().add(0.5, 0.1, 0.5);
         final World portalWorld = owner.getWorld();
-        owner.sendMessage("§6Horn vang lên! Cổng Nether đang mở — quân tiếp viện sẽ xuất hiện theo 3 đợt.");
+        final Vector forward = owner.getLocation().getDirection().setY(0).normalize();
+        if (forward.lengthSquared() < 0.01) forward.setX(0).setZ(1);
+        final Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        final Location portalBase = owner.getLocation().getBlock().getLocation()
+            .add(forward.clone().multiply(3));
+        final Location portalCenter = buildNetherPortal(portalBase, right, forward);
+        owner.sendMessage("§6Horn vang lên! §5Khung Obsidian đã dựng xong, cổng Nether được kích hoạt. §eQuân sẽ tràn ra theo 3 đợt.");
 
         new org.bukkit.scheduler.BukkitRunnable() {
             private int waveNumber = 0;
@@ -199,7 +204,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     }
                 }
                 portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.2f, 0.75f);
-                totalSpawned += spawnNetherWave(owner, portalCenter, waveNumber);
+                totalSpawned += spawnNetherWave(owner, portalCenter, waveNumber, forward, right);
                 waveNumber++;
 
                 if (waveNumber >= 3 || activeBotCount() >= MAX_BOTS) {
@@ -211,7 +216,38 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }.runTaskTimer(plugin, 1L, 40L);
     }
 
-    private int spawnNetherWave(Player owner, Location center, int waveNumber) {
+    private Location buildNetherPortal(Location base, Vector right, Vector forward) {
+        World world = base.getWorld();
+        if (world == null) return base.clone();
+        // Cổng đứng 4x5: khung Obsidian bao quanh mặt portal 2x3.
+        for (int u = -1; u <= 2; u++) {
+            for (int y = 0; y <= 4; y++) {
+                boolean frame = u == -1 || u == 2 || y == 0 || y == 4;
+                if (!frame) continue;
+                Location at = base.clone().add(right.clone().multiply(u)).add(0, y, 0);
+                at.getBlock().setType(Material.OBSIDIAN, false);
+            }
+        }
+        org.bukkit.block.data.BlockData portalData = Bukkit.createBlockData(Material.NETHER_PORTAL);
+        if (portalData instanceof org.bukkit.block.data.Orientable orientable) {
+            orientable.setAxis(Math.abs(right.getX()) >= Math.abs(right.getZ())
+                ? org.bukkit.Axis.X : org.bukkit.Axis.Z);
+        }
+        for (int u = 0; u <= 1; u++) {
+            for (int y = 1; y <= 3; y++) {
+                Location at = base.clone().add(right.clone().multiply(u)).add(0, y, 0);
+                at.getBlock().setBlockData(portalData, false);
+            }
+        }
+        Location center = base.clone().add(right.clone().multiply(0.5)).add(0, 2, 0);
+        world.playSound(center, Sound.BLOCK_PORTAL_AMBIENT, 1.4f, 0.7f);
+        world.spawnParticle(Particle.PORTAL, center, 100, 0.7, 1.0, 0.15, 0.08);
+        world.spawnParticle(Particle.REVERSE_PORTAL, center, 45, 0.6, 0.9, 0.12, 0.04);
+        return center;
+    }
+
+    private int spawnNetherWave(Player owner, Location center, int waveNumber,
+                                Vector forward, Vector right) {
         World world = center.getWorld();
         if (world == null || !owner.isOnline()) return 0;
 
@@ -231,9 +267,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int available = MAX_BOTS - activeBotCount();
         int spawned = 0;
         for (int i = 0; i < Math.min(roles.length, available); i++) {
-            double angle = (Math.PI * 2.0 * i) / roles.length;
-            double radius = 2.0 + (i % 2) * 1.1;
-            Location spawnAt = center.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            // Cho bot bước ra phía trước mặt cổng, tỏa thành hàng thay vì spawn vòng quanh chủ.
+            double lane = ((i % 5) - 2) * 0.72;
+            double depth = 1.0 + (i / 5) * 0.85;
+            Location spawnAt = center.clone().add(forward.clone().multiply(depth))
+                .add(right.clone().multiply(lane)).add(0, 0.05, 0);
             if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
             if (!spawnAt.getBlock().isPassable() || !spawnAt.clone().add(0, 1, 0).getBlock().isPassable())
                 spawnAt = center.clone().add(0, 0, 2 + i * 0.15);
