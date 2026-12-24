@@ -13,6 +13,7 @@ java {
 dependencies {
     // Compile against the oldest supported API to preserve the 1.21.11 baseline.
     paperweight.paperDevBundle("1.21.11-R0.1-SNAPSHOT")
+    compileOnly("com.google.code.gson:gson:2.13.1")
 }
 
 tasks.withType<JavaCompile> {
