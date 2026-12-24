@@ -441,7 +441,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         forward.normalize();
         if (Math.abs(forward.getX()) >= Math.abs(forward.getZ())) forward.setX(Math.signum(forward.getX())).setZ(0);
         else forward.setX(0).setZ(Math.signum(forward.getZ()));
-        final Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        final Vector portalForward = forward.clone();
+        final Vector right = new Vector(-portalForward.getZ(), 0, portalForward.getX());
         final int portalHeight = Math.max(5, Math.min(30, plugin.getConfig().getInt("unstable.horn.portal-height", 10)));
         final boolean miniPortalEffects = plugin.getConfig().getBoolean("unstable.horn.mini-portals", true);
         final boolean portalParticles = plugin.getConfig().getBoolean("unstable.horn.portal-particles", true);
@@ -487,7 +488,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     }
                     if (portalSounds) portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.3f, 0.7f);
                 }
-                int spawnedThisWave = spawnNetherWave(owner, portalCenter, waveNumber, forward, right,
+                int spawnedThisWave = spawnNetherWave(owner, portalCenter, waveNumber, portalForward, right,
                     miniPortals, ridersRemaining, Math.min(armyPerWave, armyRemaining[0]), spawnSpread, portalParticles, portalSounds);
                 totalSpawned += spawnedThisWave;
                 armyRemaining[0] -= spawnedThisWave;
