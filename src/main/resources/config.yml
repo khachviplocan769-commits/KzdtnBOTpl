@@ -38,8 +38,8 @@ bot:
 # Cấu hình kỹ năng Unstable SMP
 unstable:
   orbitals:
-    # Orbital Rings mặc định 3.200 TNT, có thể chỉnh đến 10.000 trong Panel.
-    tnt-count: 3200
+    # Orbital Rings mặc định 500 TNT, có thể chỉnh từ 100 đến 1.000 trong Panel.
+    tnt-count: 500
     ring-count: 20
     # Số TNT tạo mỗi tick; giảm giá trị này nếu server yếu.
     spawn-per-tick: 40
