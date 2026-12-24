@@ -958,7 +958,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private void summonAt(Location center, Player owner, Settings s) {
-        int amount = Math.min(s.count, MAX_BOTS - activeBotCount());
+        int available = Math.max(0, MAX_BOTS - activeBotCount());
+        int amount = Math.min(s.count, available);
+        if (amount <= 0) {
+            if (owner != null) owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server.");
+            return;
+        }
+        if (amount < s.count && owner != null) {
+            owner.sendMessage("§eChỉ còn chỗ cho " + amount + " bot. Đã áp dụng giới hạn 200 bot toàn server.");
+        }
         for (int i = 0; i < amount; i++) {
             Location loc = center.clone().add(random.nextDouble() * 4 - 2, 0, random.nextDouble() * 4 - 2);
             if (!loc.getBlock().isPassable()) loc = center;
