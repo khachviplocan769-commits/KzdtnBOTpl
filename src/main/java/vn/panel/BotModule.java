@@ -178,7 +178,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Settings settingsForPlayer = settings.computeIfAbsent(owner.getUniqueId(), ignored -> new Settings(plugin));
         return switch (key) {
             case "count" -> String.valueOf(settingsForPlayer.count);
-            case "team" -> settingsForPlayer.botTeam.name;
+            case "team" -> teams.getOrDefault(owner.getUniqueId(), settingsForPlayer.botTeam).name;
             case "level" -> settingsForPlayer.level.name();
             case "gear" -> settingsForPlayer.gear.name();
             case "follow" -> String.valueOf(settingsForPlayer.follow);
@@ -193,7 +193,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Settings settingsForPlayer = settings.computeIfAbsent(owner.getUniqueId(), ignored -> new Settings(plugin));
         switch (key) {
             case "count" -> settingsForPlayer.count = settingsForPlayer.count % 10 + 1;
-            case "team" -> settingsForPlayer.botTeam = nextTeam(settingsForPlayer.botTeam);
+            case "team" -> {
+                Team current = teams.getOrDefault(owner.getUniqueId(), settingsForPlayer.botTeam);
+                Team selected = nextTeam(current);
+                settingsForPlayer.botTeam = selected;
+                teams.put(owner.getUniqueId(), selected);
+                saveTeamData();
+            }
             case "level" -> settingsForPlayer.level = next(settingsForPlayer.level);
             case "gear" -> settingsForPlayer.gear = next(settingsForPlayer.gear);
             case "follow" -> settingsForPlayer.follow = !settingsForPlayer.follow;
