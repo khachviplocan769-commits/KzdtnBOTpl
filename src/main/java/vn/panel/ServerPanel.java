@@ -281,7 +281,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
         smp.modeChanged();
-        // Panel is rendered in-game as a clickable book; do not start the legacy web server.
+        // Panel is rendered with the native Minecraft Dialog API; do not start the legacy web server.
     }
 
     String webPanelStateJson() {
@@ -853,6 +853,19 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public List<String> onTabComplete(org.bukkit.command.CommandSender sender, org.bukkit.command.Command command,
                                       String alias, String[] args) {
+        if (command.getName().equalsIgnoreCase("panel")) {
+            if (args.length == 1) return List.of("home", "cat", "search", "filter", "clear", "toggle", "value", "favorite")
+                .stream().filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && (args[0].equalsIgnoreCase("cat") || args[0].equalsIgnoreCase("category")))
+                return Arrays.stream(Cat.values()).map(c -> c.name().toLowerCase(Locale.ROOT))
+                    .filter(x -> x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 2 && args[0].equalsIgnoreCase("filter"))
+                return List.of("0", "1", "2", "3").stream().filter(x -> x.startsWith(args[1])).toList();
+            if (args.length == 2 && List.of("toggle", "value", "favorite").contains(args[0].toLowerCase(Locale.ROOT)))
+                return Arrays.stream(Feature.values()).map(Enum::name)
+                    .filter(x -> x.toLowerCase(Locale.ROOT).startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            return List.of();
+        }
         if (command.getName().equalsIgnoreCase("horn")) {
             if (args.length == 1) return List.of("help", "list", "give", "giveall", "summon", "clear", "settings", "kit")
                 .stream().filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
