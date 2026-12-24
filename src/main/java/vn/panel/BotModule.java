@@ -294,7 +294,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.bow = roles[i].equals("GHAST") || roles[i].equals("BLAZE");
             bot.apples = 2;
             bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
-            String botName = "N" + UUID.randomUUID().toString().replace("-", "").substring(0, 7);
+            String botName = randomBotName("Nether");
             bot.fake = FakeBot.spawn(botName, spawnAt, owner);
             bot.mob = bot.fake.player();
             bots.put(bot.mob.getUniqueId(), bot);
@@ -383,6 +383,28 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         bots.values().forEach(bot -> bot.techLevel = level);
     }
 
+    private String randomBotName(String fallbackPrefix) {
+        Set<String> reserved = new HashSet<>();
+        for (Player online : getServer().getOnlinePlayers()) reserved.add(online.getName());
+        for (Bot existing : bots.values()) {
+            if (existing.mob != null) reserved.add(existing.mob.getName());
+        }
+        String selected = namePool.randomName(reserved);
+        if (selected != null) return selected;
+
+        // Chỉ dùng tên dự phòng khi pool đã hết tên khả dụng; không tạo dãy số tăng dần.
+        final String alphabet = "abcdefghijklmnopqrstuvwxyz";
+        for (int attempt = 0; attempt < 100; attempt++) {
+            StringBuilder suffix = new StringBuilder();
+            for (int i = 0; i < 7; i++) suffix.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            String candidate = fallbackPrefix + suffix;
+            if (candidate.length() <= 16 && reserved.stream().noneMatch(candidate::equalsIgnoreCase)) {
+                return candidate;
+            }
+        }
+        return fallbackPrefix + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    }
+
     private void summonAt(Location center, Player owner, Settings s) {
         int amount = Math.min(s.count, MAX_BOTS - activeBotCount());
         for (int i = 0; i < amount; i++) {
@@ -400,10 +422,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.bow = s.bow && setting("useBows");
             bot.sword = s.gear.sword;
             bot.gear = s.gear;
-            Set<String> reservedNames = new HashSet<>();
-            for (Player online : getServer().getOnlinePlayers()) reservedNames.add(online.getName());
-            String randomName = namePool.randomName(reservedNames);
-            String botName = randomName != null ? randomName : "Bot" + (++serial) + "_" + s.botTeam.name().charAt(0);
+            String botName = randomBotName("Bot");
             bot.fake = FakeBot.spawn(botName, loc, owner);
             bot.mob = bot.fake.player();
             bot.thinkOffset = Math.floorMod(bot.mob.getUniqueId().hashCode(), thinkInterval());
