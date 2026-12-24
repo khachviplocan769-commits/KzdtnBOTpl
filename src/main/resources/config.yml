@@ -38,12 +38,21 @@ bot:
 # Cấu hình kỹ năng Unstable SMP
 unstable:
   orbitals:
+    # Orbital Rings mặc định 3.200 TNT, có thể chỉnh đến 10.000 trong Panel.
+    tnt-count: 3200
+    ring-count: 20
+    # Số TNT tạo mỗi tick; giảm giá trị này nếu server yếu.
+    spawn-per-tick: 40
     patterns:
       nuke: RINGS
       stab: ORIGINAL
   rods:
     # Rain Rod mặc định tạo mưa trong 10 phút.
     rain-duration-seconds: 600
+    minecart-duration-seconds: 45
+    minecarts-per-second: 30
+    # Giới hạn số TNT minecart đang tồn tại cùng lúc để bảo vệ TPS.
+    minecart-max-active: 120
   horn:
     army-per-wave: 10
     waves: 3
