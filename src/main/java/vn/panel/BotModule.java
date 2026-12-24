@@ -173,6 +173,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     int panelActiveBotCount() { return activeBotCount(); }
+    void panelSpawn(Player owner) {
+        Settings one = new Settings(plugin);
+        one.count = 1;
+        summonAt(owner.getLocation(), owner, one);
+    }
 
     private int activeBotCount() {
         netherArmy.entrySet().removeIf(entry -> {
