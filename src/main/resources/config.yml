@@ -36,3 +36,14 @@ unstable:
     patterns:
       nuke: RINGS
       stab: ORIGINAL
+  horn:
+    army-per-wave: 10
+    waves: 3
+    max-army: 30
+    wave-delay-ticks: 40
+    ghast-rider-percent: 20
+    portal-height: 10
+    spawn-spread: 0.72
+    mini-portals: true
+    portal-particles: true
+    portal-sounds: true
