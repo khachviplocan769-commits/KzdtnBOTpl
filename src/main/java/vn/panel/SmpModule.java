@@ -60,6 +60,20 @@ final class SmpModule implements Listener {
     // Một lần ném cần chỉ được xử lý tối đa một lần, kể cả khi Bukkit phát nhiều trạng thái thu dây.
     private final Map<UUID, String> orbitalCasts = new HashMap<>();
     private int activeOrbitalTntTasks;
+    private long orbitalBudgetTick = Long.MIN_VALUE;
+    private int orbitalBudgetUsed;
+
+    // Một ngân sách chung cho tất cả Orbital TNT task, không phải 40 TNT/task.
+    private boolean reserveOrbitalSpawn() {
+        long currentTick = Bukkit.getCurrentTick();
+        if (currentTick != orbitalBudgetTick) {
+            orbitalBudgetTick = currentTick;
+            orbitalBudgetUsed = 0;
+        }
+        if (orbitalBudgetUsed >= orbitalSpawnPerTick()) return false;
+        orbitalBudgetUsed++;
+        return true;
+    }
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
@@ -901,13 +915,18 @@ final class SmpModule implements Listener {
                 }
                 int spawnedThisTick = 0;
                 while (index < offsets.size() && spawnedThisTick < perTick) {
-                    Vector offset = offsets.get(index++);
+                    Vector offset = offsets.get(index);
                     Location at = target.clone().add(offset).add(0, height, 0);
                     World world = at.getWorld();
                     if (world == null || at.getY() < world.getMinHeight() + 1
                             || at.getY() >= world.getMaxHeight() - 1
                             || !world.getWorldBorder().isInside(at)
-                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
+                        index++;
+                        continue;
+                    }
+                    if (!reserveOrbitalSpawn()) break;
+                    index++;
                     TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
                     tnt.setFuseTicks(fuse + (index / perTick) * 2);
                     tnt.setYield(yield);
@@ -1055,10 +1074,15 @@ final class SmpModule implements Listener {
                 }
                 int spawned = 0;
                 while (index < column.size() && spawned < perTick) {
-                    Location at = column.get(index++);
+                    Location at = column.get(index);
                     if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
                             || !world.getWorldBorder().isInside(at)
-                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
+                        index++;
+                        continue;
+                    }
+                    if (!reserveOrbitalSpawn()) break;
+                    index++;
                     TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
                     tnt.setFuseTicks(45 + index / perTick);
                     tnt.setYield(4.0f);
