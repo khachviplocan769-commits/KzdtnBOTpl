@@ -284,7 +284,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
         smp.modeChanged();
-        // Panel is rendered with the native Minecraft Dialog API; do not start the legacy web server.
+        // Panel UI is rendered by the Fabric client mod over the registered plugin-message channel.
+        // Keep the legacy HTTP panel stopped; no extra hosting port is required.
     }
 
     String webPanelStateJson() {
