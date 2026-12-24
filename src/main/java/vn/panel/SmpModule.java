@@ -325,6 +325,8 @@ final class SmpModule implements Listener {
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
+        // Orbital dùng cần câu có độ bền 1: mỗi cần chỉ kích hoạt được đúng một lần.
+        if (id.startsWith("cannon_")) meta.setMaxDamage(1);
         String hornName = switch (id) {
             case "nether_horn", "nether_horn_war" -> "Nether War Horn";
             case "nether_horn_mini" -> "Mini Portal Horn";
@@ -489,10 +491,12 @@ final class SmpModule implements Listener {
         if (id.startsWith("trim_sword_")) { activateTrim(p); return; }
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
         long now = System.currentTimeMillis();
+        boolean orbital = id.startsWith("cannon_");
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
-        int cooldown = (id.startsWith("cannon_") || id.startsWith("nether_horn")) ? plugin.value(ServerPanel.Feature.UNSTABLE)
+        int cooldown = id.startsWith("nether_horn") ? plugin.value(ServerPanel.Feature.UNSTABLE)
             : id.startsWith("infuse_") ? plugin.value(ServerPanel.Feature.INFUSE) : 5;
-        if (now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
+        // Orbital không có hồi chiêu; giới hạn bằng vật phẩm cần câu dùng một lần.
+        if (!orbital && now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
         if (id.startsWith("gem_")) {
             UUID uuid = p.getUniqueId();
             if (get(uuid, "energy", 0) < 3) { p.sendMessage(Component.text("Cần ít nhất 3 Bliss Energy.")); return; }
@@ -508,8 +512,12 @@ final class SmpModule implements Listener {
             };
             bots.summonNetherArmy(p, type);
         }
-        else if (id.startsWith("cannon_")) useCannon(p, id.substring(7));
-        abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
+        else if (orbital) {
+            useCannon(p, id.substring(7));
+            // Chỉ tiêu hao sau khi đã kích hoạt orbital thành công.
+            item.setAmount(item.getAmount() - 1);
+        }
+        if (!orbital) abilityCooldowns.put(p.getUniqueId(), now + cooldown * 1000L);
     }
 
     private boolean activeFor(String id) {
