@@ -495,6 +495,7 @@ final class SmpModule implements Listener {
         e.setCancelled(true);
         if (id.startsWith("trim_sword_")) { activateTrim(p); return; }
         if ("formation_horn".equals(id)) {
+            if (!plugin.on(ServerPanel.Feature.HORN)) { p.sendMessage(Component.text("Horn hiện đang tắt trong Panel > Horns.", NamedTextColor.RED)); return; }
             if (bots.useGoatHornForFormation()) {
                 p.sendActionBar(Component.text("Panel đang chọn Goat Horn làm kèn tập hợp.", NamedTextColor.YELLOW));
             } else bots.gatherTeam(p);
@@ -504,7 +505,7 @@ final class SmpModule implements Listener {
         long now = System.currentTimeMillis();
         boolean orbital = id.startsWith("cannon_");
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
-        int cooldown = id.startsWith("nether_horn") ? plugin.value(ServerPanel.Feature.UNSTABLE)
+        int cooldown = id.startsWith("nether_horn") ? plugin.value(ServerPanel.Feature.HORN)
             : id.startsWith("infuse_") ? plugin.value(ServerPanel.Feature.INFUSE) : 5;
         // Orbital không có hồi chiêu; giới hạn bằng vật phẩm cần câu dùng một lần.
         if (!orbital && now < until) { p.sendActionBar(Component.text("Hồi chiêu: " + ((until-now+999)/1000) + "s")); return; }
@@ -532,7 +533,8 @@ final class SmpModule implements Listener {
     }
 
     private boolean activeFor(String id) {
-        if (id.startsWith("cannon_") || id.startsWith("nether_horn")) return plugin.on(ServerPanel.Feature.UNSTABLE);
+        if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.ORBITAL);
+        if (id.startsWith("nether_horn") || id.equals("formation_horn")) return plugin.on(ServerPanel.Feature.HORN);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
         if (id.startsWith("glitch_")) return plugin.on(ServerPanel.Feature.GLITCH);
         if (id.startsWith("infuse_")) return plugin.on(ServerPanel.Feature.INFUSE);
