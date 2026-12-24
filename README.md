@@ -46,7 +46,6 @@ Bật/tắt từng chế độ trong **Panel → Plugins**. Có thể kết hợ
 
 | Chế độ | Mô tả |
 |---|---|
-| 💥 **Unstable SMP** | Kỹ năng pháo quỹ đạo: Nuke, Stab, Wither và Dog. |
 | 💎 **Bliss SMP** | Gem có nội tại/kỹ năng và năng lượng nhận được qua giao tranh. |
 | 🌀 **Glitch SMP** | 21 loại Glitch với cơ chế tìm, lưu trữ và kích hoạt. |
 | 🧪 **Infuse SMP** | Kết hợp một hiệu ứng Primary, một Support và Spark. |
