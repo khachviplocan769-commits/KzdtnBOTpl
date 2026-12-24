@@ -65,6 +65,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), BOTS("Bots", "item/goat_horn"),
+        BOT_TEAMS("Team Bots", "item:shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
@@ -595,6 +596,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.BOTS) {
             for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click()));
+            return list;
+        }
+        if (v.cat == Cat.BOT_TEAMS) {
+            for (var e : bots.teamEntries(p)) list.add(row(e.label(), e.info(), e.click()));
             return list;
         }
         if (v.cat == Cat.STAFF) {
