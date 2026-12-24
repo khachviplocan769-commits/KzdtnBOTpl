@@ -1238,6 +1238,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         list.add(cycle("critPercent", "Tỉ lệ đánh chí mạng %", -1, 0, 25, 50, 75, 100));
         list.add(toggle("wanderWhenIdle", "Đi dạo khi rảnh", "Khi không có địch và không theo ai"));
         list.add(toggle("pickupLoot", "Nhặt đồ", "Bot nhặt vật phẩm dưới đất"));
+        list.add(toggle("botAdvancements", "Thông báo thành tựu của bot", "Hiện trong chat khi bot đạt thành tựu"));
+        list.add(toggle("botJoinMessage", "Thông báo bot vào server", "Join message của bot"));
+        list.add(toggle("botLeaveMessage", "Thông báo bot rời server", "Leave message của bot"));
         list.add(toggle("botLeaveOnDeath", "Rời đi khi chết", "Xóa bot sau khi bị hạ"));
         list.add(toggle("leaveWhenEmpty", "Rời đi khi server trống", "Không còn người chơi thật"));
         for (String mode : List.of("mace", "spear", "cart", "ely")) {
@@ -1284,7 +1287,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             var global = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("global");
             for (String key : List.of("autoTarget", "targetPlayers", "targetBots", "targetMobs", "revengeMode",
                     "ignoreCreative", "equipArmor", "usePotions", "useBows", "strafeInCombo", "retreat",
-                    "wanderWhenIdle", "pickupLoot", "botLeaveOnDeath", "leaveWhenEmpty")) {
+                    "wanderWhenIdle", "pickupLoot", "botAdvancements", "botLeaveOnDeath", "leaveWhenEmpty")) {
                 if (!global.has(key)) continue;
                 plugin.getConfig().set("bot." + key, global.get(key).getAsBoolean());
                 applied++;
@@ -1971,12 +1974,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     @EventHandler
     public void onBotJoin(PlayerJoinEvent e) {
-        if (FakeBot.is(e.getPlayer())) e.joinMessage(null);
+        if (FakeBot.is(e.getPlayer()) && !setting("botJoinMessage")) e.joinMessage(null);
     }
 
     @EventHandler
     public void onBotQuit(PlayerQuitEvent e) {
-        if (FakeBot.is(e.getPlayer())) e.quitMessage(null);
+        if (FakeBot.is(e.getPlayer()) && !setting("botLeaveMessage")) e.quitMessage(null);
+    }
+
+    @EventHandler
+    public void onBotAdvancement(org.bukkit.event.player.PlayerAdvancementDoneEvent e) {
+        if (FakeBot.is(e.getPlayer()) && !setting("botAdvancements")) e.message(null);
     }
 
     // ---------- Lệnh và menu ----------

@@ -39,6 +39,10 @@ bot:
   attackRange: 3.0
   wanderWhenIdle: false
   pickupLoot: true
+  # Thông báo trong chat về bot (false = ẩn)
+  botAdvancements: false
+  botJoinMessage: false
+  botLeaveMessage: false
   leaveWhenEmpty: false
   # -1 = theo độ khó của bot
   missPercent: -1
