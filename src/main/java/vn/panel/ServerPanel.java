@@ -281,8 +281,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this, this::tickPingProtection, 100L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> { if (smp != null) smp.tick(); }, 20L, 20L);
         smp.modeChanged();
-        webPanel = new WebPanelServer(this);
-        webPanel.start();
+        // Panel is rendered in-game as a clickable book; do not start the legacy web server.
     }
 
     String webPanelStateJson() {
