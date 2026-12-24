@@ -173,10 +173,52 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     int panelActiveBotCount() { return activeBotCount(); }
+
+    String panelSetting(Player owner, String key) {
+        Settings settingsForPlayer = settings.computeIfAbsent(owner.getUniqueId(), ignored -> new Settings(plugin));
+        return switch (key) {
+            case "count" -> String.valueOf(settingsForPlayer.count);
+            case "team" -> settingsForPlayer.botTeam.name;
+            case "level" -> settingsForPlayer.level.name();
+            case "gear" -> settingsForPlayer.gear.name();
+            case "follow" -> String.valueOf(settingsForPlayer.follow);
+            case "bow" -> String.valueOf(settingsForPlayer.bow);
+            case "autoTarget", "targetPlayers", "targetBots", "targetMobs", "retreat" ->
+                String.valueOf(plugin.getConfig().getBoolean("bot." + key));
+            default -> "N/A";
+        };
+    }
+
+    String cyclePanelSetting(Player owner, String key) {
+        Settings settingsForPlayer = settings.computeIfAbsent(owner.getUniqueId(), ignored -> new Settings(plugin));
+        switch (key) {
+            case "count" -> settingsForPlayer.count = settingsForPlayer.count % 10 + 1;
+            case "team" -> settingsForPlayer.botTeam = nextTeam(settingsForPlayer.botTeam);
+            case "level" -> settingsForPlayer.level = next(settingsForPlayer.level);
+            case "gear" -> settingsForPlayer.gear = next(settingsForPlayer.gear);
+            case "follow" -> settingsForPlayer.follow = !settingsForPlayer.follow;
+            case "bow" -> settingsForPlayer.bow = !settingsForPlayer.bow;
+            case "autoTarget", "targetPlayers", "targetBots", "targetMobs", "retreat" -> {
+                plugin.getConfig().set("bot." + key, !plugin.getConfig().getBoolean("bot." + key));
+                plugin.saveConfig();
+            }
+            default -> { return "N/A"; }
+        }
+        return panelSetting(owner, key);
+    }
+
     void panelSpawn(Player owner) {
-        Settings one = new Settings(plugin);
-        one.count = 1;
-        summonAt(owner.getLocation(), owner, one);
+        Settings selected = settings.computeIfAbsent(owner.getUniqueId(), ignored -> new Settings(plugin));
+        summon(owner, selected);
+    }
+
+    void panelClear(Player owner) {
+        UUID ownerId = owner.getUniqueId();
+        for (Bot bot : new ArrayList<>(bots.values())) {
+            if (ownerId.equals(bot.owner) && !bot.netherUnit) delete(bot);
+        }
+        clearNetherArmy(ownerId);
+        owner.sendMessage("§eĐã thu hồi toàn bộ bot và quân Nether do bạn triệu hồi.");
     }
 
     private int activeBotCount() {
