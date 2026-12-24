@@ -124,6 +124,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
         int jumpCooldown;
+        boolean critPending;
         int thinkOffset;
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
         ItemStack head, shirt;
@@ -1005,6 +1006,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
         LivingEntity enemy = findEnemy(bot);
         if (enemy == null) {
+            bot.critPending = false;
             bot.seen = 0;
             Player owner = getServer().getPlayer(bot.owner);
             Settings s = settings.get(bot.owner);
@@ -1061,16 +1063,29 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (random.nextInt(15) == 0) bot.strafe = -bot.strafe;
         float side = dist <= range + 1 && setting("strafeInCombo") ? bot.strafe * bot.level.strafe : 0f;
         boolean hop = "ON".equalsIgnoreCase(plugin.getConfig().getString("bot.bunnyHopMode")) && dist > 6;
-        boolean crit = dist <= range && bot.cooldown == 6 && random.nextDouble() < bot.level.crit;
         float forward = dist > range - 0.8 ? 1f : 0f;
-        // không chạy nước rút lúc đang rơi thì đòn đánh mới chí mạng được
-        walk(bot, forward, side, swim || hop || (crit && mob.isOnGround()), dist > range);
+        boolean inAttackRange = mob.getEyeLocation().distance(enemy.getEyeLocation()) <= range + 0.5
+                && mob.hasLineOfSight(enemy);
 
-        if (bot.cooldown <= 0 && mob.getEyeLocation().distance(enemy.getEyeLocation()) <= range + 0.5
-                && mob.hasLineOfSight(enemy)) {
+        // Nhảy trước nhịp đánh; chỉ ra đòn khi đang rơi để vanilla tính critical hit.
+        if (!bot.critPending && inAttackRange && mob.isOnGround() && bot.cooldown <= 6
+                && random.nextDouble() < bot.level.crit) {
+            bot.critPending = true;
+            walk(bot, forward, side, true, dist > range);
+            return;
+        }
+        boolean fallingCritWindow = bot.critPending && !mob.isOnGround()
+                && mob.getVelocity().getY() < -0.05 && mob.getFallDistance() > 0.08f;
+        walk(bot, forward, side, swim || hop, dist > range);
+
+        if (bot.cooldown <= 0 && inAttackRange && (!bot.critPending || fallingCritWindow)) {
             mob.swingMainHand();
             if (random.nextDouble() >= bot.level.miss) mob.attack(enemy);
             bot.cooldown = bot.level.cooldown;
+            bot.critPending = false;
+        } else if (bot.critPending && mob.isOnGround()) {
+            // Đã tiếp đất mà không có cửa sổ rơi (ví dụ bị chặn trần), bỏ lần crit để tránh kẹt AI.
+            bot.critPending = false;
         }
     }
 
