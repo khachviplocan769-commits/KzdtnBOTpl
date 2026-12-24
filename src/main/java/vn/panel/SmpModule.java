@@ -564,18 +564,103 @@ final class SmpModule implements Listener {
         p.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, p.getLocation().add(0, 1, 0), 35, .5, .7, .5, .04);
     }
 
+    String orbitalPattern(String type) {
+        String pattern = plugin.getConfig().getString("unstable.orbitals.patterns." + type.toLowerCase(Locale.ROOT), "RINGS");
+        try { return OrbitalPattern.valueOf(pattern.toUpperCase(Locale.ROOT)).name(); }
+        catch (IllegalArgumentException ex) { return OrbitalPattern.RINGS.name(); }
+    }
+
+    String cycleOrbitalPattern(String type) {
+        OrbitalPattern[] patterns = OrbitalPattern.values();
+        OrbitalPattern current;
+        try { current = OrbitalPattern.valueOf(orbitalPattern(type)); }
+        catch (IllegalArgumentException ex) { current = OrbitalPattern.RINGS; }
+        OrbitalPattern next = patterns[(current.ordinal() + 1) % patterns.length];
+        plugin.getConfig().set("unstable.orbitals.patterns." + type.toLowerCase(Locale.ROOT), next.name());
+        plugin.saveConfig();
+        return next.name();
+    }
+
+    private enum OrbitalPattern { RINGS, DOUBLE_RINGS, FLOWER, ORIGINAL, EVEN }
+
+    private List<Vector> orbitalOffsets(String pattern) {
+        List<Vector> offsets = new ArrayList<>();
+        switch (pattern) {
+            case "RINGS" -> {
+                addOrbitalRing(offsets, 2.5, 8);
+                addOrbitalRing(offsets, 5.0, 8);
+                addOrbitalRing(offsets, 7.5, 8);
+            }
+            case "DOUBLE_RINGS" -> {
+                addOrbitalRing(offsets, 3.5, 12);
+                addOrbitalRing(offsets, 7.0, 12);
+            }
+            case "FLOWER" -> {
+                offsets.add(new Vector(0, 0, 0));
+                for (int i = 0; i < 8; i++) {
+                    double angle = Math.PI * 2.0 * i / 8.0;
+                    offsets.add(new Vector(Math.cos(angle) * 3.0, 0, Math.sin(angle) * 3.0));
+                    offsets.add(new Vector(Math.cos(angle) * 6.0, 0, Math.sin(angle) * 6.0));
+                }
+            }
+            case "EVEN" -> {
+                for (int x = -2; x <= 2; x++)
+                    for (int z = -2; z <= 2; z++)
+                        offsets.add(new Vector(x * 2.5, 0, z * 2.5));
+            }
+            default -> {
+                for (int i = 0; i < 9; i++)
+                    offsets.add(new Vector(ThreadLocalRandom.current().nextDouble(-4, 5), 0,
+                        ThreadLocalRandom.current().nextDouble(-4, 5)));
+            }
+        }
+        return offsets.subList(0, Math.min(25, offsets.size()));
+    }
+
+    private void addOrbitalRing(List<Vector> offsets, double radius, int points) {
+        for (int i = 0; i < points; i++) {
+            double angle = Math.PI * 2.0 * i / points;
+            offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+        }
+    }
+
+    private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
+        for (Vector offset : orbitalOffsets(pattern)) {
+            Location at = target.clone().add(offset).add(0, height, 0);
+            if (!at.getChunk().isLoaded()) at.getChunk().load();
+            TNTPrimed tnt = (TNTPrimed) at.getWorld().spawnEntity(at, EntityType.TNT);
+            tnt.setFuseTicks(fuse);
+            tnt.setYield(yield);
+            tnt.setSource(player);
+        }
+    }
+
     private void useCannon(Player p, String type) {
         Block targetBlock = p.getTargetBlockExact(64);
-        Location target = targetBlock == null ? p.getLocation().add(p.getLocation().getDirection().multiply(24)) : targetBlock.getLocation().add(.5, 1, .5);
+        Location target = targetBlock == null ? p.getLocation().add(p.getLocation().getDirection().multiply(24))
+            : targetBlock.getLocation().add(.5, 1, .5);
         switch (type.toLowerCase(Locale.ROOT)) {
-            case "nuke" -> {
-                for (int i=0;i<9;i++) { Location at=target.clone().add(ThreadLocalRandom.current().nextDouble(-4,5), 24+ThreadLocalRandom.current().nextInt(8), ThreadLocalRandom.current().nextDouble(-4,5)); TNTPrimed t=(TNTPrimed)at.getWorld().spawnEntity(at, EntityType.TNT); t.setFuseTicks(50); t.setYield(5f); t.setSource(p); }
+            case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 24, 50, 4.0f);
+            case "stab" -> spawnOrbitalTnt(p, target, orbitalPattern("stab"), 30, 35, 5.0f);
+            case "wither" -> {
+                Vector direction = target.toVector().subtract(p.getEyeLocation().toVector()).normalize();
+                for (int i = -1; i <= 1; i++) {
+                    WitherSkull skull = p.launchProjectile(WitherSkull.class);
+                    skull.setVelocity(direction.clone().add(new Vector(i * .08, 0, 0)).multiply(1.6));
+                }
             }
-            case "stab" -> { Location at=target.clone().add(0,30,0); TNTPrimed t=(TNTPrimed)at.getWorld().spawnEntity(at,EntityType.TNT); t.setFuseTicks(35); t.setYield(8f); t.setSource(p); }
-            case "wither" -> { for(int i=-1;i<=1;i++){ WitherSkull skull=p.launchProjectile(WitherSkull.class); skull.setVelocity(target.toVector().subtract(p.getEyeLocation().toVector()).normalize().add(new Vector(i*.08,0,0)).multiply(1.6)); } }
-            case "dog" -> { for(int i=0;i<3;i++){ Wolf wolf=(Wolf)target.getWorld().spawnEntity(target.clone().add(i-1,0,0),EntityType.WOLF); wolf.setAngry(true); wolf.setTarget(p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance).map(Player.class::cast).filter(t -> !t.equals(p)).findFirst().orElse(null)); wolf.setOwner(p); } }
+            case "dog" -> {
+                Player victim = p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance)
+                    .map(Player.class::cast).filter(t -> !t.equals(p)).findFirst().orElse(null);
+                for (int i = 0; i < 3; i++) {
+                    Wolf wolf = (Wolf) target.getWorld().spawnEntity(target.clone().add(i - 1, 0, 0), EntityType.WOLF);
+                    wolf.setAngry(true);
+                    if (victim != null) wolf.setTarget(victim);
+                    wolf.setOwner(p);
+                }
+            }
             default -> { }
         }
-        p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0,1,0), 40, .5,.5,.5,.08);
+        p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 1, 0), 40, .5, .5, .5, .08);
     }
 }
