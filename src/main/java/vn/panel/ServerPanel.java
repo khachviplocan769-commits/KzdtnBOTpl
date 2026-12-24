@@ -1059,12 +1059,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             "Đánh dấu chức năng", "/panel feature-favorite " + feature.name()));
         buttons.add(panelButton("← QUAY LẠI PANEL", "Trở về danh mục", "/panel home"));
 
+        final Component featureDialogBody = body;
+        final List<ActionButton> featureDialogButtons = List.copyOf(buttons);
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  FEATURE SETTINGS", ACCENT, TextDecoration.BOLD))
                 .canCloseWithEscape(true)
-                .body(List.of(DialogBody.plainMessage(body, 460)))
+                .body(List.of(DialogBody.plainMessage(featureDialogBody, 460)))
                 .build())
-            .type(DialogType.multiAction(List.copyOf(buttons), null, 2)));
+            .type(DialogType.multiAction(featureDialogButtons, null, 2)));
         player.showDialog(dialog);
     }
 
