@@ -456,6 +456,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final boolean portalSounds = plugin.getConfig().getBoolean("unstable.horn.portal-sounds", true);
         final boolean miniPortals = (selectedHorn == 1 || selectedHorn == 3) && miniPortalEffects;
         final boolean skyPortal = selectedHorn == 2 || selectedHorn == 3;
+        if (skyPortal && !canBuildPortalFrame(portalBase.clone().add(0, portalHeight, 0), right, -1, 4, 0, 7)) {
+            owner.sendMessage("§cKhông thể mở cổng Nether lớn: vị trí vượt biên thế giới, giới hạn chiều cao hoặc chunk chưa được tải.");
+            return;
+        }
         final Location portalCenter = skyPortal
             ? buildLargeNetherPortal(portalBase.clone().add(0, portalHeight, 0), right, portalParticles, portalSounds)
             : portalBase.clone().add(0, 1, 0);
@@ -507,6 +511,24 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 }
             }
         }.runTaskTimer(plugin, 1L, Math.max(20L, Math.min(600L, plugin.getConfig().getInt("unstable.horn.wave-delay-ticks", 40))));
+    }
+
+    private boolean canBuildPortalFrame(Location base, Vector right,
+                                         int minU, int maxU, int minY, int maxY) {
+        World world = base.getWorld();
+        if (world == null) return false;
+        for (int u = minU; u <= maxU; u++) {
+            for (int y = minY; y <= maxY; y++) {
+                Location block = base.clone().add(right.clone().multiply(u)).add(0, y, 0);
+                if (block.getBlockY() < world.getMinHeight() + 1
+                        || block.getBlockY() >= world.getMaxHeight()
+                        || !world.getWorldBorder().isInside(block)
+                        || !world.isChunkLoaded(block.getBlockX() >> 4, block.getBlockZ() >> 4)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private Location buildLargeNetherPortal(Location base, Vector right, boolean particles, boolean sounds) {
@@ -607,6 +629,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     .subtract(forward.clone().multiply(2.5))
                     .subtract(right.clone().multiply(0.5))
                     .subtract(0, 2.0, 0);
+                if (!canBuildPortalFrame(portalBase, right, -1, 2, 0, 4)) continue;
                 buildNetherPortal(portalBase, right, forward);
                 Location portalCenter = portalBase.clone().add(right.clone().multiply(0.5)).add(0, 2.0, 0);
                 if (portalParticles) {
