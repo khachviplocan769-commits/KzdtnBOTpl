@@ -1026,10 +1026,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         buttons.add(panelButton("BỘ LỌC: " + FILTERS[view.filter], "Chuyển bộ lọc", "/panel filter " + ((view.filter + 1) % FILTERS.length)));
         buttons.add(panelButton("← DANH MỤC", "Quay lại màn hình danh mục", "/panel home"));
 
+        // Capture the completed body before the Dialog builder lambda.
+        // The body variable may be reassigned when the category is empty.
+        final Component dialogBody = body;
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  " + heading, ACCENT, TextDecoration.BOLD))
                 .canCloseWithEscape(true)
-                .body(List.of(DialogBody.plainMessage(body, 360)))
+                .body(List.of(DialogBody.plainMessage(dialogBody, 360)))
                 .build())
             .type(DialogType.multiAction(List.copyOf(buttons), null, 2)));
         player.showDialog(dialog);
