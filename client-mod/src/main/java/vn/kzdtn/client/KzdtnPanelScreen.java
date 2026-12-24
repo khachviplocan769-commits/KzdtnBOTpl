@@ -36,6 +36,8 @@ public final class KzdtnPanelScreen extends Screen {
     private int page;
     private EditBox searchBox;
     private List<JsonObject> visibleFeatures = List.of();
+    private List<JsonObject> visibleStructures = List.of();
+    private int structuresTop;
     private int navBottom;
     private int contentX = 16;
     private int contentWidth;
@@ -193,6 +195,26 @@ public final class KzdtnPanelScreen extends Screen {
                     weaponWidth, 22, () -> KzdtnClient.send("orbitalgive|" + weapon));
             }
             cardsTop = controlsY + 88;
+        } else if (selectedCategory.equals("STRUCTURES")) {
+            visibleStructures = new ArrayList<>();
+            if (latestState != null && latestState.has("structures")) {
+                JsonArray structures = latestState.getAsJsonArray("structures");
+                for (int i = 0; i < structures.size(); i++) {
+                    visibleStructures.add(structures.get(i).getAsJsonObject());
+                }
+            }
+            structuresTop = controlsY;
+            int rowHeight = 40;
+            for (int i = 0; i < visibleStructures.size(); i++) {
+                JsonObject structure = visibleStructures.get(i);
+                String id = structure.get("id").getAsString();
+                int rowY = structuresTop + i * rowHeight;
+                addAction("Set here", contentX + contentWidth - 126, rowY + 7, 58, 22,
+                    () -> KzdtnClient.send("structure|set|" + id));
+                addAction("Teleport", contentX + contentWidth - 64, rowY + 7, 58, 22,
+                    () -> KzdtnClient.send("structure|tp|" + id));
+            }
+            cardsTop = controlsY + visibleStructures.size() * rowHeight + 10;
         } else if (selectedCategory.equals("HORNS")) {
             String[] keys = {"army-per-wave", "waves", "max-army", "wave-delay-ticks",
                 "ghast-rider-percent", "portal-height", "spawn-spread", "mini-portals",
@@ -285,6 +307,30 @@ public final class KzdtnPanelScreen extends Screen {
             graphics.drawString(font, String.format(Locale.ROOT,
                 "TPS %.1f     ONLINE %d     MODULES %d     BOTS %d/200",
                 tps, online, enabled, bots), contentX, navBottom + 25, ACCENT, false);
+
+            if (selectedCategory.equals("STRUCTURES")) {
+                int rowHeight = 40;
+                for (int i = 0; i < visibleStructures.size(); i++) {
+                    JsonObject structure = visibleStructures.get(i);
+                    int y = structuresTop + i * rowHeight;
+                    graphics.fill(contentX, y, contentX + contentWidth, y + 36, CARD);
+                    graphics.fill(contentX, y, contentX + 3, y + 36, ACCENT);
+                    graphics.drawString(font, structure.get("name").getAsString(),
+                        contentX + 10, y + 5, TEXT, true);
+                    String location = structure.get("configured").getAsBoolean()
+                        ? structure.get("world").getAsString() + "  "
+                            + structure.get("x").getAsString() + " "
+                            + structure.get("y").getAsString() + " "
+                            + structure.get("z").getAsString()
+                        : "Chưa đặt vị trí — dùng Set here khi đứng tại công trình";
+                    if (location.length() > 76) location = location.substring(0, 73) + "...";
+                    graphics.drawString(font, location, contentX + 10, y + 20, MUTED, false);
+                }
+                if (visibleStructures.isEmpty()) {
+                    graphics.drawString(font, "Không nhận được danh sách công trình. Nhấn Sync để tải lại.",
+                        contentX, structuresTop + 12, MUTED, false);
+                }
+            }
 
             int gap = 10;
             int columns = contentWidth >= 680 ? 2 : 1;
