@@ -153,23 +153,42 @@ public final class KzdtnPanelScreen extends Screen {
         int controlsY = navBottom + 43;
         int cardsTop = navBottom + 82;
         if (selectedCategory.equals("BOTS")) {
-            addAction("＋ Spawn 1 bot", contentX, controlsY, 132, 22,
-                () -> KzdtnClient.send("botspawn"));
-            cardsTop = controlsY + 38;
-        } else if (selectedCategory.equals("BOT_TEAMS")) {
-            String[] keys = {"shape", "radius", "spacing", "horn"};
-            JsonObject settings = latestState == null || !latestState.has("formationSettings")
-                ? new JsonObject() : latestState.getAsJsonObject("formationSettings");
-            int buttonWidth = Math.max(58, (contentWidth - 4 * 6) / 5);
+            String[] keys = {"count","level","gear","follow","bow","autoTarget",
+                "targetPlayers","targetBots","targetMobs","retreat","team"};
+            JsonObject settings = latestState == null || !latestState.has("botSettings")
+                ? new JsonObject() : latestState.getAsJsonObject("botSettings");
+            int buttonWidth = Math.max(54, (contentWidth - 3 * 6) / 4);
             for (int i = 0; i < keys.length; i++) {
                 String key = keys[i];
                 String value = settings.has(key) ? settings.get(key).getAsString() : "—";
-                addAction(key + ": " + value, contentX + i * (buttonWidth + 6), controlsY,
-                    buttonWidth, 22, () -> KzdtnClient.send("formation|" + key));
+                int col = i % 4, row = i / 4;
+                addAction(key + ": " + value, contentX + col * (buttonWidth + 6),
+                    controlsY + row * 25, buttonWidth, 22,
+                    () -> KzdtnClient.send("botsetting|" + key));
             }
-            addAction("Gather team", contentX + 4 * (buttonWidth + 6), controlsY,
-                buttonWidth, 22, () -> KzdtnClient.send("gather"));
-            cardsTop = controlsY + 38;
+            addAction("＋ Spawn selected", contentX, controlsY + 78, 126, 22,
+                () -> KzdtnClient.send("botspawn"));
+            addAction("Clear my bots", contentX + 132, controlsY + 78, 126, 22,
+                () -> KzdtnClient.send("botclear"));
+            cardsTop = controlsY + 116;
+        } else if (selectedCategory.equals("BOT_TEAMS")) {
+            String[] keys = {"team", "shape", "radius", "spacing", "horn"};
+            JsonObject formation = latestState == null || !latestState.has("formationSettings")
+                ? new JsonObject() : latestState.getAsJsonObject("formationSettings");
+            JsonObject botSettings = latestState == null || !latestState.has("botSettings")
+                ? new JsonObject() : latestState.getAsJsonObject("botSettings");
+            int buttonWidth = Math.max(58, (contentWidth - 4 * 6) / 5);
+            for (int i = 0; i < keys.length; i++) {
+                String key = keys[i];
+                JsonObject source = key.equals("team") ? botSettings : formation;
+                String value = source.has(key) ? source.get(key).getAsString() : "—";
+                addAction(key + ": " + value, contentX + i * (buttonWidth + 6), controlsY,
+                    buttonWidth, 22, () -> KzdtnClient.send(
+                        key.equals("team") ? "botsetting|team" : "formation|" + key));
+            }
+            addAction("Gather team", contentX, controlsY + 27, 126, 22,
+                () -> KzdtnClient.send("gather"));
+            cardsTop = controlsY + 65;
         } else if (selectedCategory.equals("ORBITALS")) {
             JsonObject settings = latestState == null || !latestState.has("orbitalSettings")
                 ? new JsonObject() : latestState.getAsJsonObject("orbitalSettings");
