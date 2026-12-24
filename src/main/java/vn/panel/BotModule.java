@@ -320,6 +320,42 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return new Vector(x, 0, z);
     }
 
+    private String netherKitPath(Player owner) {
+        return "unstable.horn.nether-kit." + owner.getUniqueId();
+    }
+
+    String netherKitSetting(Player owner) {
+        String selected = plugin.getConfig().getString(netherKitPath(owner), "DEFAULT");
+        if (selected == null || selected.equalsIgnoreCase("DEFAULT") || !kits.names().contains(selected))
+            return "Mặc định theo vai trò";
+        return selected;
+    }
+
+    String cycleNetherKit(Player owner) {
+        List<String> choices = new ArrayList<>();
+        choices.add("DEFAULT");
+        choices.addAll(kits.names());
+        if (choices.size() == 1) return "Chưa có kit trong Kz_kits";
+        String path = netherKitPath(owner);
+        String current = plugin.getConfig().getString(path, "DEFAULT");
+        int index = 0;
+        for (int i = 0; i < choices.size(); i++)
+            if (choices.get(i).equalsIgnoreCase(current == null ? "DEFAULT" : current)) { index = i; break; }
+        String next = choices.get((index + 1) % choices.size());
+        plugin.getConfig().set(path, next);
+        plugin.saveConfig();
+        return netherKitSetting(owner);
+    }
+
+    private Material findKitSword(Player player) {
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack item = player.getInventory().getItem(slot);
+            if (item != null && !item.getType().isAir() && item.getType().name().endsWith("_SWORD"))
+                return item.getType();
+        }
+        return null;
+    }
+
     String hornSetting(String key) {
         String path = "unstable.horn." + key;
         return switch (key) {
@@ -577,6 +613,18 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (bot.bow) {
                 bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
                 bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
+            }
+
+            // Kit được chọn trong panel áp dụng cho toàn bộ quân Nether của chủ ở các đợt triệu hồi tiếp theo.
+            String selectedKit = plugin.getConfig().getString("unstable.horn.nether-kit." + ownerId, "DEFAULT");
+            if (selectedKit != null && !selectedKit.equalsIgnoreCase("DEFAULT")) {
+                if (kits.give(selectedKit, bot.mob.getInventory())) {
+                    Material kitSword = findKitSword(bot.mob);
+                    if (kitSword != null) bot.sword = kitSword;
+                    bot.bow = bot.mob.getInventory().contains(Material.BOW);
+                } else {
+                    plugin.getLogger().warning("Không thể áp dụng kit Nether '" + selectedKit + "' cho " + botName);
+                }
             }
             if (ridersRemaining[0] > 0) {
                 // Ghast có hitbox lớn: đặt cao hơn điểm xuất quân để tránh kẹt trong cổng/địa hình.
