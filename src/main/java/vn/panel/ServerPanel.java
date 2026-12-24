@@ -781,6 +781,28 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(row("Horn · Âm thanh portal: " + bots.hornSetting("portal-sounds"),
                 "Bật/tắt âm thanh cổng và mini portal.",
                 () -> p.sendMessage(text("Âm thanh portal: " + bots.cycleHornSetting("portal-sounds"), NamedTextColor.GOLD))));
+            list.add(orbitalRow(p, "Formation Horn", Material.GOAT_HORN, "formation_horn",
+                "Cấp kèn tập hợp bot theo đội hình đã chọn."));
+            list.add(row("Horn · Kit quân Nether: " + bots.netherKitSetting(p),
+                "Chọn kit trong plugins/KzdtnBOTpl/Kz_kits/; áp dụng cho các đợt gọi tiếp theo.",
+                () -> p.sendMessage(text("Kit quân Nether: " + bots.cycleNetherKit(p), NamedTextColor.GOLD))));
+            list.add(row("Formation · Đội hình: " + bots.formationSetting("shape"),
+                "Vòng tròn, tam giác, chữ nhật, tường, mũi tên hoặc ngôi sao.",
+                () -> p.sendMessage(text("Đội hình tập hợp: " + bots.cycleFormationSetting("shape"), NamedTextColor.GOLD))));
+            list.add(row("Formation · Bán kính: " + bots.formationSetting("radius") + " block",
+                "Kích thước đội hình tính từ vị trí người thổi kèn.",
+                () -> p.sendMessage(text("Bán kính: " + bots.cycleFormationSetting("radius") + " block", NamedTextColor.GOLD))));
+            list.add(row("Formation · Khoảng cách: " + bots.formationSetting("spacing") + " block",
+                "Khoảng cách giữa bot trong đội hình tam giác, chữ nhật, tường và mũi tên.",
+                () -> p.sendMessage(text("Khoảng cách bot: " + bots.cycleFormationSetting("spacing") + " block", NamedTextColor.GOLD))));
+            list.add(row("Formation · Kèn kích hoạt: " + bots.formationSetting("horn"),
+                "Chọn Formation Horn riêng hoặc dùng Goat Horn vanilla để tập hợp (khi chọn Goat Horn, chức năng tàng hình/mặc giáp tạm nhường chỗ).",
+                () -> p.sendMessage(text("Kèn tập hợp: " + bots.cycleFormationSetting("horn"), NamedTextColor.GOLD))));
+            list.add(row("Nhận Formation Horn", "Kèn riêng để tập hợp toàn bộ bot cùng team ở thế giới hiện tại.",
+                () -> {
+                    if (smp.give(p, "formation_horn")) p.sendMessage(text("Đã nhận Formation Horn.", NamedTextColor.GREEN));
+                    else p.sendMessage(text("Không thể cấp Formation Horn.", NamedTextColor.RED));
+                }));
             return list;
         }
         if (v.cat == Cat.DIMENSIONS) {
@@ -801,23 +823,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.BOT_TEAMS) {
             for (var e : bots.teamEntries(p)) list.add(row(e.label(), e.info(), e.click()));
-            list.add(row("Formation · Đội hình: " + bots.formationSetting("shape"),
-                "Vòng tròn, tam giác, chữ nhật, tường, mũi tên hoặc ngôi sao.",
-                () -> p.sendMessage(text("Đội hình tập hợp: " + bots.cycleFormationSetting("shape"), NamedTextColor.GOLD))));
-            list.add(row("Formation · Bán kính: " + bots.formationSetting("radius") + " block",
-                "Kích thước đội hình tính từ vị trí người thổi kèn.",
-                () -> p.sendMessage(text("Bán kính: " + bots.cycleFormationSetting("radius") + " block", NamedTextColor.GOLD))));
-            list.add(row("Formation · Khoảng cách: " + bots.formationSetting("spacing") + " block",
-                "Khoảng cách giữa bot trong đội hình tam giác, chữ nhật, tường và mũi tên.",
-                () -> p.sendMessage(text("Khoảng cách bot: " + bots.cycleFormationSetting("spacing") + " block", NamedTextColor.GOLD))));
-            list.add(row("Formation · Kèn kích hoạt: " + bots.formationSetting("horn"),
-                "Chọn Formation Horn riêng hoặc dùng Goat Horn vanilla để tập hợp (khi chọn Goat Horn, chức năng tàng hình/mặc giáp tạm nhường chỗ).",
-                () -> p.sendMessage(text("Kèn tập hợp: " + bots.cycleFormationSetting("horn"), NamedTextColor.GOLD))));
-            list.add(row("Nhận Formation Horn", "Kèn riêng để tập hợp toàn bộ bot cùng team ở thế giới hiện tại.",
-                () -> {
-                    if (smp.give(p, "formation_horn")) p.sendMessage(text("Đã nhận Formation Horn.", NamedTextColor.GREEN));
-                    else p.sendMessage(text("Không thể cấp Formation Horn.", NamedTextColor.RED));
-                }));
             return list;
         }
         if (v.cat == Cat.STAFF) {
