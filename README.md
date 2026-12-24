@@ -18,7 +18,7 @@
 
 ## 🧭 Bảng điều khiển
 
-- Mở menu trực tiếp trong game bằng **`/panel`** hoặc **`/sp`** (Inventory GUI, không cần client mod).
+- Mở menu trực tiếp trong game bằng **`/panel`** hoặc **`/sp`** (Paper Dialog API, không cần client mod).
 - Có thể bật nhiều chế độ SMP cùng lúc; các chế độ không còn tự loại trừ nhau.
 - Quyền quản trị: **`panel.admin`** (mặc định dành cho OP).
 
@@ -124,7 +124,7 @@ Các tùy chọn trong Panel có thể dùng để cấu hình:
 1. Tải artifact **`KzdtnBOTpl-java25`** từ GitHub Actions; giải nén và chép `KzdtnBOTpl.jar` vào thư mục `plugins/` của Paper.
 2. Khởi động server Paper bằng Java 25. Người dùng cần quyền `panel.admin` (mặc định OP), vào server rồi chạy **`/panel`**.
 
-> **Lưu ý:** Panel sử dụng Inventory GUI tích hợp trong plugin Paper; người chơi không cần cài Fabric, mod client hoặc Resource Pack.
+ > **Lưu ý:** Panel sử dụng Dialog API native của Paper/Minecraft; người chơi không cần cài Fabric, mod client hoặc Resource Pack.
 
 ## 🛠️ Build từ mã nguồn
 
