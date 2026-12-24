@@ -413,30 +413,35 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     // 1: mỗi bot có mini portal; 2: cổng lớn trên cao + Ghast cưỡi; 3: kết hợp cả hai.
     void summonNetherArmy(Player owner, int hornType) {
-        summonNetherArmy(owner, hornType, 0);
+        summonNetherArmy(owner, hornType, null, 0);
+    }
+
+    void summonNetherArmy(Player owner, int hornType, Location aimedBlock) {
+        summonNetherArmy(owner, hornType, aimedBlock, 0);
     }
 
     // Null Rod gọi đúng 16 quân tinh nhuệ, vẫn dùng chung giới hạn 200 bot toàn server.
     void summonNullArmy(Player owner) {
-        summonNetherArmy(owner, 3, 16);
+        summonNetherArmy(owner, 3, null, 16);
     }
 
-    private void summonNetherArmy(Player owner, int hornType, int requestedArmy) {
+    private void summonNetherArmy(Player owner, int hornType, Location aimedBlock, int requestedArmy) {
         final int selectedHorn = Math.max(1, Math.min(3, hornType));
         if (MAX_BOTS - activeBotCount() <= 0) {
             owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
             return;
         }
         final World portalWorld = owner.getWorld();
-        final Vector forward = owner.getLocation().getDirection().setY(0).normalize();
-        if (forward.lengthSquared() < 0.01) forward.setX(0).setZ(1);
-        if (Math.abs(forward.getX()) >= Math.abs(forward.getZ())) {
-            forward.setX(Math.signum(forward.getX())).setZ(0);
-        } else {
-            forward.setX(0).setZ(Math.signum(forward.getZ()));
-        }
+        Location portalBase = aimedBlock != null && aimedBlock.getWorld() != null && aimedBlock.getWorld().equals(portalWorld)
+            ? aimedBlock.getBlock().getLocation().add(0.5, 1.0, 0.5)
+            : owner.getLocation().getBlock().getLocation().add(owner.getLocation().getDirection().setY(0).normalize().multiply(3));
+        Vector forward = portalBase.toVector().subtract(owner.getLocation().toVector()).setY(0);
+        if (forward.lengthSquared() < 0.01) forward = owner.getLocation().getDirection().setY(0);
+        if (forward.lengthSquared() < 0.01) forward = new Vector(0, 0, 1);
+        forward.normalize();
+        if (Math.abs(forward.getX()) >= Math.abs(forward.getZ())) forward.setX(Math.signum(forward.getX())).setZ(0);
+        else forward.setX(0).setZ(Math.signum(forward.getZ()));
         final Vector right = new Vector(-forward.getZ(), 0, forward.getX());
-        final Location portalBase = owner.getLocation().getBlock().getLocation().add(forward.clone().multiply(3));
         final int portalHeight = Math.max(5, Math.min(30, plugin.getConfig().getInt("unstable.horn.portal-height", 10)));
         final boolean miniPortalEffects = plugin.getConfig().getBoolean("unstable.horn.mini-portals", true);
         final boolean portalParticles = plugin.getConfig().getBoolean("unstable.horn.portal-particles", true);
