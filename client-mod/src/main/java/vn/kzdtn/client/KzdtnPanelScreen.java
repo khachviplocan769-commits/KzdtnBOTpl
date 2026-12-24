@@ -132,7 +132,46 @@ public final class KzdtnPanelScreen extends Screen {
         int columns = contentWidth >= 720 ? 2 : 1;
         int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
         int cardHeight = 112;
-        int cardTop = 104;
+        boolean controlPage = selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS") || selectedCategory.equals("HORNS");
+        int cardTop = controlPage ? 174 : 104;
+        if (selectedCategory.equals("BOTS")) {
+            addRenderableWidget(Button.builder(Component.literal("＋ Spawn 1 bot"), button -> KzdtnClient.send("botspawn"))
+                .bounds(contentX, 104, 130, 22).build());
+        } else if (selectedCategory.equals("BOT_TEAMS")) {
+            String[] keys = {"shape", "radius", "spacing", "horn"};
+            JsonObject settings = latestState == null ? new JsonObject() : latestState.getAsJsonObject("formationSettings");
+            int buttonWidth = Math.max(72, (contentWidth - 12 * 4) / 5);
+            for (int i = 0; i < keys.length; i++) {
+                String key = keys[i];
+                String value = settings != null && settings.has(key) ? settings.get(key).getAsString() : "—";
+                addRenderableWidget(Button.builder(Component.literal(key + ": " + value),
+                    button -> KzdtnClient.send("formation|" + key))
+                    .bounds(contentX + i * (buttonWidth + 12), 104, buttonWidth, 22).build());
+            }
+            addRenderableWidget(Button.builder(Component.literal("Gather team"),
+                button -> KzdtnClient.send("gather"))
+                .bounds(contentX + 4 * (buttonWidth + 12), 104, buttonWidth, 22).build());
+        } else if (selectedCategory.equals("HORNS")) {
+            String[] keys = {"army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent",
+                "portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"};
+            JsonObject settings = latestState == null ? new JsonObject() : latestState.getAsJsonObject("hornSettings");
+            int buttonWidth = Math.max(76, (contentWidth - 12 * 4) / 5);
+            for (int i = 0; i < keys.length; i++) {
+                String key = keys[i];
+                String value = settings != null && settings.has(key) ? settings.get(key).getAsString() : "—";
+                int col = i % 5, row = i / 5;
+                addRenderableWidget(Button.builder(Component.literal(key + ": " + value),
+                    button -> KzdtnClient.send("hornsetting|" + key))
+                    .bounds(contentX + col * (buttonWidth + 12), 104 + row * 26, buttonWidth, 22).build());
+            }
+            int buttonWidth2 = Math.max(76, (contentWidth - 12 * 2) / 3);
+            for (int type = 1; type <= 3; type++) {
+                final int selectedType = type;
+                addRenderableWidget(Button.builder(Component.literal("Summon Horn " + type),
+                    button -> KzdtnClient.send("summon|" + selectedType))
+                    .bounds(contentX + (type - 1) * (buttonWidth2 + 12), 158, buttonWidth2, 22).build());
+            }
+        }
 
         for (int i = start; i < end; i++) {
             JsonObject feature = visibleFeatures.get(i);
@@ -206,6 +245,7 @@ public final class KzdtnPanelScreen extends Screen {
             int columns = contentWidth >= 720 ? 2 : 1;
             int cardWidth = (contentWidth - gap * (columns - 1)) / columns;
             int cardHeight = 112;
+            int cardTop = (selectedCategory.equals("BOTS") || selectedCategory.equals("BOT_TEAMS") || selectedCategory.equals("HORNS")) ? 174 : 104;
             int pageSize = 6;
             int start = page * pageSize;
             int end = Math.min(visibleFeatures.size(), start + pageSize);
@@ -213,7 +253,7 @@ public final class KzdtnPanelScreen extends Screen {
                 JsonObject feature = visibleFeatures.get(i);
                 int local = i - start;
                 int left = contentX + (local % columns) * (cardWidth + gap);
-                int y = 104 + (local / columns) * (cardHeight + 12);
+                int y = cardTop + (local / columns) * (cardHeight + 12);
                 graphics.fill(left, y, left + cardWidth, y + cardHeight, CARD);
                 graphics.fill(left, y, left + 3, y + cardHeight,
                     feature.get("enabled").getAsBoolean() ? 0xFF58D68D : ACCENT);
