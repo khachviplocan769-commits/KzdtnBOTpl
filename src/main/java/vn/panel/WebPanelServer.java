@@ -51,6 +51,8 @@ final class WebPanelServer {
         oneTimeCode = null; sessionToken = null;
     }
 
+    boolean isRunning() { return server != null; }
+
     String createLinkCode() {
         byte[] bytes = new byte[16]; random.nextBytes(bytes);
         oneTimeCode = HexFormat.of().formatHex(bytes);
@@ -113,7 +115,7 @@ final class WebPanelServer {
                 return;
             }
             if (path.equals("/api/auth") && method.equals("POST")) {
-                String body = new String(x.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                String body = new String(x.getRequestBody().readNBytes(1024), StandardCharsets.UTF_8);
                 Matcher m = Pattern.compile("\"code\"\\s*:\\s*\"([^\"]+)\"").matcher(body);
                 if (!m.find() || oneTimeCode == null || Instant.now().getEpochSecond() > codeExpiresAt
                     || !constant(oneTimeCode, m.group(1))) {

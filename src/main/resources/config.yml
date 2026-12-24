@@ -1,9 +1,6 @@
 web-panel:
   enabled: true
-  host: "0.0.0.0"
-  port: 25031
-  # Điền hostname/IP public của PikaMC, ví dụ: "http://ten-server:25031"
-  public-url: ""
+  # Địa chỉ, cổng và link công khai chỉnh trong plugins/KzdtnBOTpl/kz-server.properties
 
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.

@@ -56,6 +56,7 @@ final class SmpModule implements Listener {
     private final NamespacedKey minecartOwnerKey;
     private final Map<UUID, Long> abilityCooldowns
         = new HashMap<>();
+    private final Set<UUID> glitchFrozen = new HashSet<>();
     private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
@@ -209,6 +210,7 @@ final class SmpModule implements Listener {
     }
 
     void setup(Player p) {
+        if (FakeBot.is(p)) return;
         UUID id = p.getUniqueId();
         if (plugin.on(ServerPanel.Feature.LEVEL) && !data.getBoolean(id + ".level_initialized", false)) {
             p.setLevel(plugin.value(ServerPanel.Feature.LEVEL));
@@ -263,6 +265,7 @@ final class SmpModule implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
+        unfreeze(e.getPlayer());
         abilityCooldowns.remove(e.getPlayer().getUniqueId());
         locationHistory.remove(e.getPlayer().getUniqueId());
     }
@@ -283,7 +286,9 @@ final class SmpModule implements Listener {
 
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
-        Player victim = e.getPlayer(), killer = victim.getKiller();
+        Player victim = e.getPlayer();
+        if (FakeBot.is(victim)) return; // hạ bot không được cộng tim/cấp/sức mạnh
+        Player killer = FakeBot.is(victim.getKiller()) ? null : victim.getKiller();
         UUID v = victim.getUniqueId();
         int strengthStep = plugin.on(ServerPanel.Feature.STRENGTH) ? plugin.value(ServerPanel.Feature.STRENGTH) : 0;
         if (strengthStep > 0) set(v, "strength", Math.max(-3, get(v, "strength", 0) - strengthStep));
@@ -426,6 +431,7 @@ final class SmpModule implements Listener {
 
     void tick() {
         for (Player player : plugin.getServer().getOnlinePlayers()) {
+            if (FakeBot.is(player)) continue;
             Deque<Location> history = locationHistory.computeIfAbsent(player.getUniqueId(), key -> new ArrayDeque<>());
             history.addLast(player.getLocation().clone());
             while (history.size() > 10) history.removeFirst();
@@ -587,6 +593,8 @@ final class SmpModule implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onHalfHeartProtection(EntityDamageEvent event) {
         if (!(event.getEntity() instanceof Player player) || !plugin.on(ServerPanel.Feature.HALF_HEART)) return;
+        if (event.getCause() == EntityDamageEvent.DamageCause.VOID
+                || event.getCause() == EntityDamageEvent.DamageCause.KILL) return;
         if (holdsTotem(player)) return; // Totem vanilla phải được phép kích hoạt bình thường.
         if (player.getHealth() - event.getFinalDamage() > 1.0) return;
         event.setCancelled(true);
@@ -660,6 +668,20 @@ final class SmpModule implements Listener {
         p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 30, .5, .7, .5, .03);
     }
 
+    private void freeze(Player target) {
+        target.setWalkSpeed(0);
+        glitchFrozen.add(target.getUniqueId());
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> unfreeze(target), 60L);
+    }
+
+    private void unfreeze(Player target) {
+        if (glitchFrozen.remove(target.getUniqueId())) target.setWalkSpeed(.2f);
+    }
+
+    void disable() {
+        for (Player player : plugin.getServer().getOnlinePlayers()) unfreeze(player);
+    }
+
     private void useGlitch(Player p, String glitch) {
         switch (glitch.toUpperCase(Locale.ROOT)) {
             case "BLINK", "DASH", "RIFT" -> p.teleport(p.getLocation().add(p.getLocation().getDirection().multiply(glitch.equalsIgnoreCase("BLINK") ? 8 : 4)));
@@ -674,7 +696,7 @@ final class SmpModule implements Listener {
             case "PHASE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 160, 0));
             case "CLONE" -> p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 120, 2));
             case "GRAVITY" -> p.getNearbyEntities(8, 8, 8).forEach(t -> t.setVelocity(new Vector(0, .8, 0)));
-            case "FREEZE", "TIME_STOP" -> p.getNearbyEntities(8, 6, 8).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> { t.setWalkSpeed(0); plugin.getServer().getScheduler().runTaskLater(plugin, () -> { if (t.isOnline()) t.setWalkSpeed(.2f); }, 60L); });
+            case "FREEZE", "TIME_STOP" -> p.getNearbyEntities(8, 6, 8).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(this::freeze);
             case "BOUNCE" -> p.setVelocity(new Vector(0, 1.5, 0));
             case "SHOCK" -> p.getNearbyEntities(6, 4, 6).stream().filter(Player.class::isInstance).map(Player.class::cast).forEach(t -> t.damage(4, p));
             case "INVISIBILITY" -> p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 300, 0));

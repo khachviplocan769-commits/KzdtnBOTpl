@@ -1756,6 +1756,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
         Team team = teamOf(p);
+        if (team == null) {
+            if (!p.hasPermission("panel.admin")) return; // kèn thường của người chưa vào đội
+            team = settings.computeIfAbsent(p.getUniqueId(), ignored -> new Settings(plugin)).botTeam;
+        }
         boolean armored = !Boolean.TRUE.equals(hornState.get(team));
         hornState.put(team, armored);
         int count = 0;
@@ -1828,14 +1832,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     @EventHandler
     public void onBotJoin(PlayerJoinEvent e) {
-        if (bots.containsKey(e.getPlayer().getUniqueId()) || e.getPlayer().getName().matches("Bot\\d+_[RBGY]")) e.joinMessage(null);
+        if (FakeBot.is(e.getPlayer())) e.joinMessage(null);
     }
 
     @EventHandler
     public void onBotQuit(PlayerQuitEvent e) {
-        if (bots.containsKey(e.getPlayer().getUniqueId()) || e.getPlayer().getName().matches("Bot\\d+_[RBGY]")) {
-            e.quitMessage(null);
-        }
+        if (FakeBot.is(e.getPlayer())) e.quitMessage(null);
     }
 
     // ---------- Lệnh và menu ----------

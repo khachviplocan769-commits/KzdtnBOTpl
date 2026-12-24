@@ -244,9 +244,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getCommand("kzitem").setTabCompleter(this);
         if (getCommand("announce") != null) getCommand("announce").setExecutor(this);
         getConfig().addDefault("web-panel.enabled", true);
-        getConfig().addDefault("web-panel.host", "0.0.0.0");
-        getConfig().addDefault("web-panel.port", 25031);
-        getConfig().addDefault("web-panel.public-url", "");
         getConfig().addDefault("itemRules.storageBlocked", List.of("DIAMOND", "NETHERITE_INGOT", "NETHERITE_SCRAP"));
         getConfig().addDefault("itemRules.banned", List.of());
         getConfig().addDefault("itemRules.maxBookPages", 50);
@@ -321,6 +318,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     void webPanelReload() {
         reloadConfig();
+        registerCustomRecipes();
         if (smp != null) smp.modeChanged();
     }
 
@@ -332,6 +330,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public void onDisable() {
         if (webPanel != null) webPanel.stop();
+        if (!doubleEnderInventories.isEmpty()) {
+            doubleEnderInventories.forEach((id, inv) ->
+                getConfig().set("playerData.doubleEnder." + id, Arrays.asList(inv.getContents())));
+            saveConfig();
+        }
+        if (smp != null) smp.disable();
         if (bots != null) bots.disable();
     }
 
@@ -463,18 +467,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (cmd.getName().equalsIgnoreCase("panel")) {
             if (!sender.hasPermission("panel.admin")) {
-                sender.sendMessage("§cBạn không có quyền sử dụng Web Panel.");
+                sender.sendMessage("§cBạn không có quyền sử dụng /panel.");
                 return true;
             }
-            if (webPanel == null) {
-                sender.sendMessage("§cWeb Panel chưa khởi động. Kiểm tra console và config.yml.");
-                return true;
-            }
-            String link = webPanel.createLinkCode();
-            sender.sendMessage("§6[KzdtnBOTpl] §eLink đăng nhập Web Panel (mã dùng một lần, hết hạn sau 90 giây):");
-            sender.sendMessage("§b" + link);
-            sender.sendMessage("§7Nếu host là 127.0.0.1, hãy mở link trên chính máy chạy Minecraft.");
-            return true;
+            return handlePanelCommand(sender, args);
         }
         if (cmd.getName().equalsIgnoreCase("ability")) {
             if (!(sender instanceof Player player)) { sender.sendMessage("Lệnh này chỉ dùng trong game."); return true; }
@@ -562,6 +558,36 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return true;
         }
         if (sender instanceof Player p) open(p);
+        return true;
+    }
+
+    private boolean handlePanelCommand(org.bukkit.command.CommandSender sender, String[] args) {
+        String sub = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("link")) {
+            if (webPanel == null || !webPanel.isRunning()) {
+                sender.sendMessage("§cWeb Panel chưa chạy. Kiểm tra console, web-panel.enabled và kz-server.properties.");
+                return true;
+            }
+            String link = webPanel.createLinkCode();
+            sender.sendMessage("§6[KzdtnBOTpl] §eLink đăng nhập Web Panel (mã dùng một lần, hết hạn sau 90 giây):");
+            sender.sendMessage("§b" + link);
+            sender.sendMessage("§7Nếu host là 127.0.0.1, hãy mở link trên chính máy chạy Minecraft.");
+            return true;
+        }
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("Console chỉ dùng được: /panel link");
+            return true;
+        }
+        View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
+        if (sub.equals("search") && args.length > 1) {
+            view.search = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).toLowerCase(Locale.ROOT);
+            view.pick = "";
+            view.page = 0;
+        } else if (sub.equals("clear")) {
+            view.search = "";
+            view.page = 0;
+        }
+        open(player);
         return true;
     }
 
@@ -701,6 +727,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                     "glitch_blink","glitch_rewind","glitch_swap","glitch_blue_screen","glitch_dash","glitch_xray","glitch_virus","glitch_phase","glitch_clone","glitch_gravity","glitch_freeze","glitch_bounce","glitch_shock","glitch_invisibility","glitch_heal","glitch_firewall","glitch_pull","glitch_push","glitch_silence","glitch_rift","glitch_time_stop",
                     "infuse_emerald","infuse_ocean","infuse_speed","infuse_fire","infuse_invisibility","infuse_thunder","infuse_regeneration","infuse_frost","infuse_feather","infuse_haste","infuse_strength","infuse_heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();
+        }
+        if (command.getName().equalsIgnoreCase("panel")) {
+            return args.length != 1 ? List.of() : List.of("link", "search", "clear").stream()
+                .filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (!command.getName().equalsIgnoreCase("kzitem")) return List.of();
         if (args.length == 1) return List.of("give").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
@@ -890,8 +920,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private ItemStack guiItem(Material material, Component title, String lore) {
         ItemStack item = new ItemStack(material == null || material.isAir() ? Material.PAPER : material);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(title);
-        if (lore != null && !lore.isBlank()) meta.lore(List.of(Component.text(lore, NamedTextColor.GRAY)));
+        meta.displayName(title.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE));
+        if (lore != null && !lore.isBlank()) meta.lore(List.of(text(lore, NamedTextColor.GRAY)));
         item.setItemMeta(meta);
         return item;
     }
@@ -903,7 +933,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             case COMBAT -> "⚔"; case ITEMS -> "◆"; case WORLD -> "☼"; case PLAYERS -> "♙";
             case STAFF -> "⚑"; case PLUGINS -> "✧";
         };
-        return Component.text(glyph, ACCENT).font(Key.key("kzdtn", "default"))
+        return text(glyph, ACCENT)
             .append(Component.text(" " + category.title, selected ? ACCENT : NamedTextColor.WHITE));
     }
 
@@ -979,10 +1009,10 @@ private void open(Player player) {
             if (row.feature() != null) {
                 ItemMeta meta = item.getItemMeta();
                 List<Component> lore = new ArrayList<>();
-                lore.add(Component.text(row.info(), NamedTextColor.GRAY));
-                lore.add(Component.text(on(row.feature()) ? "● ĐANG BẬT" : "○ ĐANG TẮT",
+                lore.add(text(row.info(), NamedTextColor.GRAY));
+                lore.add(text(on(row.feature()) ? "● ĐANG BẬT" : "○ ĐANG TẮT",
                     on(row.feature()) ? ACCENT : NamedTextColor.DARK_GRAY));
-                lore.add(Component.text("Trái: bật/tắt · Phải: yêu thích · Giữa: đổi mức", NamedTextColor.YELLOW));
+                lore.add(text("Trái: bật/tắt · Phải: yêu thích · Giữa: đổi mức", NamedTextColor.YELLOW));
                 meta.lore(lore);
                 item.setItemMeta(meta);
             }
@@ -1596,6 +1626,7 @@ private void open(Player player) {
     private void tickPlayerUtilities() {
         long now = System.currentTimeMillis();
         for (Player p : getServer().getOnlinePlayers()) {
+            if (FakeBot.is(p)) continue;
             UUID id = p.getUniqueId();
             long idle = now - lastActivity.getOrDefault(id, now);
             boolean afk = (on(Feature.AFK_PROTECTION) || on(Feature.AFK_KICK))
@@ -1616,7 +1647,7 @@ private void open(Player player) {
 
     @EventHandler(ignoreCancelled = true)
     public void onAfkDamage(EntityDamageEvent e) {
-        if (e.getEntity() instanceof Player p && on(Feature.AFK_PROTECTION)
+        if (e.getEntity() instanceof Player p && !FakeBot.is(p) && on(Feature.AFK_PROTECTION)
                 && System.currentTimeMillis() - lastActivity.getOrDefault(p.getUniqueId(), System.currentTimeMillis())
                     >= value(Feature.AFK_PROTECTION) * 60_000L) e.setCancelled(true);
     }
@@ -1680,6 +1711,9 @@ private void open(Player player) {
                 ItemStack[] oldContents = p.getEnderChest().getContents();
                 for (int i = 0; i < Math.min(27, oldContents.length); i++)
                     if (oldContents[i] != null) created.setItem(i, oldContents[i].clone());
+                // Lưu ngay trước khi xóa rương gốc để không mất đồ nếu server dừng đột ngột.
+                getConfig().set(path, Arrays.asList(created.getContents()));
+                saveConfig();
                 p.getEnderChest().clear();
             }
             return created;
@@ -1997,7 +2031,7 @@ private void open(Player player) {
             saveConfig();
         }
         Long until = tagged.remove(p.getUniqueId());
-        if (on(Feature.COMBAT_LOG) && until != null && until > System.currentTimeMillis()
+        if (!FakeBot.is(p) && on(Feature.COMBAT_LOG) && until != null && until > System.currentTimeMillis()
                 && e.getReason() == PlayerQuitEvent.QuitReason.DISCONNECTED) {
             p.setHealth(0);
         }

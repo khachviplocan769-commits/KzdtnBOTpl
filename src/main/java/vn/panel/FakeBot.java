@@ -26,6 +26,10 @@ final class FakeBot extends ServerPlayer {
     // không có máy khách, nên server tự tính di chuyển
     @Override public boolean isClientAuthoritative() { return false; }
 
+    static boolean is(Player player) {
+        return player instanceof CraftPlayer craft && craft.getHandle() instanceof FakeBot;
+    }
+
     static FakeBot spawn(String name, Location at, Player skin) {
         MinecraftServer server = ((CraftServer) org.bukkit.Bukkit.getServer()).getServer();
         ServerLevel level = ((CraftWorld) at.getWorld()).getHandle();

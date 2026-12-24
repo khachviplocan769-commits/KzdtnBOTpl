@@ -19,6 +19,8 @@
 ## 🧭 Bảng điều khiển
 
 - Mở menu bằng **`/panel`** hoặc **`/sp`**.
+- Tìm chức năng: **`/panel search <từ khóa>`**, xóa tìm kiếm: **`/panel clear`**.
+- Đăng nhập Web Panel: **`/panel link`**.
 - Giao diện chia theo danh mục, có tìm kiếm, bộ lọc, yêu thích và công tắc bật/tắt.
 - Có thể bật nhiều chế độ SMP cùng lúc; các chế độ không còn tự loại trừ nhau.
 - Quyền quản trị: **`panel.admin`** (mặc định dành cho OP).
