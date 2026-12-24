@@ -493,7 +493,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             Team removed = teamRegistry.remove(key);
             if (removed == null) { sender.sendMessage("§cKhông tìm thấy đội."); return true; }
-            teams.entrySet().removeIf(e -> e.getValue() == removed);
+            teams.replaceAll((id, team) -> team == removed ? Team.BLUE : team);
             for (Bot bot : bots.values()) if (bot.team == removed) bot.team = Team.BLUE;
             hornState.remove(removed); saveTeamData();
             sender.sendMessage("§aĐã xóa đội " + key + ". Thành viên/bot được chuyển sang blue."); return true;
@@ -502,7 +502,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (args.length != 1) return false;
             for (String key : new ArrayList<>(teamRegistry.keySet()))
                 if (!List.of("red", "blue", "green", "yellow").contains(key)) teamRegistry.remove(key);
-            teams.entrySet().removeIf(e -> !teamRegistry.containsValue(e.getValue()));
+            teams.replaceAll((id, team) -> teamRegistry.containsValue(team) ? team : Team.BLUE);
             for (Bot bot : bots.values()) if (!teamRegistry.containsValue(bot.team)) bot.team = Team.BLUE;
             hornState.keySet().removeIf(t -> !teamRegistry.containsValue(t));
             saveTeamData(); sender.sendMessage("§aĐã xóa toàn bộ đội tùy chỉnh."); return true;
