@@ -207,7 +207,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final int plannedArmy = Math.min(30, MAX_BOTS - activeBotCount());
         // 25% quân số là kỵ binh Ghast để dễ nhận ra đội hình cưỡi thú.
         final int[] ridersRemaining = {skyPortal && plannedArmy > 0
-            ? Math.max(1, (int) Math.ceil(plannedArmy * 0.25)) : 0};
+            ? Math.max(1, (int) Math.ceil(plannedArmy * 0.20)) : 0};
         String hornName = selectedHorn == 1 ? "Mini Portal Horn"
             : selectedHorn == 2 ? "Sky Portal Horn" : "Nether War Horn";
         owner.sendMessage("§6" + hornName + " kích hoạt! §5"
