@@ -85,6 +85,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KzdtnBOTpl-Fabric-Client-1.21.11
-          path: client-mod/build/libs/*-remapped.jar
+          path: client-mod/build/libs/KzdtnBOTpl-Client-*.jar
           if-no-files-found: error
           retention-days: 14
