@@ -18,8 +18,10 @@
 
 ## 🧭 Bảng điều khiển
 
-- Mở menu bằng **`/panel`** hoặc **`/sp`**.
-- Giao diện chia theo danh mục, có tìm kiếm, bộ lọc, yêu thích và công tắc bật/tắt.
+- Mở menu bằng **`/panel`** hoặc **`/sp`** khi đã cài Fabric Client Mod.
+- Giao diện chạy trực tiếp trong Minecraft: tab ngang, nền than đen, điểm nhấn Thunder Gold, tìm kiếm, bộ lọc, yêu thích và công tắc bật/tắt.
+- Giao tiếp giữa plugin và client mod dùng plugin messaging trên kết nối Minecraft hiện có; không cần mở thêm cổng HTTP riêng.
+- Nếu chỉ cài plugin Paper mà không cài client mod, lệnh `/panel` không thể hiển thị giao diện tùy chỉnh.
 - Có thể bật nhiều chế độ SMP cùng lúc; các chế độ không còn tự loại trừ nhau.
 - Quyền quản trị: **`panel.admin`** (mặc định dành cho OP).
 
@@ -117,9 +119,13 @@ Các tùy chọn trong Panel có thể dùng để cấu hình:
 - CI kiểm tra trên Paper **1.21.11** và **26.2** bằng Java 25.
 - Các phiên bản Paper mới hơn cần được xác nhận qua CI trước khi xem là tương thích, đặc biệt do Fake Player Bot sử dụng NMS.
 
-1. Tải file `.jar` từ GitHub Actions artifact.
-2. Chép file `.jar` vào thư mục `plugins/`.
-3. Khởi động server bằng Java 25 và chạy **`/panel`** để cấu hình.
+1. Tải artifact **`KzdtnBOTpl-java25`** từ GitHub Actions; giải nén và chép `KzdtnBOTpl.jar` vào thư mục `plugins/` của Paper.
+2. Tải artifact **`KzdtnBOTpl-Fabric-Client-1.21.11`**; cài file `KzdtnBOTpl-Client-*.jar` vào thư mục `mods/` trên máy từng người chơi cần dùng panel.
+3. Máy người chơi cần Minecraft **1.21.11**, Fabric Loader **0.18.1 trở lên**, Fabric API **0.141.7+1.21.11** và Java **25**.
+4. Khởi động server Paper bằng Java 25. Người dùng cần quyền `panel.admin` (mặc định OP), vào server rồi chạy **`/panel`**.
+5. Không cần mở cổng 25031/25050 cho panel trong game; dữ liệu đi qua kết nối Minecraft hiện có.
+
+> **Lưu ý:** Build CI xác nhận plugin Paper 1.21.11/26.2 và Fabric Client Mod 1.21.11 biên dịch, đồng thời smoke test server Paper. CI không thể thay thế kiểm thử giao diện thực tế khi người chơi đã cài Fabric mod.
 
 ## 🛠️ Build từ mã nguồn
 
