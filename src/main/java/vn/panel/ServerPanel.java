@@ -63,6 +63,13 @@ import org.bukkit.enchantments.Enchantment;
 
 public final class ServerPanel extends JavaPlugin implements Listener, org.bukkit.command.TabCompleter, org.bukkit.plugin.messaging.PluginMessageListener {
     private static final String PANEL_CHANNEL = "kzdtnbotpl:panel";
+    private static final String[][] PANEL_STRUCTURES = {
+        {"arena_2v1000", "2v1000 Arena"},
+        {"black_market", "Black Market"},
+        {"bridge_village", "Bridge Village"},
+        {"cindercrest_spawn", "Cindercrest Spawn"},
+        {"nether_civilization", "Nether Civilization"}
+    };
 
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
@@ -100,8 +107,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         NO_PHANTOM(Cat.WORLD, Material.PHANTOM_MEMBRANE, "Tắt phantom", "Phantom không xuất hiện"),
         NO_TRAMPLE(Cat.WORLD, Material.FARMLAND, "Chống giẫm ruộng", "Đất trồng không bị hỏng"),
         NO_RAIN(Cat.WORLD, Material.SUNFLOWER, "Không mưa", "Trời luôn quang"),
-        LOCK_NETHER(Cat.WORLD, Material.NETHERRACK, "Khóa Nether", "Không qua cổng Nether"),
-        LOCK_END(Cat.WORLD, Material.END_STONE, "Khóa End", "Không qua cổng End"),
+        LOCK_NETHER(Cat.DIMENSIONS, Material.NETHERRACK, "Khóa Nether", "Không qua cổng Nether"),
+        LOCK_END(Cat.DIMENSIONS, Material.END_STONE, "Khóa End", "Không qua cổng End"),
 
         AFK_PROTECTION(Cat.PLAYERS, Material.CLOCK, "Bảo vệ AFK", "Miễn sát thương khi đứng yên", "phút", 1, 3, 5, 10, 15, 30),
         AFK_KICK(Cat.PLAYERS, Material.IRON_DOOR, "Kick AFK", "Tự kick khi AFK quá thời gian"),
@@ -397,6 +404,26 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         json.append("\"nukePattern\":\"").append(jsonEscape(smp.orbitalPattern("nuke"))).append("\",");
         json.append("\"stabPattern\":\"").append(jsonEscape(smp.orbitalPattern("stab"))).append("\"");
         json.append('}');
+        json.append(",\"structures\":[");
+        for (int i = 0; i < PANEL_STRUCTURES.length; i++) {
+            if (i > 0) json.append(',');
+            String id = PANEL_STRUCTURES[i][0];
+            String name = PANEL_STRUCTURES[i][1];
+            String path = "structures." + id;
+            String worldName = getConfig().getString(path + ".world");
+            boolean configured = worldName != null && !worldName.isBlank();
+            json.append("{\"id\":\"").append(id)
+                .append("\",\"name\":\"").append(jsonEscape(name))
+                .append("\",\"configured\":").append(configured);
+            if (configured) {
+                json.append(",\"world\":\"").append(jsonEscape(worldName))
+                    .append("\",\"x\":").append(String.format(Locale.US, "%.2f", getConfig().getDouble(path + ".x")))
+                    .append(",\"y\":").append(String.format(Locale.US, "%.2f", getConfig().getDouble(path + ".y")))
+                    .append(",\"z\":").append(String.format(Locale.US, "%.2f", getConfig().getDouble(path + ".z")));
+            }
+            json.append('}');
+        }
+        json.append(']');
         json.append(",\"features\":[");
         boolean first = true;
         for (Feature feature : Feature.values()) {
@@ -431,6 +458,57 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             String action = parts[0].toLowerCase(Locale.ROOT);
             switch (action) {
                 case "sync" -> sendPanelState(player);
+                case "structure" -> {
+                    if (parts.length < 3) return;
+                    String operation = parts[1].toLowerCase(Locale.ROOT);
+                    String id = parts[2];
+                    String structurePath = null;
+                    for (String[] structure : PANEL_STRUCTURES) {
+                        if (structure[0].equals(id)) { structurePath = "structures." + id; break; }
+                    }
+                    if (structurePath == null) return;
+                    if (operation.equals("set")) {
+                        Location location = player.getLocation();
+                        getConfig().set(structurePath + ".world", location.getWorld().getName());
+                        getConfig().set(structurePath + ".x", location.getX());
+                        getConfig().set(structurePath + ".y", location.getY());
+                        getConfig().set(structurePath + ".z", location.getZ());
+                        getConfig().set(structurePath + ".yaw", location.getYaw());
+                        getConfig().set(structurePath + ".pitch", location.getPitch());
+                        saveConfig();
+                        player.sendMessage("§aĐã lưu vị trí cấu trúc " + id + " tại "
+                            + location.getWorld().getName() + " " + location.getBlockX() + " "
+                            + location.getBlockY() + " " + location.getBlockZ() + ".");
+                        sendPanelState(player);
+                    } else if (operation.equals("tp")) {
+                        String worldName = getConfig().getString(structurePath + ".world");
+                        World targetWorld = worldName == null ? null : Bukkit.getWorld(worldName);
+                        if (targetWorld == null) {
+                            player.sendMessage("§cChưa cấu hình vị trí hoặc thế giới của cấu trúc này chưa được tải.");
+                            return;
+                        }
+                        Location destination = new Location(targetWorld,
+                            getConfig().getDouble(structurePath + ".x"),
+                            getConfig().getDouble(structurePath + ".y"),
+                            getConfig().getDouble(structurePath + ".z"),
+                            (float) getConfig().getDouble(structurePath + ".yaw"),
+                            (float) getConfig().getDouble(structurePath + ".pitch"));
+                        if (destination.getY() < targetWorld.getMinHeight() + 1
+                                || destination.getY() >= targetWorld.getMaxHeight() - 1
+                                || !targetWorld.getWorldBorder().isInside(destination)) {
+                            player.sendMessage("§cVị trí cấu trúc không còn hợp lệ trong thế giới.");
+                            return;
+                        }
+                        player.sendMessage("§eĐang dịch chuyển đến " + id + "...");
+                        player.teleportAsync(destination).thenAccept(success ->
+                            getServer().getScheduler().runTask(this, () -> {
+                                if (player.isOnline()) player.sendMessage(success
+                                    ? "§aĐã đến " + id + "." : "§cKhông thể dịch chuyển đến cấu trúc này.");
+                            }));
+                    } else {
+                        player.sendMessage("§cThao tác cấu trúc không hợp lệ.");
+                    }
+                }
                 case "summon" -> {
                     if (parts.length < 2) return;
                     int hornType = Integer.parseInt(parts[1]);
