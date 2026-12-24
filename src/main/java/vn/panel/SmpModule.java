@@ -721,7 +721,7 @@ final class SmpModule implements Listener {
     private enum OrbitalPattern { RINGS, DOUBLE_RINGS, FLOWER, ORIGINAL, EVEN }
 
     int orbitalTntCount() {
-        return Math.max(1, Math.min(10000, plugin.getConfig().getInt("unstable.orbitals.tnt-count", 3200)));
+        return Math.max(100, Math.min(1000, plugin.getConfig().getInt("unstable.orbitals.tnt-count", 500)));
     }
 
     int orbitalRingCount() {
@@ -729,7 +729,7 @@ final class SmpModule implements Listener {
     }
 
     int cycleOrbitalTntCount() {
-        int[] values = {3200, 5000, 7500, 10000};
+        int[] values = {100, 250, 500, 750, 1000};
         int current = orbitalTntCount(), index = 0;
         for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
         int next = values[(index + 1) % values.length];
