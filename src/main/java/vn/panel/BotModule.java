@@ -166,49 +166,89 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     void summonNetherArmy(Player owner) {
-        int available = MAX_BOTS - activeBotCount();
-        if (available <= 0) {
+        if (MAX_BOTS - activeBotCount() <= 0) {
             owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
             return;
         }
-        // Cổng Nether dạng hiệu ứng, không đặt block và không phá công trình.
-        Location center = owner.getLocation().getBlock().getLocation().add(0.5, 0.1, 0.5);
-        World world = owner.getWorld();
-        for (int y = 0; y < 4; y++) {
-            for (int x = -1; x <= 1; x++) {
-                Location portalPoint = center.clone().add(x * 0.75, y * 0.75, 0);
-                world.spawnParticle(Particle.PORTAL, portalPoint, 18, 0.18, 0.18, 0.08, 0.04);
-                world.spawnParticle(Particle.FLAME, portalPoint, 3, 0.12, 0.2, 0.08, 0.01);
-            }
-        }
-        world.playSound(center, Sound.BLOCK_PORTAL_TRIGGER, 1.5f, 0.7f);
-        world.playSound(center, Sound.BLOCK_PORTAL_AMBIENT, 1.0f, 0.8f);
+        final Location portalCenter = owner.getLocation().getBlock().getLocation().add(0.5, 0.1, 0.5);
+        final World portalWorld = owner.getWorld();
+        owner.sendMessage("§6Horn vang lên! Cổng Nether đang mở — quân tiếp viện sẽ xuất hiện theo 3 đợt.");
 
-        EntityType[] wave = {
-            EntityType.GHAST, EntityType.GHAST,
-            EntityType.BLAZE, EntityType.BLAZE,
-            EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON,
-            EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int waveNumber = 0;
+            private int totalSpawned = 0;
+
+            @Override
+            public void run() {
+                if (!owner.isOnline() || !owner.getWorld().equals(portalWorld)
+                        || activeBotCount() >= MAX_BOTS || waveNumber >= 3) {
+                    if (owner.isOnline()) {
+                        owner.sendMessage("§6Cổng Nether khép lại. §eĐã gọi " + totalSpawned
+                            + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
+                    }
+                    cancel();
+                    return;
+                }
+
+                for (int y = 0; y < 4; y++) {
+                    for (int x = -1; x <= 1; x++) {
+                        Location point = portalCenter.clone().add(x * 0.75, y * 0.75, 0);
+                        portalWorld.spawnParticle(Particle.PORTAL, point, 16, 0.16, 0.16, 0.08, 0.03);
+                        portalWorld.spawnParticle(Particle.FLAME, point, 3, 0.12, 0.18, 0.08, 0.01);
+                    }
+                }
+                portalWorld.playSound(portalCenter, Sound.BLOCK_PORTAL_TRIGGER, 1.2f, 0.75f);
+                totalSpawned += spawnNetherWave(owner, portalCenter, waveNumber);
+                waveNumber++;
+
+                if (waveNumber >= 3 || activeBotCount() >= MAX_BOTS) {
+                    owner.sendMessage("§6Đợt quân Nether hoàn tất. §eĐã gọi " + totalSpawned
+                        + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
+                    cancel();
+                }
+            }
+        }.runTaskTimer(plugin, 1L, 40L);
+    }
+
+    private int spawnNetherWave(Player owner, Location center, int waveNumber) {
+        World world = center.getWorld();
+        if (world == null || !owner.isOnline()) return 0;
+
+        EntityType[][] waves = {
+            { EntityType.GHAST, EntityType.GHAST, EntityType.BLAZE, EntityType.BLAZE,
+              EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON,
+              EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN },
+            { EntityType.GHAST, EntityType.GHAST, EntityType.BLAZE, EntityType.BLAZE,
+              EntityType.BLAZE, EntityType.BLAZE, EntityType.PIGLIN, EntityType.PIGLIN,
+              EntityType.PIGLIN, EntityType.PIGLIN },
+            { EntityType.GHAST, EntityType.GHAST, EntityType.WITHER_SKELETON,
+              EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON,
+              EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN }
         };
+        EntityType[] wave = waves[Math.max(0, Math.min(waveNumber, waves.length - 1))];
+        int available = MAX_BOTS - activeBotCount();
         int spawned = 0;
+
         for (int i = 0; i < Math.min(wave.length, available); i++) {
             double angle = (Math.PI * 2.0 * i) / wave.length;
-            double radius = wave[i] == EntityType.GHAST ? 5.0 : 2.5;
+            double radius = wave[i] == EntityType.GHAST ? 4.0 : 2.0;
             Location spawnAt = center.clone().add(Math.cos(angle) * radius,
-                wave[i] == EntityType.GHAST ? 5.0 : 0.0, Math.sin(angle) * radius);
+                wave[i] == EntityType.GHAST ? 4.0 : 1.0, Math.sin(angle) * radius);
             if (!world.isChunkLoaded(spawnAt.getBlockX() >> 4, spawnAt.getBlockZ() >> 4)) continue;
             if (!spawnAt.getBlock().isPassable() && wave[i] != EntityType.GHAST)
                 spawnAt = center.clone().add(0, 1, 0);
-            final Location targetOrigin = spawnAt.clone();
+
             Entity raw = world.spawnEntity(spawnAt, wave[i]);
             if (!(raw instanceof Mob mob)) {
                 raw.remove();
                 continue;
             }
+
             UUID id = mob.getUniqueId();
             netherArmy.put(id, mob);
             netherArmyOwners.put(id, owner.getUniqueId());
-            mob.setPersistent(true);
+            mob.setPersistent(false);
+            mob.setRemoveWhenFarAway(true);
             mob.setCustomName(switch (wave[i]) {
                 case GHAST -> "§cNether Ghast";
                 case BLAZE -> "§6Nether Blaze";
@@ -216,21 +256,22 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 default -> "§dNether Raider";
             });
             mob.setCustomNameVisible(true);
+
             Player target = getServer().getOnlinePlayers().stream()
                 .filter(p -> p.isOnline() && !p.getUniqueId().equals(owner.getUniqueId()))
                 .filter(p -> p.getWorld().equals(world))
                 .filter(p -> p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR)
-                .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(targetOrigin)))
+                .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(spawnAt)))
                 .orElse(null);
             if (target != null) mob.setTarget(target);
             spawned++;
         }
-        if (spawned == 0) {
-            owner.sendMessage("§cKhông thể tạo quân Nether tại vị trí này.");
-            return;
+
+        if (spawned > 0) {
+            world.playSound(center, Sound.ENTITY_GHAST_AMBIENT, 0.8f, 1.1f);
+            owner.sendMessage("§eĐợt " + (waveNumber + 1) + "/3: §f+" + spawned + " quân Nether.");
         }
-        owner.sendMessage("§6Cổng Nether mở ra! §eĐã triệu hồi " + spawned
-            + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
+        return spawned;
     }
 
     @EventHandler
