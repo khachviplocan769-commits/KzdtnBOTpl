@@ -57,6 +57,8 @@ final class SmpModule implements Listener {
     private final Map<UUID, Long> abilityCooldowns
         = new HashMap<>();
     private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
+    // Một lần ném cần chỉ được xử lý tối đa một lần, kể cả khi Bukkit phát nhiều trạng thái thu dây.
+    private final Map<UUID, String> orbitalCasts = new HashMap<>();
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
@@ -264,6 +266,7 @@ final class SmpModule implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         abilityCooldowns.remove(e.getPlayer().getUniqueId());
+        orbitalCasts.remove(e.getPlayer().getUniqueId());
         locationHistory.remove(e.getPlayer().getUniqueId());
     }
 
@@ -602,22 +605,38 @@ final class SmpModule implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onOrbitalReel(PlayerFishEvent e) {
+        Player player = e.getPlayer();
+        UUID playerId = player.getUniqueId();
         PlayerFishEvent.State state = e.getState();
+
+        // Ghi nhận đúng loại cần tại thời điểm bắt đầu ném; không cho đổi cần giữa chừng để kích hoạt.
+        if (state == PlayerFishEvent.State.FISHING) {
+            ItemStack castRod = findOrbitalRod(player);
+            if (castRod == null) orbitalCasts.remove(playerId);
+            else {
+                String castId = castRod.getItemMeta().getPersistentDataContainer()
+                    .get(itemKey, PersistentDataType.STRING);
+                if (castId != null && castId.startsWith("cannon_") && activeFor(castId)) {
+                    orbitalCasts.put(playerId, castId);
+                } else orbitalCasts.remove(playerId);
+            }
+            return;
+        }
+
         if (state != PlayerFishEvent.State.REEL_IN
                 && state != PlayerFishEvent.State.CAUGHT_FISH
                 && state != PlayerFishEvent.State.CAUGHT_ENTITY
                 && state != PlayerFishEvent.State.IN_GROUND
                 && state != PlayerFishEvent.State.FAILED_ATTEMPT) return;
 
-        Player player = e.getPlayer();
-        ItemStack rod = findOrbitalRod(player);
-        if (rod == null) return;
-        String id = rod.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
-        if (id == null || !id.startsWith("cannon_") || !activeFor(id)) return;
+        // remove() vừa lấy ID vừa khóa cast: các event tiếp theo của cùng lần ném sẽ bị bỏ qua.
+        String id = orbitalCasts.remove(playerId);
+        if (id == null || !activeFor(id)) return;
 
-        // Quăng cần (FISHING) không kích hoạt; chỉ thu cần mới bắn Orbital.
-        useCannon(player, id.substring(7));
-        rod.setAmount(0); // Một cần câu = một lần quăng và thu về.
+        ItemStack rod = findOrbitalRodById(player, id);
+        if (rod == null) return;
+        useCannon(player, id.substring("cannon_".length()));
+        rod.setAmount(0);
         player.updateInventory();
     }
 
@@ -626,6 +645,18 @@ final class SmpModule implements Listener {
         if (isOrbitalRod(main)) return main;
         ItemStack off = player.getInventory().getItemInOffHand();
         return isOrbitalRod(off) ? off : null;
+    }
+
+    private ItemStack findOrbitalRodById(Player player, String expectedId) {
+        for (ItemStack item : List.of(
+                player.getInventory().getItemInMainHand(),
+                player.getInventory().getItemInOffHand())) {
+            if (isOrbitalRod(item) && expectedId.equals(item.getItemMeta()
+                    .getPersistentDataContainer().get(itemKey, PersistentDataType.STRING))) {
+                return item;
+            }
+        }
+        return null;
     }
 
     private boolean isOrbitalRod(ItemStack item) {
@@ -987,7 +1018,9 @@ final class SmpModule implements Listener {
                 int spawned = 0;
                 while (index < column.size() && spawned < perTick) {
                     Location at = column.get(index++);
-                    if (at.getY() < world.getMinHeight() || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(at)
+                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
                     TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
                     tnt.setFuseTicks(45 + index / perTick);
                     tnt.setYield(4.0f);
@@ -1009,12 +1042,15 @@ final class SmpModule implements Listener {
         Vector right = new Vector(-forward.getZ(), 0, forward.getX());
         for (int i = -2; i <= 2; i++) {
             Location spawn = target.clone().add(right.clone().multiply(i * 1.35)).add(0, 22, 0);
-            if (!world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+            if (spawn.getY() < world.getMinHeight() + 1 || spawn.getY() >= world.getMaxHeight() - 1
+                    || !world.getWorldBorder().isInside(spawn)
+                    || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
             WitherSkull skull = world.spawn(spawn, WitherSkull.class);
             skull.setShooter(player);
             skull.setCharged(true);
-            Vector aim = target.clone().add(right.clone().multiply(i * 0.25)).subtract(spawn).toVector().normalize();
-            skull.setVelocity(aim.multiply(1.45));
+            Vector aim = target.clone().add(right.clone().multiply(i * 0.25)).subtract(spawn).toVector();
+            if (aim.lengthSquared() < 1.0E-6) aim = forward.clone().multiply(-1);
+            skull.setVelocity(aim.normalize().multiply(1.45));
         }
     }
 
