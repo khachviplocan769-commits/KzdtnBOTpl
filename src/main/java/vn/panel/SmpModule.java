@@ -909,31 +909,36 @@ final class SmpModule implements Listener {
             }
             @Override
             public void run() {
-                if (!player.isOnline() || !player.getWorld().equals(target.getWorld())) {
-                    finish();
-                    return;
-                }
-                int spawnedThisTick = 0;
-                while (index < offsets.size() && spawnedThisTick < perTick) {
-                    Vector offset = offsets.get(index);
-                    Location at = target.clone().add(offset).add(0, height, 0);
-                    World world = at.getWorld();
-                    if (world == null || at.getY() < world.getMinHeight() + 1
-                            || at.getY() >= world.getMaxHeight() - 1
-                            || !world.getWorldBorder().isInside(at)
-                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
-                        index++;
-                        continue;
+                try {
+                    if (!player.isOnline() || !player.getWorld().equals(target.getWorld())) {
+                        finish();
+                        return;
                     }
-                    if (!reserveOrbitalSpawn()) break;
-                    index++;
-                    TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
-                    tnt.setFuseTicks(fuse + (index / perTick) * 2);
-                    tnt.setYield(yield);
-                    tnt.setSource(player);
-                    spawnedThisTick++;
+                    int spawnedThisTick = 0;
+                    while (index < offsets.size() && spawnedThisTick < perTick) {
+                        Vector offset = offsets.get(index);
+                        Location at = target.clone().add(offset).add(0, height, 0);
+                        World world = at.getWorld();
+                        if (world == null || at.getY() < world.getMinHeight() + 1
+                                || at.getY() >= world.getMaxHeight() - 1
+                                || !world.getWorldBorder().isInside(at)
+                                || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
+                            index++;
+                            continue;
+                        }
+                        if (!reserveOrbitalSpawn()) break;
+                        index++;
+                        TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
+                        tnt.setFuseTicks(fuse + (index / perTick) * 2);
+                        tnt.setYield(yield);
+                        tnt.setSource(player);
+                        spawnedThisTick++;
+                    }
+                    if (index >= offsets.size()) finish();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Orbital Nuke task stopped safely: " + ex.getMessage());
+                    finish();
                 }
-                if (index >= offsets.size()) finish();
             }
         }.runTaskTimer(plugin, 1L, 1L);
     }
@@ -1068,28 +1073,33 @@ final class SmpModule implements Listener {
                 cancel();
             }
             @Override public void run() {
-                if (!player.isOnline() || !player.getWorld().equals(world)) {
-                    finish();
-                    return;
-                }
-                int spawned = 0;
-                while (index < column.size() && spawned < perTick) {
-                    Location at = column.get(index);
-                    if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
-                            || !world.getWorldBorder().isInside(at)
-                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
-                        index++;
-                        continue;
+                try {
+                    if (!player.isOnline() || !player.getWorld().equals(world)) {
+                        finish();
+                        return;
                     }
-                    if (!reserveOrbitalSpawn()) break;
-                    index++;
-                    TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
-                    tnt.setFuseTicks(45 + index / perTick);
-                    tnt.setYield(4.0f);
-                    tnt.setSource(player);
-                    spawned++;
+                    int spawned = 0;
+                    while (index < column.size() && spawned < perTick) {
+                        Location at = column.get(index);
+                        if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
+                                || !world.getWorldBorder().isInside(at)
+                                || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
+                            index++;
+                            continue;
+                        }
+                        if (!reserveOrbitalSpawn()) break;
+                        index++;
+                        TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
+                        tnt.setFuseTicks(45 + index / perTick);
+                        tnt.setYield(4.0f);
+                        tnt.setSource(player);
+                        spawned++;
+                    }
+                    if (index >= column.size()) finish();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Orbital Stab task stopped safely: " + ex.getMessage());
+                    finish();
                 }
-                if (index >= column.size()) finish();
             }
         }.runTaskTimer(plugin, 1L, 1L);
     }
