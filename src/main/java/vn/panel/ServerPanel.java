@@ -867,8 +867,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return new Row(icon("item/" + iconMaterial.name().toLowerCase(), name, NamedTextColor.GOLD),
             info + " Nhấn để nhận cần câu chức năng.",
             () -> {
-                if (!on(Feature.UNSTABLE)) {
-                    player.sendMessage(text("Hãy bật Unstable SMP trước khi nhận cần câu Orbital.", NamedTextColor.RED));
+                Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL : Feature.HORN;
+                if (!on(requiredFeature)) {
+                    player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước khi nhận vật phẩm.", NamedTextColor.RED));
                     return;
                 }
                 if (smp.give(player, itemId)) {
