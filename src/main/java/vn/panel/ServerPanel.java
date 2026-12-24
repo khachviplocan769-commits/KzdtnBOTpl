@@ -217,6 +217,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         saveDefaultConfig();
         bots = new BotModule(this);
         bots.enable();
+        if (getCommand("panel") != null) {
+            getCommand("panel").setExecutor(this);
+            getCommand("panel").setTabCompleter(this);
+        }
         getCommand("team").setExecutor(bots);
         getCommand("kz").setExecutor(bots);
         getCommand("kz").setTabCompleter(bots);
@@ -376,6 +380,18 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(org.bukkit.command.CommandSender sender, org.bukkit.command.Command cmd,
                              String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("panel")) {
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage("§cLệnh này chỉ dùng trong game.");
+                return true;
+            }
+            if (!sender.hasPermission("panel.admin")) {
+                sender.sendMessage("§cBạn không có quyền sử dụng /panel.");
+                return true;
+            }
+            open(player);
+            return true;
+        }
         if (cmd.getName().equalsIgnoreCase("ability")) {
             if (!(sender instanceof Player player)) { sender.sendMessage("Lệnh này chỉ dùng trong game."); return true; }
             smp.activateTrim(player);
