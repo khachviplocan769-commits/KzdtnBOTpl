@@ -633,8 +633,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(row("Horn · Độ rộng đội hình: " + bots.hornSetting("spawn-spread"),
                 "Khoảng cách giữa các bot khi bước ra khỏi cổng.",
                 () -> p.sendMessage(text("Độ rộng đội hình: " + bots.cycleHornSetting("spawn-spread"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Mini portal: " + bots.hornSetting("mini-portals"),
-                "Bật/tắt mini portal riêng cho từng bot ở Mini Portal Horn và Nether War Horn.",
+            list.add(row("Horn · Hiệu ứng mini portal: " + bots.hornSetting("mini-portals"),
+                "Bật/tắt hiệu ứng portal riêng tại vị trí mỗi bot xuất hiện ở Horn 1 và Horn 3.",
                 () -> p.sendMessage(text("Mini portal: " + bots.cycleHornSetting("mini-portals"), NamedTextColor.GOLD))));
             list.add(row("Horn · Hạt portal: " + bots.hornSetting("portal-particles"),
                 "Bật/tắt hiệu ứng hạt portal.",
