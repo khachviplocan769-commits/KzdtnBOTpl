@@ -362,6 +362,12 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         player.sendPluginMessage(this, PANEL_CHANNEL, encodePanelMessage(panelClientStateJson(player)));
     }
 
+    private void openClientPanel(Player player) {
+        if (player == null || !player.isOnline()) return;
+        player.sendPluginMessage(this, PANEL_CHANNEL, encodePanelMessage("open"));
+        sendPanelState(player);
+    }
+
     private String panelClientStateJson(Player player) {
         Set<String> starred = favorites(player);
         StringBuilder json = new StringBuilder("{");
@@ -583,19 +589,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 return true;
             }
             if (args.length == 0 || args[0].equalsIgnoreCase("home")) {
-                View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
-                view.cat = Cat.HOME; view.page = 0; view.search = ""; view.filter = 0; view.pick = "";
-                openHomebasePanel(player);
+                openClientPanel(player);
                 return true;
             }
             String sub = args[0].toLowerCase(Locale.ROOT);
             try {
                 switch (sub) {
-                    case "home" -> {
-                        View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
-                        view.cat = Cat.HOME; view.page = 0; view.search = ""; view.filter = 0; view.pick = "";
-                        openHomebasePanel(player);
-                    }
+                    case "home" -> openClientPanel(player);
                     case "cat", "category" -> {
                         if (args.length < 2) { player.sendMessage("§e/panel cat <home|bots|bot_teams|horns|orbitals|...>"); return true; }
                         Cat category = Cat.valueOf(args[1].toUpperCase(Locale.ROOT));
