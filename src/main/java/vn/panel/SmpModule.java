@@ -791,7 +791,7 @@ final class SmpModule implements Listener {
     }
 
     int cycleOrbitalSpawnPerTick() {
-        int[] values = {10, 20, 40, 60, 80};
+        int[] values = {10, 20, 30, 40};
         int current = orbitalSpawnPerTick(), index = 0;
         for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
         int next = values[(index + 1) % values.length];
