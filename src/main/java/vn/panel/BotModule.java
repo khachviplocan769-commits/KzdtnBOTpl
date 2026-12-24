@@ -122,8 +122,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         ItemStack head, shirt;
             }
 
-    private static final int MAX_BOTS = 40;
+    private static final int MAX_BOTS = 200;
     private final Map<UUID, Bot> bots = new HashMap<>();
+    // Quân Nether cũng dùng chung giới hạn 200 bot toàn server.
+    private final Map<UUID, Mob> netherArmy = new HashMap<>();
+    private final Map<UUID, UUID> netherArmyOwners = new HashMap<>();
     private final Map<UUID, Team> teams = new HashMap<>();
     private final Map<UUID, Settings> settings = new HashMap<>();
     private final Random random = new Random();
@@ -148,6 +151,110 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     void disable() {
         bots.values().forEach(b -> b.fake.remove());
         bots.clear();
+        netherArmy.values().forEach(Entity::remove);
+        netherArmy.clear();
+        netherArmyOwners.clear();
+    }
+
+    private int activeBotCount() {
+        netherArmy.entrySet().removeIf(entry -> {
+            if (entry.getValue().isValid() && !entry.getValue().isDead()) return false;
+            netherArmyOwners.remove(entry.getKey());
+            return true;
+        });
+        return bots.size() + netherArmy.size();
+    }
+
+    void summonNetherArmy(Player owner) {
+        int available = MAX_BOTS - activeBotCount();
+        if (available <= 0) {
+            owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
+            return;
+        }
+        // Cổng Nether dạng hiệu ứng, không đặt block và không phá công trình.
+        Location center = owner.getLocation().getBlock().getLocation().add(0.5, 0.1, 0.5);
+        World world = owner.getWorld();
+        for (int y = 0; y < 4; y++) {
+            for (int x = -1; x <= 1; x++) {
+                Location portalPoint = center.clone().add(x * 0.75, y * 0.75, 0);
+                world.spawnParticle(Particle.PORTAL, portalPoint, 18, 0.18, 0.18, 0.08, 0.04);
+                world.spawnParticle(Particle.FLAME, portalPoint, 3, 0.12, 0.2, 0.08, 0.01);
+            }
+        }
+        world.playSound(center, Sound.BLOCK_PORTAL_TRIGGER, 1.5f, 0.7f);
+        world.playSound(center, Sound.BLOCK_PORTAL_AMBIENT, 1.0f, 0.8f);
+
+        EntityType[] wave = {
+            EntityType.GHAST, EntityType.GHAST,
+            EntityType.BLAZE, EntityType.BLAZE,
+            EntityType.WITHER_SKELETON, EntityType.WITHER_SKELETON,
+            EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN, EntityType.PIGLIN
+        };
+        int spawned = 0;
+        for (int i = 0; i < Math.min(wave.length, available); i++) {
+            double angle = (Math.PI * 2.0 * i) / wave.length;
+            double radius = wave[i] == EntityType.GHAST ? 5.0 : 2.5;
+            Location spawnAt = center.clone().add(Math.cos(angle) * radius,
+                wave[i] == EntityType.GHAST ? 5.0 : 0.0, Math.sin(angle) * radius);
+            if (!spawnAt.getChunk().isLoaded()) continue;
+            if (!spawnAt.getBlock().isPassable() && wave[i] != EntityType.GHAST)
+                spawnAt = center.clone().add(0, 1, 0);
+            final Location targetOrigin = spawnAt.clone();
+            Entity raw = world.spawnEntity(spawnAt, wave[i]);
+            if (!(raw instanceof Mob mob)) {
+                raw.remove();
+                continue;
+            }
+            UUID id = mob.getUniqueId();
+            netherArmy.put(id, mob);
+            netherArmyOwners.put(id, owner.getUniqueId());
+            mob.setPersistent(true);
+            mob.setCustomName(switch (wave[i]) {
+                case GHAST -> "§cNether Ghast";
+                case BLAZE -> "§6Nether Blaze";
+                case WITHER_SKELETON -> "§8Nether Knight";
+                default -> "§dNether Raider";
+            });
+            mob.setCustomNameVisible(true);
+            Player target = getServer().getOnlinePlayers().stream()
+                .filter(p -> p.isOnline() && !p.getUniqueId().equals(owner.getUniqueId()))
+                .filter(p -> p.getWorld().equals(world))
+                .filter(p -> p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR)
+                .min(Comparator.comparingDouble(p -> p.getLocation().distanceSquared(targetOrigin)))
+                .orElse(null);
+            if (target != null) mob.setTarget(target);
+            spawned++;
+        }
+        if (spawned == 0) {
+            owner.sendMessage("§cKhông thể tạo quân Nether tại vị trí này.");
+            return;
+        }
+        owner.sendMessage("§6Cổng Nether mở ra! §eĐã triệu hồi " + spawned
+            + " quân. Tổng bot: " + activeBotCount() + "/" + MAX_BOTS + ".");
+    }
+
+    @EventHandler
+    public void onNetherArmyDeath(EntityDeathEvent event) {
+        UUID id = event.getEntity().getUniqueId();
+        netherArmy.remove(id);
+        netherArmyOwners.remove(id);
+    }
+
+    @EventHandler
+    public void onNetherArmyTarget(EntityTargetLivingEntityEvent event) {
+        UUID ownerId = netherArmyOwners.get(event.getEntity().getUniqueId());
+        if (ownerId != null && event.getTarget() != null
+                && ownerId.equals(event.getTarget().getUniqueId())) event.setCancelled(true);
+    }
+
+    private void clearNetherArmy(UUID ownerId) {
+        for (var entry : new ArrayList<>(netherArmy.entrySet())) {
+            if (ownerId == null || ownerId.equals(netherArmyOwners.get(entry.getKey()))) {
+                entry.getValue().remove();
+                netherArmy.remove(entry.getKey());
+                netherArmyOwners.remove(entry.getKey());
+            }
+        }
     }
 
     private Team teamOf(Entity e) {
@@ -184,7 +291,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private void summonAt(Location center, Player owner, Settings s) {
-        int amount = Math.min(s.count, MAX_BOTS - bots.size());
+        int amount = Math.min(s.count, MAX_BOTS - activeBotCount());
         for (int i = 0; i < amount; i++) {
             Location loc = center.clone().add(random.nextDouble() * 4 - 2, 0, random.nextDouble() * 4 - 2);
             if (!loc.getBlock().isPassable()) loc = center;
@@ -1192,7 +1299,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             case "spawn" -> {
                 Location at = sender instanceof Player p ? p.getLocation() : getServer().getWorlds().get(0).getSpawnLocation();
                 summonAt(at, sender instanceof Player p ? p : null, new Settings(plugin));
-                sender.sendMessage("Đã triệu hồi bot. Tổng: " + bots.size());
+                sender.sendMessage("Đã triệu hồi bot. Tổng: " + activeBotCount() + "/" + MAX_BOTS);
             }
             case "mass_spawn" -> {
                 if (args.length < 2) return false;
@@ -1203,18 +1310,20 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 catch (NumberFormatException ex) { return false; }
                 if (args.length > 2 && args[2].equalsIgnoreCase("randomgear")) {
                     Gear[] gears = Gear.values();
-                    for (int i = 0; i < count && bots.size() < MAX_BOTS; i++) {
+                    for (int i = 0; i < count && activeBotCount() < MAX_BOTS; i++) {
                         Settings one = new Settings(plugin); one.count = 1;
                         one.gear = gears[random.nextInt(gears.length)];
                         summonAt(at, owner, one);
                     }
                 } else { Settings one = new Settings(plugin); one.count = count; summonAt(at, owner, one); }
-                sender.sendMessage("Đã gọi bot. Tổng: " + bots.size());
+                sender.sendMessage("Đã gọi bot. Tổng: " + activeBotCount() + "/" + MAX_BOTS);
             }
             case "kill", "clear" -> {
                 if (args[0].equalsIgnoreCase("clear") || args.length == 1 || args[1].equalsIgnoreCase("all")) {
-                    int amount = bots.size(); new ArrayList<>(bots.values()).forEach(this::delete);
-                    sender.sendMessage("Đã xóa " + amount + " bot.");
+                    int amount = activeBotCount();
+                    new ArrayList<>(bots.values()).forEach(this::delete);
+                    clearNetherArmy(null);
+                    sender.sendMessage("Đã xóa " + amount + " bot/quân triệu hồi.");
                 } else {
                     Bot target = findBot(args[1]);
                     if (target == null) sender.sendMessage("Không tìm thấy bot: " + args[1]);
@@ -1222,7 +1331,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 }
             }
             case "list" -> {
-                sender.sendMessage("§6Bot đang hoạt động: " + bots.size() + "/" + MAX_BOTS);
+                sender.sendMessage("§6Bot/quân đang hoạt động: " + activeBotCount() + "/" + MAX_BOTS);
                 bots.values().forEach(bot -> {
                     Location l = bot.mob.getLocation();
                     sender.sendMessage(String.format(Locale.ROOT, "§e%s §7HP=%.1f §f%s %.1f %.1f %.1f",
@@ -1503,7 +1612,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     List<Entry> entries(Player p) {
         Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
         return List.of(
-            new Entry("Triệu hồi (" + bots.size() + "/" + MAX_BOTS + ")", "Gọi bot theo cài đặt bên dưới", () -> summon(p, s)),
+            new Entry("Triệu hồi (" + activeBotCount() + "/" + MAX_BOTS + ")", "Giới hạn chung 200 bot, gồm cả quân Nether", () -> summon(p, s)),
             new Entry("Số bot: " + s.count, "1-10", () -> s.count = s.count % 10 + 1),
             new Entry("Độ khó: " + s.level, "Bấm để đổi", () -> s.level = next(s.level)),
             new Entry("PvPTech Level: " + globalTechLevel(), "Áp dụng cho tất cả kỹ thuật PvP và mọi bot", () -> setGlobalTechLevel(next(globalTechLevel()))),
@@ -1519,7 +1628,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             new Entry("Lấy tù và", "Ra lệnh cho bot cùng đội", () -> p.getInventory().addItem(new ItemStack(Material.GOAT_HORN))),
             new Entry("Xóa bot của bạn", "Xóa hết bot bạn gọi", () -> new ArrayList<>(bots.values()).stream()
                 .filter(x -> x.owner.equals(p.getUniqueId()))
-                .forEach(this::delete)));
+                .forEach(this::delete)),
+            new Entry("Xóa quân Nether của bạn", "Thu hồi đội quân do bạn triệu hồi", () -> clearNetherArmy(p.getUniqueId())));
     }
 
     List<Entry> teamEntries(Player p) {
