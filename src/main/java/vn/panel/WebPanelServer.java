@@ -6,6 +6,9 @@ import org.bukkit.Bukkit;
 import java.io.*;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -19,22 +22,24 @@ final class WebPanelServer {
     private ExecutorService executor;
     private String oneTimeCode, sessionToken;
     private long codeExpiresAt, tokenExpiresAt;
+    private String bindHost = "0.0.0.0", publicHost = "", publicUrl = "";
+    private int panelPort = 25031;
 
     WebPanelServer(ServerPanel plugin) { this.plugin = plugin; }
 
     void start() {
         if (!plugin.getConfig().getBoolean("web-panel.enabled", true)) return;
-        String host = plugin.getConfig().getString("web-panel.host", "127.0.0.1");
-        int port = plugin.getConfig().getInt("web-panel.port", 8765);
+        loadServerProperties();
         try {
-            server = HttpServer.create(new InetSocketAddress(host, port), 0);
+            server = HttpServer.create(new InetSocketAddress(bindHost, panelPort), 0);
             executor = Executors.newFixedThreadPool(4, r -> {
                 Thread t = new Thread(r, "KzdtnBOTpl-WebPanel"); t.setDaemon(true); return t;
             });
             server.setExecutor(executor);
             server.createContext("/", this::handle);
             server.start();
-            plugin.getLogger().info("Web Panel listening on http://" + host + ":" + port);
+            plugin.getLogger().info("Web Panel listening on http://" + bindHost + ":" + panelPort);
+            plugin.getLogger().info("Server settings: " + plugin.getDataFolder().toPath().resolve("kz-server.properties"));
         } catch (IOException e) {
             plugin.getLogger().severe("Cannot start Web Panel: " + e.getMessage());
         }
@@ -50,11 +55,51 @@ final class WebPanelServer {
         byte[] bytes = new byte[16]; random.nextBytes(bytes);
         oneTimeCode = HexFormat.of().formatHex(bytes);
         codeExpiresAt = Instant.now().getEpochSecond() + 90;
-        String url = plugin.getConfig().getString("web-panel.public-url", "").trim();
-        if (!url.isEmpty()) return url.replaceAll("/+$", "") + "/?code=" + oneTimeCode;
-        String host = plugin.getConfig().getString("web-panel.host", "127.0.0.1");
-        if (host.equals("0.0.0.0") || host.equals("::")) host = "SERVER_IP";
-        return "http://" + host + ":" + plugin.getConfig().getInt("web-panel.port", 8765) + "/?code=" + oneTimeCode;
+        loadServerProperties();
+        String base = publicUrl;
+        if (base.isBlank() && !publicHost.isBlank()) {
+            String host = publicHost.replaceFirst("^https?://", "").replaceAll("/+$", "");
+            base = "http://" + host + ":" + panelPort;
+        }
+        if (base.isBlank()) {
+            String host = bindHost.equals("0.0.0.0") || bindHost.equals("::") ? "SERVER_IP" : bindHost;
+            base = "http://" + host + ":" + panelPort;
+        }
+        return base.replaceAll("/+$", "") + "/?code=" + oneTimeCode;
+    }
+
+    private void loadServerProperties() {
+        Path file = plugin.getDataFolder().toPath().resolve("kz-server.properties");
+        Properties properties = new Properties();
+        try {
+            Files.createDirectories(file.getParent());
+            if (Files.notExists(file)) {
+                String template = "# KzdtnBOTpl - PikaMC Web Panel settings\n"
+                    + "# Edit this file and restart the server to apply changes.\n"
+                    + "bind-address=0.0.0.0\n"
+                    + "panel-port=25031\n"
+                    + "# Public IP/hostname only; do not include protocol or port.\n"
+                    + "server-address=\n"
+                    + "# Optional full URL, e.g. https://panel.example.com\n"
+                    + "public-url=\n";
+                Files.writeString(file, template, StandardCharsets.UTF_8);
+            }
+            try (InputStream input = Files.newInputStream(file)) {
+                properties.load(input);
+            }
+            bindHost = properties.getProperty("bind-address", "0.0.0.0").trim();
+            if (bindHost.isBlank()) bindHost = "0.0.0.0";
+            panelPort = Integer.parseInt(properties.getProperty("panel-port", "25031").trim());
+            if (panelPort < 1 || panelPort > 65535) throw new IllegalArgumentException("panel-port must be 1..65535");
+            publicHost = properties.getProperty("server-address", "").trim();
+            publicUrl = properties.getProperty("public-url", "").trim();
+        } catch (Exception e) {
+            plugin.getLogger().severe("Cannot read kz-server.properties: " + e.getMessage());
+            bindHost = "0.0.0.0";
+            panelPort = 25031;
+            publicHost = "";
+            publicUrl = "";
+        }
     }
 
     private void handle(HttpExchange x) throws IOException {
