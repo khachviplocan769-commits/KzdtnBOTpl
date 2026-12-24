@@ -254,11 +254,7 @@ public final class KzdtnPanelScreen extends Screen {
             page = Math.min(pages - 1, page + 1);
             rebuildWidgets();
         });
-        addAction("Apply", contentX, 27, 52, 22, () -> {
-            page = 0;
-            rebuildWidgets();
-        });
-        addAction("↻ Sync", contentX + 58, 27, 64, 22, () -> KzdtnClient.send("sync"));
+        addAction("↻ Sync", width - 82, 4, 50, 18, () -> KzdtnClient.send("sync"));
     }
 
     @Override
