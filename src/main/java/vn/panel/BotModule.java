@@ -1633,8 +1633,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             case "importkits" -> {
                 List<String> imported = kits.names();
-                sender.sendMessage("§6Thư mục nhập kit độc lập: plugins/KzdtnBOTpl/VexBot_kits/");
-                sender.sendMessage("§7Đặt file kit .yml/.yaml hoặc wrapper .js vào thư mục trên.");
+                sender.sendMessage("§6Thư mục nhập kit độc lập: plugins/KzdtnBOTpl/Kz_kits/");
+                sender.sendMessage("§7Chép file kit .js (dữ liệu module.exports) trực tiếp vào thư mục trên.");
                 sender.sendMessage("§aKit đang nhận diện: §f" + String.join(", ", imported));
                 sender.sendMessage("§7Dùng /kz getkitid để xem ID và /kz givekitid <ID> để áp dụng.");
             }
@@ -1642,7 +1642,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 if (args.length != 2 || !(sender instanceof Player player)) return false;
                 try {
                     if (!kits.createFromPlayer(args[1], player)) sender.sendMessage("Kit đã tồn tại: " + args[1]);
-                    else { lastEditedKit.put(player.getUniqueId(), args[1]); sender.sendMessage("Đã tạo kit " + args[1] + " và lưu vào plugins/KzdtnBOTpl/kits/"); }
+                    else { lastEditedKit.put(player.getUniqueId(), args[1]); sender.sendMessage("Đã tạo kit " + args[1] + " và lưu vào plugins/KzdtnBOTpl/Kz_kits/"); }
                 } catch (IllegalArgumentException | java.io.IOException ex) { sender.sendMessage("Không thể tạo kit: " + ex.getMessage()); }
             }
             case "updatekit" -> {
