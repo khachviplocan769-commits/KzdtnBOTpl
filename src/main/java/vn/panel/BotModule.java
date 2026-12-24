@@ -1991,7 +1991,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Player boss = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
         Player target = bossTarget == null ? null : getServer().getPlayer(bossTarget);
         return List.of(
-            new Entry("Đội bot: " + s.botTeam, "Đổi đội mặc định cho bot bạn triệu hồi", () -> s.botTeam = next(s.botTeam)),
+            new Entry("Đội bot: " + s.botTeam, "Đổi đội mặc định cho bot bạn triệu hồi", () -> s.botTeam = nextTeam(s.botTeam)),
             new Entry("Đội của bạn: " + (mine == null ? "none" : mine.name), "Chuyển sang đội tiếp theo", () -> {
                 teams.put(p.getUniqueId(), nextTeam(mine)); saveTeamData();
             }),
