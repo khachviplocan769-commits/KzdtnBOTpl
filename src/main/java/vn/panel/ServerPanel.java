@@ -190,7 +190,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     /** Một dòng trong danh sách; star/gear/toggle chỉ có ở chức năng bật/tắt. */
     record Row(Component name, String info, Runnable open, Feature feature) {}
 
-    private static final int PER_PAGE = 7;
+    private static final class PanelHolder implements InventoryHolder {
+        final UUID viewer;
+        PanelHolder(UUID viewer) { this.viewer = viewer; }
+        @Override public Inventory getInventory() { return null; }
+    }
+
+    private static final int PER_PAGE = 27;\n    private final Map<UUID, Map<Integer, Row>> guiRows = new HashMap<>();
     private static final TextColor ACCENT = TextColor.color(0xFFD43B);
     private static final String[] FILTERS = {"Tất cả", "Bật", "Tắt", "Yêu thích"};
     private final Map<UUID, View> views = new HashMap<>();
@@ -408,6 +414,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (!sender.hasPermission("panel.admin")) {
                 sender.sendMessage("§cBạn không có quyền sử dụng /panel.");
                 return true;
+            }
+            if (args.length >= 2 && args[0].equalsIgnoreCase("search")) {
+                View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
+                view.search = String.join(" ", Arrays.copyOfRange(args, 1, args.length)).toLowerCase(Locale.ROOT).trim();
+                view.cat = Cat.HOME; view.page = 0; view.filter = 0;
+            } else if (args.length == 1 && args[0].equalsIgnoreCase("clear")) {
+                View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
+                view.search = ""; view.page = 0;
             }
             open(player);
             return true;
@@ -645,30 +659,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return List.of();
     }
 
-    private ActionButton button(Player p, Component label, String tip, int width, Runnable run) {
-        return ActionButton.create(label, tip == null ? null : Component.text(tip), width,
-            DialogAction.customClick((response, audience) -> getServer().getScheduler().runTask(this, () -> {
-                if (!p.isOnline() || !p.hasPermission("panel.admin")) return;
-                View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
-                String typed = response.getText("q");
-                if (typed != null && !typed.trim().toLowerCase().equals(v.search)) {
-                    v.search = typed.trim().toLowerCase();
-                    v.page = 0;
-                }
-                if (run != null) run.run();
-                InventoryType view = p.getOpenInventory().getType();
-                if (view == InventoryType.CRAFTING || view == InventoryType.CREATIVE) open(p);
-            }), ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build()));
-    }
-
     private Row toggleRow(Feature f) {
-        String sprite = switch (f.icon) {
-            case CLOCK -> "item/clock_00";
-            case SHIELD -> "item/iron_chestplate";
-            case ENCHANTED_GOLDEN_APPLE -> "item/golden_apple";
-            default -> f.icon.isBlock() ? "item/paper" : "item/" + f.icon.name().toLowerCase();
-        };
-        return new Row(icon(sprite, f.title, NamedTextColor.WHITE), f.info, () -> toggle(f), f);
+        return new Row(Component.text(f.title, NamedTextColor.WHITE), f.info, () -> toggle(f), f);
     }
 
     private Row row(String label, String info, Runnable run) {
@@ -696,15 +688,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         List<Row> list = new ArrayList<>();
         Set<String> fav = favorites(p);
         if (!v.pick.isEmpty()) {
-            for (Player t : getServer().getOnlinePlayers()) {
+            for (Player t : getServer().getOnlinePlayers())
                 list.add(row(t.getName(), "Chọn người chơi này", () -> useOn(p, t, v.pick)));
-            }
             return list;
         }
         if (!v.search.isEmpty() || v.filter != 0) {
             for (Feature f : Feature.values()) {
-                if (!v.search.isEmpty() && !(f.title + " " + f.info).toLowerCase().contains(v.search)) continue;
-                if (v.search.isEmpty() && v.cat != Cat.HOME && f.cat != v.cat) continue;
+                if (!v.search.isEmpty() && !(f.title + " " + f.info + " " + f.cat.title).toLowerCase(Locale.ROOT).contains(v.search)) continue;
                 if (v.filter == 1 && !on(f) || v.filter == 2 && on(f)) continue;
                 if (v.filter == 3 && !fav.contains(f.name())) continue;
                 list.add(toggleRow(f));
@@ -712,304 +702,232 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.HOME) {
+            list.add(row("Tổng quan máy chủ", "TPS " + String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0]))
+                + " · " + getServer().getOnlinePlayers().size() + " người chơi trực tuyến",
+                () -> p.sendMessage(text("KzdtnBOTpl · " + getServer().getOnlinePlayers().size() + " người chơi online", ACCENT))));
             for (Feature f : Feature.values()) if (fav.contains(f.name())) list.add(toggleRow(f));
             list.add(row("Tra cứu người chơi", "Máu, đội, hạng, sức mạnh, tim", () -> v.pick = "look"));
-            list.add(row("Trợ giúp", "Cách dùng bảng", () -> { p.closeDialog(); p.openBook(net.kyori.adventure.inventory.Book.book(Component.text("Trợ giúp"), Component.text("KzdtnBOTpl"), Component.text(
-                "/panel mở bảng. ★ yêu thích, ⚙ đổi mức, công tắc bật/tắt. /team chọn đội. Tù và điều khiển bot."))); }));
             list.add(row("Tải lại cấu hình", "Đọc lại config.yml", () -> {
                 reloadConfig();
                 getServer().getOnlinePlayers().forEach(smp::setup);
-                p.sendMessage(text("Đã tải lại.", NamedTextColor.GREEN));
+                p.sendMessage(text("Đã tải lại cấu hình.", NamedTextColor.GREEN));
             }));
             return list;
         }
         if (v.cat == Cat.ORBITALS) {
             list.add(toggleRow(Feature.ORBITAL));
-            list.add(row("Orbital · Số TNT: " + smp.orbitalTntCount(),
-                "Số TNT của đội hình Rings. Chọn 100 / 250 / 500 / 750 / 1.000.",
-                () -> p.sendMessage(text("Orbital TNT: " + smp.cycleOrbitalTntCount(), NamedTextColor.GOLD))));
-            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(),
-                "Số vòng TNT đồng tâm, từ 6 đến 40 vòng.",
-                () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), NamedTextColor.GOLD))));
-            list.add(row("Orbital · TNT mỗi tick: " + smp.orbitalSpawnPerTick(),
-                "Giảm/tăng tốc độ tạo TNT để cân bằng hiệu ứng và TPS.",
-                () -> p.sendMessage(text("TNT mỗi tick: " + smp.cycleOrbitalSpawnPerTick(), NamedTextColor.GOLD))));
-            list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"),
-                "Bấm để đổi đội hình TNT: Rings, Double Rings, Flower, Original, Even.",
-                () -> {
-                    String next = smp.cycleOrbitalPattern("nuke");
-                    p.sendMessage(text("Orbital Nuke formation: " + next, NamedTextColor.GOLD));
-                }));
-            list.add(row("Đội hình Stab: " + smp.orbitalPattern("stab"),
-                "Bấm để đổi đội hình TNT: Rings, Double Rings, Flower, Original, Even.",
-                () -> {
-                    String next = smp.cycleOrbitalPattern("stab");
-                    p.sendMessage(text("Orbital Stab formation: " + next, NamedTextColor.GOLD));
-                }));
-            list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke",
-                "Cấp cần câu gọi mưa TNT theo đội hình đã chọn."));
-            list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab",
-                "Cấp cần câu gọi loạt TNT từ trên cao theo đội hình đã chọn."));
-            list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither",
-                "Cấp cần câu bắn loạt Wither Skull về phía mục tiêu."));
-            list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog",
-                "Cấp cần câu triệu hồi bầy sói tấn công mục tiêu."));
+            list.add(row("Orbital · TNT: " + smp.orbitalTntCount(), "Chọn 100 / 250 / 500 / 750 / 1.000 TNT.",
+                () -> p.sendMessage(text("Orbital TNT: " + smp.cycleOrbitalTntCount(), ACCENT))));
+            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Số vòng TNT đồng tâm.",
+                () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), ACCENT))));
+            list.add(row("Orbital · TNT mỗi tick: " + smp.orbitalSpawnPerTick(), "Điều chỉnh tốc độ tạo TNT.",
+                () -> p.sendMessage(text("TNT mỗi tick: " + smp.cycleOrbitalSpawnPerTick(), ACCENT))));
+            list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"), "Đổi kiểu Rings / Double Rings / Flower / Original / Even.",
+                () -> p.sendMessage(text("Orbital Nuke: " + smp.cycleOrbitalPattern("nuke"), ACCENT))));
+            list.add(row("Đội hình Stab: " + smp.orbitalPattern("stab"), "Đổi kiểu đội hình TNT.",
+                () -> p.sendMessage(text("Orbital Stab: " + smp.cycleOrbitalPattern("stab"), ACCENT))));
+            list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke", "Cần câu gọi mưa TNT."));
+            list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu gọi loạt TNT từ trên cao."));
+            list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Bắn Wither Skull."));
+            list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "Triệu hồi bầy sói."));
             return list;
         }
         if (v.cat == Cat.RODS) {
-            list.add(row("Bật/tắt vật phẩm đặc biệt",
-                "Cài đặt chung nằm trong mục Items → Vật phẩm tùy chỉnh.",
+            list.add(row("Cài đặt vật phẩm tùy chỉnh", "Mở Items để bật/tắt vật phẩm đặc biệt.",
                 () -> { v.cat = Cat.ITEMS; v.page = 0; v.filter = 0; }));
-            list.add(orbitalRow(p, "Rain Rod", Material.FISHING_ROD, "rain_rod",
-                "Kích hoạt mưa trong thời lượng đã cấu hình; một rod dùng một lần."));
-            list.add(orbitalRow(p, "Null Rod", Material.FISHING_ROD, "null_rod",
-                "Mở cổng gọi 16 quân tinh nhuệ; không vượt giới hạn 200 bot toàn server."));
-            list.add(orbitalRow(p, "Minecart Cannon", Material.TNT_MINECART, "minecart_cannon",
-                "Mở 50 cổng và phóng TNT minecart theo đợt; có giới hạn minecart đang hoạt động để giữ TPS."));
+            list.add(orbitalRow(p, "Rain Rod", Material.FISHING_ROD, "rain_rod", "Kích hoạt mưa; dùng một lần."));
+            list.add(orbitalRow(p, "Null Rod", Material.FISHING_ROD, "null_rod", "Gọi quân Null; tuân thủ giới hạn bot."));
+            list.add(orbitalRow(p, "Minecart Cannon", Material.TNT_MINECART, "minecart_cannon", "Mở cổng và phóng TNT minecart theo đợt."));
             return list;
         }
         if (v.cat == Cat.HORNS) {
             list.add(toggleRow(Feature.HORN));
-            list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn",
-                "Mở cổng Nether bằng hiệu ứng và triệu hồi Ghast, Blaze, Wither Skeleton, Piglin."));
-
-            // Nether Horn settings: mỗi dòng bấm để chuyển sang giá trị kế tiếp.
-            list.add(row("Horn · Quân mỗi đợt: " + bots.hornSetting("army-per-wave"),
-                "Số bot xuất hiện trong mỗi đợt (3 / 5 / 8 / 10).",
-                () -> p.sendMessage(text("Quân mỗi đợt: " + bots.cycleHornSetting("army-per-wave"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Số đợt: " + bots.hornSetting("waves"),
-                "Số lần quân tràn ra từ cổng (1–6 đợt).",
-                () -> p.sendMessage(text("Số đợt: " + bots.cycleHornSetting("waves"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Tổng quân tối đa: " + bots.hornSetting("max-army"),
-                "Giới hạn quân cho mỗi lần kích hoạt (10–60), vẫn tuân thủ trần 200 bot toàn server.",
-                () -> p.sendMessage(text("Tổng quân tối đa: " + bots.cycleHornSetting("max-army"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Khoảng cách đợt: " + bots.hornSetting("wave-delay-ticks"),
-                "Thời gian chờ giữa hai đợt (1–20 giây).",
-                () -> p.sendMessage(text("Khoảng cách đợt: " + bots.cycleHornSetting("wave-delay-ticks"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Kỵ binh Ghast: " + bots.hornSetting("ghast-rider-percent"),
-                "Tỉ lệ bot cưỡi Ghast; chỉ áp dụng với Sky Portal và Nether War Horn.",
-                () -> p.sendMessage(text("Tỉ lệ kỵ binh Ghast: " + bots.cycleHornSetting("ghast-rider-percent"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Độ cao cổng: " + bots.hornSetting("portal-height"),
-                "Độ cao cổng Nether lớn so với mặt đất (5–30 block).",
-                () -> p.sendMessage(text("Độ cao cổng: " + bots.cycleHornSetting("portal-height"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Độ rộng đội hình: " + bots.hornSetting("spawn-spread"),
-                "Khoảng cách giữa các bot khi bước ra khỏi cổng.",
-                () -> p.sendMessage(text("Độ rộng đội hình: " + bots.cycleHornSetting("spawn-spread"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Hiệu ứng mini portal: " + bots.hornSetting("mini-portals"),
-                "Bật/tắt hiệu ứng portal riêng tại vị trí mỗi bot xuất hiện ở Horn 1 và Horn 3.",
-                () -> p.sendMessage(text("Mini portal: " + bots.cycleHornSetting("mini-portals"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Hạt portal: " + bots.hornSetting("portal-particles"),
-                "Bật/tắt hiệu ứng hạt portal.",
-                () -> p.sendMessage(text("Hạt portal: " + bots.cycleHornSetting("portal-particles"), NamedTextColor.GOLD))));
-            list.add(row("Horn · Âm thanh portal: " + bots.hornSetting("portal-sounds"),
-                "Bật/tắt âm thanh cổng và mini portal.",
-                () -> p.sendMessage(text("Âm thanh portal: " + bots.cycleHornSetting("portal-sounds"), NamedTextColor.GOLD))));
-            list.add(orbitalRow(p, "Formation Horn", Material.GOAT_HORN, "formation_horn",
-                "Cấp kèn tập hợp bot theo đội hình đã chọn."));
-            list.add(row("Horn · Kit quân Nether: " + bots.netherKitSetting(p),
-                "Chọn kit trong plugins/KzdtnBOTpl/Kz_kits/; áp dụng cho các đợt gọi tiếp theo.",
-                () -> p.sendMessage(text("Kit quân Nether: " + bots.cycleNetherKit(p), NamedTextColor.GOLD))));
-            list.add(row("Formation · Đội hình: " + bots.formationSetting("shape"),
-                "Vòng tròn, tam giác, chữ nhật, tường, mũi tên hoặc ngôi sao.",
-                () -> p.sendMessage(text("Đội hình tập hợp: " + bots.cycleFormationSetting("shape"), NamedTextColor.GOLD))));
-            list.add(row("Formation · Bán kính: " + bots.formationSetting("radius") + " block",
-                "Kích thước đội hình tính từ vị trí người thổi kèn.",
-                () -> p.sendMessage(text("Bán kính: " + bots.cycleFormationSetting("radius") + " block", NamedTextColor.GOLD))));
-            list.add(row("Formation · Khoảng cách: " + bots.formationSetting("spacing") + " block",
-                "Khoảng cách giữa bot trong đội hình tam giác, chữ nhật, tường và mũi tên.",
-                () -> p.sendMessage(text("Khoảng cách bot: " + bots.cycleFormationSetting("spacing") + " block", NamedTextColor.GOLD))));
-            list.add(row("Formation · Kèn kích hoạt: " + bots.formationSetting("horn"),
-                "Chọn Formation Horn riêng hoặc dùng Goat Horn vanilla để tập hợp (khi chọn Goat Horn, chức năng tàng hình/mặc giáp tạm nhường chỗ).",
-                () -> p.sendMessage(text("Kèn tập hợp: " + bots.cycleFormationSetting("horn"), NamedTextColor.GOLD))));
+            list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn", "Triệu hồi quân Nether qua cổng."));
+            for (String key : List.of("army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent","portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"))
+                list.add(row("Horn · " + key + ": " + bots.hornSetting(key), "Nhấn để chuyển sang giá trị kế tiếp.",
+                    () -> p.sendMessage(text(key + ": " + bots.cycleHornSetting(key), ACCENT))));
+            list.add(orbitalRow(p, "Formation Horn", Material.GOAT_HORN, "formation_horn", "Tập hợp bot theo đội hình."));
+            list.add(row("Horn · Kit Nether: " + bots.netherKitSetting(p), "Chọn kit cho quân Nether.",
+                () -> p.sendMessage(text("Kit Nether: " + bots.cycleNetherKit(p), ACCENT))));
+            for (String key : List.of("shape","radius","spacing","horn"))
+                list.add(row("Formation · " + key + ": " + bots.formationSetting(key), "Nhấn để chuyển cấu hình.",
+                    () -> p.sendMessage(text(key + ": " + bots.cycleFormationSetting(key), ACCENT))));
             return list;
         }
         if (v.cat == Cat.DIMENSIONS) {
-            list.add(structureRow(p, "Overworld", Material.GRASS_BLOCK,
-                "Chiều không gian chính của Minecraft.",
-                "Thế giới bề mặt, nơi người chơi thường bắt đầu hành trình."));
-            list.add(structureRow(p, "Nether", Material.NETHERRACK,
-                "Chiều không gian Nether.",
-                "Trong lore Unstable SMP, Nether có nền văn minh và lực lượng riêng."));
-            list.add(structureRow(p, "The End", Material.END_STONE,
-                "Chiều không gian The End.",
-                "Lore Unstable SMP có nền văn minh End và các khu định cư trên đảo ngoài."));
+            list.add(structureRow(p, "Overworld", Material.GRASS_BLOCK, "Chiều không gian chính.", "Thế giới bề mặt Minecraft."));
+            list.add(structureRow(p, "Nether", Material.NETHERRACK, "Chiều không gian Nether.", "Vùng đất Nether."));
+            list.add(structureRow(p, "The End", Material.END_STONE, "Chiều không gian The End.", "Quần đảo End."));
             return list;
         }
-        if (v.cat == Cat.BOTS) {
-            for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click()));
-            return list;
-        }
-        if (v.cat == Cat.BOT_TEAMS) {
-            for (var e : bots.teamEntries(p)) list.add(row(e.label(), e.info(), e.click()));
-            return list;
-        }
+        if (v.cat == Cat.BOTS) { for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
+        if (v.cat == Cat.BOT_TEAMS) { for (var e : bots.teamEntries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
         if (v.cat == Cat.STAFF) {
             list.add(row("Tàng hình: " + (vanished.contains(p.getUniqueId()) ? "BẬT" : "TẮT"), "Ẩn bạn khỏi người khác", () -> vanish(p)));
-            list.add(row("Đóng băng người chơi", "Bấm lại để thả", () -> v.pick = "freeze"));
+            list.add(row("Đóng băng người chơi", "Bấm để chọn người chơi", () -> v.pick = "freeze"));
             list.add(row("Xem túi đồ", "Mở túi đồ người chơi", () -> v.pick = "inv"));
             list.add(row("Hồi máu tất cả", "Máu và thức ăn", () -> getServer().getOnlinePlayers().forEach(t -> {
                 var max = t.getAttribute(Attribute.MAX_HEALTH);
                 if (!t.isDead() && max != null) t.setHealth(max.getValue());
                 t.setFoodLevel(20);
             })));
-            list.add(row("Dọn đồ rơi", "Xóa mọi vật phẩm dưới đất", () -> getServer().getWorlds()
-                .forEach(w -> w.getEntitiesByClass(Item.class).forEach(Entity::remove))));
+            list.add(row("Dọn đồ rơi", "Xóa vật phẩm dưới đất", () -> getServer().getWorlds().forEach(w -> w.getEntitiesByClass(Item.class).forEach(Entity::remove))));
+            return list;
         }
-        if (v.cat == Cat.PLUGINS) {
-            list.add(row("Hồi sinh (Lifesteal)", "Cho 3 tim", () -> v.pick = "revive"));
-        }
+        if (v.cat == Cat.PLUGINS) { list.add(row("Hồi sinh Lifesteal", "Cho người chơi 3 tim", () -> v.pick = "revive")); return list; }
         if (v.cat == Cat.STRUCTURES) {
-            list.add(structureRow(p, "2v1000", Material.IRON_SWORD,
-                "Sự kiện chiến đấu 2 người đối đầu đội quân 1.000 người của LAW.",
-                "Đây là chiến trường/sự kiện nổi bật trong lore Unstable SMP, không phải công trình vanilla."));
-            list.add(structureRow(p, "Chợ đen (Black Market)", Material.EMERALD,
-                "Khu giao dịch ngầm trong thế giới Unstable SMP.",
-                "Lore có nhắc đến chợ đen tại Capital City và một khu chợ bí mật trong nhà tù Purgatory."));
-            list.add(structureRow(p, "Làng cầu (Bridge Village)", Material.OAK_PLANKS,
-                "Mục địa điểm được giữ theo tên bạn cung cấp.",
-                "Chưa có nguồn đủ chắc chắn để xác nhận tên tiếng Anh chính thức hoặc lịch sử của địa điểm này."));
-            list.add(structureRow(p, "Spawn Cindercrest", Material.LAVA_BUCKET,
-                "Khu Spawn từng nằm dưới sự kiểm soát của Cindercrest.",
-                "Lore mô tả khu vực này có các bẫy dung nham nhằm ngăn người chơi mới."));
-            list.add(structureRow(p, "Văn minh Nether (Nether Civilization)", Material.NETHERRACK,
-                "Nền văn minh có tổ chức sinh sống tại chiều Nether.",
-                "Được mô tả với sức mạnh quân sự và xung đột liên quan đến các chiều không gian khác."));
+            list.add(structureRow(p, "2v1000", Material.IRON_SWORD, "Sự kiện chiến đấu 2 người đối đầu đội quân 1.000 người của LAW.", "Chiến trường Unstable SMP."));
+            list.add(structureRow(p, "Chợ đen", Material.EMERALD, "Khu giao dịch ngầm.", "Địa điểm trong lore Unstable SMP."));
+            list.add(structureRow(p, "Làng cầu", Material.OAK_PLANKS, "Địa điểm Bridge Village.", "Khu làng trong thế giới SMP."));
+            list.add(structureRow(p, "Spawn Cindercrest", Material.LAVA_BUCKET, "Khu Spawn Cindercrest.", "Khu vực có bẫy dung nham."));
+            list.add(structureRow(p, "Văn minh Nether", Material.NETHERRACK, "Nền văn minh Nether.", "Lực lượng sinh sống tại Nether."));
             return list;
         }
         for (Feature f : Feature.values()) if (f.cat == v.cat) list.add(toggleRow(f));
         return list;
     }
 
-    
     private Row orbitalRow(Player player, String name, Material iconMaterial, String itemId, String info) {
-        return new Row(icon("item/" + iconMaterial.name().toLowerCase(), name, NamedTextColor.GOLD),
-            info + " Nhấn để nhận vật phẩm chức năng.",
+        return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
             () -> {
                 Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL
                     : (itemId.startsWith("nether_horn") || itemId.equals("formation_horn")) ? Feature.HORN
                     : Feature.CUSTOM_ITEMS;
                 if (!on(requiredFeature)) {
-                    player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước khi nhận vật phẩm.", NamedTextColor.RED));
+                    player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước.", NamedTextColor.RED));
                     return;
                 }
                 if (smp.give(player, itemId)) {
-                    player.sendMessage(text("Đã cấp " + name + " vào túi đồ.", NamedTextColor.GOLD));
+                    player.sendMessage(text("Đã cấp " + name + " vào túi đồ.", ACCENT));
                     player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 1f, 1.25f);
-                } else {
-                    player.sendMessage(text("Không thể cấp cần câu " + name + ".", NamedTextColor.RED));
-                }
+                } else player.sendMessage(text("Không thể cấp " + name + ".", NamedTextColor.RED));
             }, null);
     }
 
-    private Row structureRow(Player player, String name, Material icon, String... pages) {
-        return new Row(icon("item/" + icon.name().toLowerCase(), name, NamedTextColor.WHITE),
-            pages[0], () -> {
-                player.closeDialog();
-                Component[] bookPages = Arrays.stream(pages)
-                    .map(page -> Component.text(page)).toArray(Component[]::new);
-                player.openBook(net.kyori.adventure.inventory.Book.book(
-                    Component.text(name, NamedTextColor.DARK_AQUA),
-                    Component.text("Unstable SMP"),
-                    bookPages
-                ));
-            }, null);
+    private Row structureRow(Player player, String name, Material material, String... pages) {
+        return new Row(Component.text(name, NamedTextColor.WHITE), pages[0], () -> {
+            Component[] bookPages = Arrays.stream(pages).map(Component::text).toArray(Component[]::new);
+            player.openBook(net.kyori.adventure.inventory.Book.book(Component.text(name, ACCENT),
+                Component.text("KzdtnBOTpl"), bookPages));
+        }, null);
     }
 
-    private void useOn(Player admin, Player t, String mode) {
-        View v = views.get(admin.getUniqueId());
-        v.pick = "";
+    private void useOn(Player admin, Player target, String mode) {
+        View view = views.get(admin.getUniqueId());
+        view.pick = "";
         switch (mode) {
-            case "inv" -> { admin.closeDialog(); admin.openInventory(t.getInventory()); }
+            case "inv" -> admin.openInventory(target.getInventory());
             case "freeze" -> {
-                if (!frozen.remove(t.getUniqueId())) frozen.add(t.getUniqueId());
-                admin.sendMessage(text(t.getName() + (frozen.contains(t.getUniqueId()) ? " bị đóng băng" : " được thả"), NamedTextColor.AQUA));
+                if (!frozen.remove(target.getUniqueId())) frozen.add(target.getUniqueId());
+                admin.sendMessage(text(target.getName() + (frozen.contains(target.getUniqueId()) ? " bị đóng băng" : " được thả"), NamedTextColor.AQUA));
             }
-            case "revive" -> smp.revive(t);
-            default -> admin.sendMessage(text(t.getName() + ": máu " + (int) t.getHealth()
-                + ", đội " + bots.teamName(t)
-                + ", hạng " + smp.get(t.getUniqueId(), "rank", 0)
-                + ", sức mạnh " + smp.get(t.getUniqueId(), "strength", 0)
-                + ", tim " + smp.get(t.getUniqueId(), "hearts", 10), NamedTextColor.YELLOW));
+            case "revive" -> smp.revive(target);
+            default -> admin.sendMessage(text(target.getName() + ": máu " + (int) target.getHealth()
+                + ", đội " + bots.teamName(target) + ", hạng " + smp.get(target.getUniqueId(), "rank", 0)
+                + ", sức mạnh " + smp.get(target.getUniqueId(), "strength", 0)
+                + ", tim " + smp.get(target.getUniqueId(), "hearts", 10), NamedTextColor.YELLOW));
         }
     }
 
-    private void vanish(Player p) {
-        boolean hide = !vanished.remove(p.getUniqueId());
-        if (hide) vanished.add(p.getUniqueId());
+    private void vanish(Player player) {
+        boolean hide = !vanished.remove(player.getUniqueId());
+        if (hide) vanished.add(player.getUniqueId());
         for (Player other : getServer().getOnlinePlayers()) {
-            if (hide) other.hidePlayer(this, p); else other.showPlayer(this, p);
+            if (hide) other.hidePlayer(this, player); else other.showPlayer(this, player);
         }
     }
 
-    private void open(Player p) {
-        View v = views.computeIfAbsent(p.getUniqueId(), k -> new View());
-        List<Row> list = rows(p, v);
-        Set<String> fav = favorites(p);
+    private ItemStack guiItem(Material material, String title, String lore, boolean selected) {
+        ItemStack item = new ItemStack(material == null || material.isAir() ? Material.PAPER : material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text(title, selected ? ACCENT : NamedTextColor.WHITE));
+        if (lore != null && !lore.isBlank()) meta.lore(List.of(Component.text(lore, NamedTextColor.GRAY)));
+        if (selected) meta.setEnchantmentGlintOverride(true);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private void open(Player player) {
+        View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
+        List<Row> list = rows(player, view);
         int pages = Math.max(1, (list.size() + PER_PAGE - 1) / PER_PAGE);
-        v.page = Math.max(0, Math.min(v.page, pages - 1));
-        long active = Arrays.stream(Feature.values()).filter(this::on).count();
-
-        List<ActionButton> buttons = new ArrayList<>();
-        Cat[] cats = Cat.values();
-        for (int i = 0; i < cats.length; i++) {
-            Cat c = cats[i];
-            buttons.add(button(p, icon(c.sprite, c.title, c == v.cat ? ACCENT : NamedTextColor.GRAY), null, 90,
-                () -> { v.cat = c; v.page = 0; v.filter = 0; v.search = ""; v.pick = ""; }));
-            int index = v.page * PER_PAGE + i;
-            Row r = i < PER_PAGE && index < list.size() ? list.get(index) : null;
-            if (i == PER_PAGE) {   // hàng cuối: lọc và chuyển trang
-                buttons.add(button(p, Component.text("Lọc: " + FILTERS[v.filter] + "  |  " + (v.page + 1) + "/" + pages, ACCENT), null, 190,
-                    () -> { v.filter = (v.filter + 1) % FILTERS.length; v.page = 0; v.pick = ""; }));
-                buttons.add(button(p, Component.text("‹"), "Trang trước", 20, () -> v.page--));
-                buttons.add(button(p, Component.text("›"), "Trang sau", 20, () -> v.page++));
-                buttons.add(button(p, Component.text("Tìm"), "Tìm theo ô phía trên", 44, null));
-            } else if (r == null) {
-                for (int w : new int[] {190, 20, 20, 44}) buttons.add(button(p, Component.empty(), null, w, null));
-            } else {
-                Feature f = r.feature();
-                buttons.add(button(p, r.name(), r.info(), 190, r.open()));
-                if (f == null) {
-                    buttons.add(button(p, Component.empty(), null, 20, null));
-                    buttons.add(button(p, Component.empty(), null, 20, null));
-                    buttons.add(button(p, Component.text("›", NamedTextColor.GRAY), r.info(), 44, r.open()));
-                } else {
-                    boolean starred = fav.contains(f.name());
-                    buttons.add(button(p, Component.text(starred ? "★" : "☆", starred ? NamedTextColor.GOLD : NamedTextColor.GRAY),
-                        "Yêu thích", 20, () -> {
-                            Set<String> mine = favorites(p);
-                            if (!mine.remove(f.name())) mine.add(f.name());
-                            getConfig().set("favorites." + p.getUniqueId(), new ArrayList<>(mine));
-                            saveConfig();
-                        }));
-                    boolean adjustable = f.values.length > 0;
-                    buttons.add(button(p, Component.text("⚙", adjustable ? NamedTextColor.WHITE : NamedTextColor.DARK_GRAY),
-                        adjustable ? "Mức: " + value(f) + " " + f.unit : "Không có cài đặt", 20, adjustable ? () -> {
-                            int n = 0;
-                            while (n < f.values.length && f.values[n] != value(f)) n++;
-                            getConfig().set("features." + f.name() + ".value", f.values[(n + 1) % f.values.length]);
-                            saveConfig();
-                        } : null));
-                    buttons.add(button(p, on(f) ? Component.text("━⬤", ACCENT) : Component.text("⬤━", NamedTextColor.DARK_GRAY),
-                        on(f) ? "Đang bật" : "Đang tắt", 44, () -> toggle(f)));
-                }
-            }
+        view.page = Math.max(0, Math.min(view.page, pages - 1));
+        int active = (int) Arrays.stream(Feature.values()).filter(this::on).count();
+        PanelHolder holder = new PanelHolder(player.getUniqueId());
+        Inventory inventory = Bukkit.createInventory(holder, 54, Component.text("⚡ KZDTN · " + (view.search.isEmpty() ? view.cat.title : "Search"), ACCENT));
+        Map<Integer, Row> actions = new HashMap<>();
+        Cat[] categories = Cat.values();
+        for (int i = 0; i < categories.length; i++) {
+            Cat category = categories[i];
+            int slot = i < 9 ? i : 9 + (i - 9);
+            Material icon = Material.matchMaterial(category.sprite.substring(category.sprite.lastIndexOf('/') + 1).toUpperCase(Locale.ROOT));
+            inventory.setItem(slot, guiItem(icon, category.title, category == view.cat ? "● ĐANG CHỌN" : "Mở danh mục " + category.title, category == view.cat));
         }
+        for (int slot = 18; slot < 45; slot++) {
+            int index = view.page * PER_PAGE + slot - 18;
+            if (index >= list.size()) break;
+            Row row = list.get(index);
+            Material material = row.feature() != null ? row.feature().icon : Material.PAPER;
+            ItemStack item = guiItem(material, PlainTextComponentSerializer.plainText().serialize(row.name()),
+                row.info(), row.feature() != null && on(row.feature()));
+            if (row.feature() != null) {
+                ItemMeta meta = item.getItemMeta();
+                List<Component> lore = new ArrayList<>();
+                lore.add(Component.text(row.info(), NamedTextColor.GRAY));
+                lore.add(Component.text(on(row.feature()) ? "● ĐANG BẬT" : "○ ĐANG TẮT", on(row.feature()) ? ACCENT : NamedTextColor.DARK_GRAY));
+                lore.add(Component.text("Chuột trái: bật/tắt · Chuột phải: yêu thích · Chuột giữa: mức", NamedTextColor.YELLOW));
+                meta.lore(lore); item.setItemMeta(meta);
+            }
+            inventory.setItem(slot, item);
+            actions.put(slot, row);
+        }
+        inventory.setItem(45, guiItem(Material.ARROW, "Trang trước", "Trang " + (view.page + 1) + "/" + pages, false));
+        inventory.setItem(47, guiItem(Material.HOPPER, "Lọc: " + FILTERS[view.filter], "Nhấn để đổi bộ lọc", false));
+        inventory.setItem(49, guiItem(Material.COMPASS, view.search.isEmpty() ? "Tìm kiếm" : "Tìm: " + view.search,
+            "Dùng /panel search <từ khóa> · /panel clear", false));
+        inventory.setItem(51, guiItem(Material.ARROW, "Trang sau", "Trang " + (view.page + 1) + "/" + pages, false));
+        inventory.setItem(53, guiItem(Material.BARRIER, "Đóng bảng", "Thoát giao diện", false));
+        inventory.setItem(46, guiItem(Material.LIGHTNING_ROD, "KZDTN BOT PANEL", active + " / " + Feature.values().length + " module đang bật", true));
+        inventory.setItem(48, guiItem(Material.PLAYER_HEAD, "Người chơi", getServer().getOnlinePlayers().size() + " đang trực tuyến", false));
+        inventory.setItem(50, guiItem(Material.REDSTONE, "TPS", String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0])), false));
+        inventory.setItem(52, guiItem(Material.GOLD_INGOT, "KzdtnBOTpl", "Vàng sấm sét · Homebase-inspired", true));
+        guiRows.put(player.getUniqueId(), actions);
+        player.openInventory(inventory);
+    }
 
-        String heading = v.pick.isEmpty() ? v.cat.title : "Chọn người chơi";
-        DialogBase base = DialogBase.builder(icon("item/lightning_rod", "⚡ KZDTN PANEL  ›  " + heading, ACCENT))
-            .pause(false)
-            .canCloseWithEscape(true)
-            .afterAction(DialogBase.DialogAfterAction.NONE)
-            .body(List.of(DialogBody.plainMessage(Component.text(active + " / " + Feature.values().length
-                + " chức năng đang bật  ·  TPS " + String.format("%.1f", Math.min(20.0, getServer().getTPS()[0])),
-                NamedTextColor.GOLD), 390)))
-            .inputs(List.of(DialogInput.text("q", Component.text("Tìm chức năng")).width(300).initial(v.search).maxLength(32).build()))
-            .build();
-        ActionButton close = ActionButton.create(Component.text("✕ Đóng"), null, 100,
-            DialogAction.customClick((response, audience) -> audience.closeDialog(),
-                ClickCallback.Options.builder().build()));
-        p.showDialog(Dialog.create(d -> d.empty().base(base)
-            .type(DialogType.multiAction(buttons).columns(5).exitAction(close).build())));
+    @EventHandler
+    public void onPanelClick(InventoryClickEvent event) {
+        if (!(event.getView().getTopInventory().getHolder() instanceof PanelHolder holder)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || !holder.viewer.equals(player.getUniqueId())) return;
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= event.getView().getTopInventory().getSize()) return;
+        View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
+        if (slot < 18) {
+            Cat[] cats = Cat.values();
+            int index = slot < 9 ? slot : slot;
+            if (index < cats.length) { view.cat = cats[index]; view.page = 0; view.filter = 0; view.search = ""; view.pick = ""; }
+            open(player); return;
+        }
+        if (slot == 45) { view.page = Math.max(0, view.page - 1); open(player); return; }
+        if (slot == 47) { view.filter = (view.filter + 1) % FILTERS.length; view.page = 0; open(player); return; }
+        if (slot == 49) { player.sendMessage(text("Tìm kiếm: /panel search <từ khóa> · Xóa: /panel clear", ACCENT)); return; }
+        if (slot == 51) { view.page++; open(player); return; }
+        if (slot == 53) { player.closeInventory(); return; }
+        Row row = guiRows.getOrDefault(player.getUniqueId(), Map.of()).get(slot);
+        if (row == null) return;
+        if (row.feature() != null) {
+            Feature feature = row.feature();
+            if (event.getClick().isRightClick()) {
+                Set<String> mine = favorites(player);
+                if (!mine.remove(feature.name())) mine.add(feature.name());
+                getConfig().set("favorites." + player.getUniqueId(), new ArrayList<>(mine)); saveConfig();
+            } else if (event.getClick() == ClickType.MIDDLE && feature.values.length > 0) {
+                int n = 0; while (n < feature.values.length && feature.values[n] != value(feature)) n++;
+                getConfig().set("features." + feature.name() + ".value", feature.values[(n + 1) % feature.values.length]); saveConfig();
+            } else toggle(feature);
+        } else if (row.open() != null) row.open().run();
+        open(player);
     }
 
     // ---------- Item rules ----------
