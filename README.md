@@ -61,16 +61,22 @@ Bật/tắt từng chế độ trong **Panel → Plugins**. Có thể kết hợ
 
 > ℹ️ Một số chế độ có thiết lập riêng trong Panel. Hãy kiểm tra mô tả và giá trị đang chọn trong menu trước khi mở chế độ trên server chính.
 
-## 🏛️ Unstable SMP — Structures
+## 🏛️ Structures — dán công trình một phát
 
-Mở **Panel → Structures** để xem các địa điểm/sự kiện trong lore Unstable SMP:
-- **2v1000** — sự kiện chiến đấu 2 người đối đầu lực lượng 1.000 người của LAW.
-- **Chợ đen (Black Market)** — khu giao dịch ngầm, có nhắc đến Capital City và Purgatory.
-- **Làng cầu (Bridge Village)** — giữ tên theo mô tả; lore và tên tiếng Anh chính thức cần xác minh thêm.
-- **Spawn Cindercrest** — khu Spawn từng do Cindercrest kiểm soát.
-- **Văn minh Nether** — nền văn minh có tổ chức tại chiều Nether.
+Đặt file `.nbt` (structure block) hoặc `.schem` vào `plugins/KzdtnBOTpl/structures/`, rồi mở **Panel → Structures** và bấm vào tên file. Công trình hiện ngay trước mặt, đáy ngang chân bạn.
 
-Bấm vào từng mục để đọc mô tả lore. Đây là danh mục thông tin, **không tự dịch chuyển người chơi** vì plugin chưa có tọa độ/schematic chính thức cho các địa điểm.
+Tự tạo công trình: nhìn vào một góc bấm **Đặt điểm 1**, nhìn góc đối diện bấm **Đặt điểm 2**, rồi **Lưu vùng đã chọn**. Lệnh tương ứng: `/panel pos1|pos2|save <tên>|paste <tên>|undo`.
+
+- Hoàn tác được 5 lần dán gần nhất (mất khi khởi động lại server).
+- Không dán kèm mob. File `.schem` chỉ có khối, không có đồ trong rương hay chữ trên bảng.
+- Không hỗ trợ `.schematic` cũ và `.litematic`.
+- Giới hạn mặc định 500.000 khối (`structures.max-blocks`).
+
+## 🚀 Orbital
+
+- **Nuke**: nhiều vòng TNT rơi từ trên cao xuống điểm đang nhìn (tầm 200 khối).
+- **Stab**: khoan thẳng xuống đáy thế giới, obsidian chặn lại.
+- **Hoàn tác hố nổ**: dựng lại hố của các đợt gần nhất. Rương và khối có dữ liệu không bị phá.
 
 ## ⚔️ Luật PvP & chiến đấu
 
