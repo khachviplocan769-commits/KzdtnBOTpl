@@ -808,10 +808,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         }
                         openCategoryDialog(player);
                     }
-                    case "close" -> {
-                        player.closeInventory();
-                        player.sendMessage(Component.text("Đã đóng Control Panel.", NamedTextColor.GRAY));
-                    }
                     case "page" -> {
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.page = args.length > 1 ? Math.max(0, Integer.parseInt(args[1])) : 0;
@@ -1070,6 +1066,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         );
     }
 
+    private ActionButton panelGridSuggestButton(String label, String tooltip, int width, String command) {
+        return ActionButton.create(
+            Component.text(label, NamedTextColor.WHITE),
+            Component.text(tooltip, NamedTextColor.GRAY),
+            width,
+            DialogAction.staticAction(net.kyori.adventure.text.event.ClickEvent.suggestCommand(command))
+        );
+    }
+
     private void openCategoryDialog(Player player) {
         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
         List<Row> list = rows(player, view);
@@ -1135,7 +1140,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }
         }
 
-        buttons.add(panelGridButton("⌕ TÌM", "Tìm chức năng", 150, "/panel search "));
+        buttons.add(panelGridSuggestButton("⌕ TÌM", "Nhập từ khóa tìm chức năng", 150, "/panel search "));
         buttons.add(panelGridButton("TRANG " + (view.page + 1) + "/" + pages + " · " + FILTERS[view.filter],
             "Đổi bộ lọc hoặc xem trang", 330, "/panel filter " + ((view.filter + 1) % FILTERS.length)));
         buttons.add(panelGridButton("‹", "Trang trước", 44, "/panel page " + Math.max(0, view.page - 1)));
@@ -1144,7 +1149,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         buttons.add(panelGridButton("⌂ HOME", "Về trang chính", 150, "/panel cat HOME"));
         buttons.add(panelGridButton("XÓA TÌM KIẾM", "Xóa tìm kiếm và bộ lọc", 330, "/panel clear"));
         buttons.add(panelGridButton("↶", "Quay lại", 44, "/panel refresh"));
-        buttons.add(panelGridButton("✕", "Đóng panel", 54, "/panel close"));
+        buttons.add(panelGridButton("✕", "Xóa tìm kiếm và bộ lọc", 54, "/panel clear"));
 
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  CONTROL PANEL", ACCENT, TextDecoration.BOLD))
@@ -1195,11 +1200,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     /** /panel dùng Dialog API; Inventory GUI cũ được giữ lại để tránh xóa nhầm logic không liên quan. */
     private void open(Player player) {
-        View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
-        if (view.cat == Cat.HOME && view.search.isEmpty() && view.filter == 0) {
-            openHomebasePanel(player);
-            return;
-        }
+        views.computeIfAbsent(player.getUniqueId(), key -> new View());
         openCategoryDialog(player);
     }
 
