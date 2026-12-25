@@ -1548,11 +1548,40 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (forward > 0 && mob.isOnGround()) {
             Vector direction = mob.getLocation().getDirection().setY(0);
             if (direction.lengthSquared() > 0.001) {
-                Location ahead = mob.getLocation().clone().add(direction.normalize().multiply(0.65));
+                direction.normalize();
+                Vector right = new Vector(-direction.getZ(), 0, direction.getX());
+                Location ahead = mob.getLocation().clone().add(direction.clone().multiply(0.85));
                 var feetBlock = ahead.getBlock();
                 var headBlock = feetBlock.getRelative(0, 1, 0);
                 var aboveBlock = feetBlock.getRelative(0, 2, 0);
-                obstacle = !feetBlock.isPassable() && headBlock.isPassable() && aboveBlock.isPassable();
+                boolean lowObstacle = !feetBlock.isPassable() && headBlock.isPassable()
+                        && aboveBlock.isPassable() && hasSafeFooting(ahead);
+                boolean blocked = !lowObstacle && (!feetBlock.isPassable()
+                        || !headBlock.isPassable() || !hasSafeFooting(ahead));
+
+                if (lowObstacle) {
+                    obstacle = true;
+                } else if (blocked) {
+                    Location left = mob.getLocation().clone()
+                            .add(direction.clone().multiply(0.75)).subtract(right.clone().multiply(1.0));
+                    Location rightSide = mob.getLocation().clone()
+                            .add(direction.clone().multiply(0.75)).add(right.clone().multiply(1.0));
+                    boolean leftSafe = hasSafeFooting(left);
+                    boolean rightSafe = hasSafeFooting(rightSide);
+
+                    if (leftSafe || rightSafe) {
+                        float steer;
+                        if (leftSafe && rightSafe) steer = bot.strafe >= 0 ? 1.0f : -1.0f;
+                        else steer = rightSafe ? 1.0f : -1.0f;
+                        // Chuyển hướng ngang để vòng qua tường hoặc mép vực, không phá strafe khi đường đang thông.
+                        side = steer;
+                        forward = 0.3f;
+                    } else {
+                        // Không có lối an toàn: dừng tiến để tránh lao xuống vực hoặc kẹt vào tường.
+                        forward = 0.0f;
+                        side = 0.0f;
+                    }
+                }
             }
         }
         boolean shouldJump = false;
@@ -1566,6 +1595,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         boolean sprintNow = sprint && forward > 0 && mob.isOnGround()
                 && Math.floorMod(botTick + bot.thinkOffset, 80) < 48;
         bot.fake.input(forward, side, shouldJump, sprintNow);
+    }
+
+    private boolean hasSafeFooting(Location position) {
+        if (position == null || position.getWorld() == null) return false;
+        int chunkX = position.getBlockX() >> 4;
+        int chunkZ = position.getBlockZ() >> 4;
+        if (!position.getWorld().isChunkLoaded(chunkX, chunkZ)) return false;
+
+        var feet = position.getBlock();
+        var head = feet.getRelative(0, 1, 0);
+        var floor = feet.getRelative(0, -1, 0);
+        if (!feet.isPassable() || !head.isPassable()) return false;
+        return floor.isSolid() || feet.isLiquid() || feet.getType() == Material.LADDER;
     }
 
     private void face(Bot bot, LivingEntity target) { face(bot, target, 0); }
