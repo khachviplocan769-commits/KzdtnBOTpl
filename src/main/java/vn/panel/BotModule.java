@@ -106,6 +106,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
     }
 
+    private record NavPos(int x, int y, int z) {}
+    private record NavNode(NavPos pos, double cost, double score, NavNode parent) {}
+
     static final class Bot {
         FakeBot fake; Player mob; UUID owner; Team team; Level level;
         int cooldown, apples, eating, shootDelay, guard, seen, draw, strafe = 1;
@@ -124,6 +127,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
         int jumpCooldown, projectileDodgeCooldown;
+        Location navGoal;
+        Location navWaypoint;
+        int navRepathCooldown;
         boolean critPending;
         int thinkOffset;
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
@@ -1130,7 +1136,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bot.fake.input(0, 0, mob.isInWater(), false);
                 return;
             } else {
-                faceLocation(bot, destination);
+                Location waypoint = navigationWaypoint(bot, destination);
+                faceLocation(bot, waypoint);
                 walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), true);
                 return;
             }
@@ -1144,7 +1151,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bot.fake.input(0, 0, mob.isInWater(), false);
                 return;
             } else {
-                faceLocation(bot, destination);
+                Location waypoint = navigationWaypoint(bot, destination);
+                faceLocation(bot, waypoint);
                 walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), true);
                 return;
             }
@@ -1545,6 +1553,132 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         bot.fake.input(0f, (float) side, mob.isInWater() || bot.fake.bumped(), true);
         bot.projectileDodgeCooldown = 10;
         return true;
+    }
+
+    // Tìm waypoint bằng A* cục bộ; giới hạn bán kính và số node để không gây spike khi có nhiều bot.
+    private Location navigationWaypoint(Bot bot, Location goal) {
+        Player mob = bot.mob;
+        Location current = mob.getLocation();
+        if (goal == null || goal.getWorld() == null || !goal.getWorld().equals(current.getWorld())) return goal;
+
+        boolean sameGoal = bot.navGoal != null && bot.navGoal.getWorld().equals(goal.getWorld())
+                && bot.navGoal.getBlockX() == goal.getBlockX()
+                && bot.navGoal.getBlockY() == goal.getBlockY()
+                && bot.navGoal.getBlockZ() == goal.getBlockZ();
+        if (!sameGoal) {
+            bot.navGoal = goal.clone();
+            bot.navWaypoint = null;
+            bot.navRepathCooldown = 0;
+        }
+        if (bot.navWaypoint != null && current.distanceSquared(bot.navWaypoint) <= 2.0) {
+            bot.navWaypoint = null;
+            bot.navRepathCooldown = 0;
+        }
+        if (bot.navWaypoint != null && bot.navRepathCooldown > 0) {
+            bot.navRepathCooldown--;
+            return bot.navWaypoint;
+        }
+
+        NavPos start = new NavPos(current.getBlockX(), current.getBlockY(), current.getBlockZ());
+        NavPos target = new NavPos(goal.getBlockX(), goal.getBlockY(), goal.getBlockZ());
+        if (!isNavigationStandable(current.getWorld(), start)) {
+            bot.navWaypoint = goal.clone();
+            bot.navRepathCooldown = 5;
+            return bot.navWaypoint;
+        }
+
+        Comparator<NavNode> order = Comparator.comparingDouble(NavNode::score);
+        PriorityQueue<NavNode> open = new PriorityQueue<>(order);
+        Map<NavPos, Double> bestCosts = new HashMap<>();
+        NavNode root = new NavNode(start, 0, navigationHeuristic(start, target), null);
+        open.add(root);
+        bestCosts.put(start, 0.0);
+        NavNode bestFrontier = root;
+        double bestHeuristic = navigationHeuristic(start, target);
+        NavNode reached = null;
+        int expanded = 0;
+        final int radius = 12;
+        final int maxExpanded = 220;
+        final int[][] directions = {
+                {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+                {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+        };
+
+        while (!open.isEmpty() && expanded++ < maxExpanded) {
+            NavNode node = open.poll();
+            if (node.cost() > bestCosts.getOrDefault(node.pos(), Double.POSITIVE_INFINITY) + 0.001) continue;
+            NavPos pos = node.pos();
+            double h = navigationHeuristic(pos, target);
+            if (h < bestHeuristic) {
+                bestHeuristic = h;
+                bestFrontier = node;
+            }
+            if (Math.abs(pos.x() - target.x()) <= 1 && Math.abs(pos.z() - target.z()) <= 1
+                    && Math.abs(pos.y() - target.y()) <= 1) {
+                reached = node;
+                break;
+            }
+
+            for (int[] direction : directions) {
+                int nx = pos.x() + direction[0];
+                int nz = pos.z() + direction[1];
+                if (Math.abs(nx - start.x()) > radius || Math.abs(nz - start.z()) > radius) continue;
+                boolean diagonal = direction[0] != 0 && direction[1] != 0;
+                if (diagonal && (!isNavigationStandable(current.getWorld(),
+                        new NavPos(pos.x() + direction[0], pos.y(), pos.z()))
+                        || !isNavigationStandable(current.getWorld(),
+                        new NavPos(pos.x(), pos.y(), pos.z() + direction[1])))) continue;
+
+                NavPos next = null;
+                for (int yOffset : new int[]{0, 1, -1}) {
+                    NavPos candidate = new NavPos(nx, pos.y() + yOffset, nz);
+                    if (isNavigationStandable(current.getWorld(), candidate)) {
+                        next = candidate;
+                        break;
+                    }
+                }
+                if (next == null) continue;
+                double stepCost = diagonal ? 1.41421356237 : 1.0;
+                if (next.y() != pos.y()) stepCost += 0.35;
+                if (current.getWorld().getBlockAt(next.x(), next.y(), next.z()).isLiquid()) stepCost += 2.0;
+                double newCost = node.cost() + stepCost;
+                if (newCost + 0.001 >= bestCosts.getOrDefault(next, Double.POSITIVE_INFINITY)) continue;
+                bestCosts.put(next, newCost);
+                open.add(new NavNode(next, newCost, newCost + navigationHeuristic(next, target),
+                        node));
+            }
+        }
+
+        NavNode pathEnd = reached != null ? reached : bestFrontier;
+        NavNode firstStep = pathEnd;
+        while (firstStep.parent() != null && firstStep.parent() != root) firstStep = firstStep.parent();
+        if (firstStep == root || firstStep.pos().equals(start)) {
+            bot.navWaypoint = goal.clone();
+        } else {
+            NavPos p = firstStep.pos();
+            bot.navWaypoint = new Location(current.getWorld(), p.x() + 0.5, p.y(), p.z() + 0.5);
+        }
+        bot.navRepathCooldown = 8;
+        return bot.navWaypoint;
+    }
+
+    private boolean isNavigationStandable(World world, NavPos pos) {
+        int chunkX = pos.x() >> 4;
+        int chunkZ = pos.z() >> 4;
+        if (!world.isChunkLoaded(chunkX, chunkZ)) return false;
+        var feet = world.getBlockAt(pos.x(), pos.y(), pos.z());
+        var head = feet.getRelative(0, 1, 0);
+        var floor = feet.getRelative(0, -1, 0);
+        if (!feet.isPassable() || !head.isPassable()) return false;
+        return floor.getType().isSolid() || feet.isLiquid() || feet.getType() == Material.LADDER;
+    }
+
+    private double navigationHeuristic(NavPos from, NavPos to) {
+        int dx = Math.abs(from.x() - to.x());
+        int dz = Math.abs(from.z() - to.z());
+        int diagonal = Math.min(dx, dz);
+        int straight = Math.max(dx, dz) - diagonal;
+        return diagonal * 1.41421356237 + straight + Math.abs(from.y() - to.y()) * 1.5;
     }
 
     private void walk(Bot bot, float forward, float side, boolean jump, boolean sprint) {
