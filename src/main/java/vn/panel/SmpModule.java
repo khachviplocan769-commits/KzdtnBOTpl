@@ -584,8 +584,14 @@ final class SmpModule implements Listener {
             return;
         }
         if (id.equals("null_horn") || id.equals("null_totem")) {
+            long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
+            if (System.currentTimeMillis() < until) {
+                p.sendActionBar(Component.text("Null Horn hồi chiêu: " + ((until - System.currentTimeMillis() + 999) / 1000) + "s"));
+                return;
+            }
             bots.summonNullArmy(p);
             if (id.equals("null_totem")) consumeRod(p, item);
+            else abilityCooldowns.put(p.getUniqueId(), System.currentTimeMillis() + 5000L);
             return;
         }
         long now = System.currentTimeMillis();
