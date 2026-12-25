@@ -730,9 +730,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
                 bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
             }
-            if (plugin.getConfig().getBoolean("bot.shieldAI", true))
-                bot.mob.getInventory().addItem(new ItemStack(Material.SHIELD));
-
             // Kit được chọn trong panel áp dụng cho toàn bộ quân Nether của chủ ở các đợt triệu hồi tiếp theo.
             String selectedKit = plugin.getConfig().getString("unstable.horn.nether-kit." + ownerId, "DEFAULT");
             if (selectedKit != null && !selectedKit.equalsIgnoreCase("DEFAULT")) {
@@ -744,6 +741,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     plugin.getLogger().warning("Không thể áp dụng kit Nether '" + selectedKit + "' cho " + botName);
                 }
             }
+            // Add the shield after kit loading so a custom kit cannot silently remove it.
+            if (plugin.getConfig().getBoolean("bot.shieldAI", true))
+                bot.mob.getInventory().addItem(new ItemStack(Material.SHIELD));
             if (ridersRemaining[0] > 0) {
                 // Ghast có hitbox lớn: đặt cao hơn điểm xuất quân để tránh kẹt trong cổng/địa hình.
                 Ghast mount = world.spawn(spawnAt.clone().add(0, 3.0, 0), Ghast.class, ghast -> {
