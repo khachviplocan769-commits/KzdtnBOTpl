@@ -61,6 +61,7 @@ final class SmpModule implements Listener {
     private final Map<UUID, String> orbitalCasts = new HashMap<>();
     private final Map<UUID, Location> stasisAnchors = new HashMap<>();
     private int activeOrbitalTntTasks;
+    private int activeOrbitalMobs;
     private long orbitalBudgetTick = Long.MIN_VALUE;
     private int orbitalBudgetUsed;
 
@@ -1209,13 +1210,16 @@ final class SmpModule implements Listener {
                     if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
                             || !world.getWorldBorder().isInside(at)
                             || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    if (activeOrbitalMobs >= 40) break;
                     Vex vex = world.spawn(at, Vex.class);
                     if (victim != null) vex.setTarget(victim);
                     spawned.add(vex);
+                    activeOrbitalMobs++;
                 }
-                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(entity -> {
-                    if (entity.isValid()) entity.remove();
-                }), 600L);
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                    spawned.forEach(entity -> { if (entity.isValid()) entity.remove(); });
+                    activeOrbitalMobs = Math.max(0, activeOrbitalMobs - spawned.size());
+                }, 600L);
                 world.spawnParticle(Particle.SOUL_FIRE_FLAME, target, 80, 1.5, 1.0, 1.5, .04);
                 world.playSound(target, Sound.BLOCK_PORTAL_TRAVEL, 1.0f, .8f);
             }
@@ -1231,13 +1235,16 @@ final class SmpModule implements Listener {
                     if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
                             || !world.getWorldBorder().isInside(at)
                             || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    if (activeOrbitalMobs >= 40) break;
                     Warden warden = world.spawn(at, Warden.class);
                     if (victim != null) warden.setTarget(victim);
                     spawned.add(warden);
+                    activeOrbitalMobs++;
                 }
-                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(entity -> {
-                    if (entity.isValid()) entity.remove();
-                }), 1200L);
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                    spawned.forEach(entity -> { if (entity.isValid()) entity.remove(); });
+                    activeOrbitalMobs = Math.max(0, activeOrbitalMobs - spawned.size());
+                }, 1200L);
                 world.spawnParticle(Particle.SCULK_SOUL, target, 60, 1.2, .8, 1.2, .05);
             }
             case "railgun" -> {
