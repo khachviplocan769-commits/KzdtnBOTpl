@@ -46,6 +46,8 @@ bot:
   strafeInCombo: true
   bunnyHopMode: "ON"
   attackRange: 3.0
+  # Bot stores a shield and raises it reactively against nearby melee attackers.
+  shieldAI: true
 
 # Cấu hình vật phẩm và Horn của SMP
 unstable:
