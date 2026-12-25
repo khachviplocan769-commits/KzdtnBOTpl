@@ -72,7 +72,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     };
 
     enum Cat {
-        HORNS("Horns", "item/goat_horn"),
+        ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
         BOTS("Bots", "item/player_head"),
         BOT_TEAMS("Team Bots", "item/shield"),
         DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
@@ -172,6 +172,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         NO_BREAK(Cat.STAFF, Material.BEDROCK, "Cấm phá block", "Trừ OP"),
         NO_PLACE(Cat.STAFF, Material.BRICKS, "Cấm đặt block", "Trừ OP"),
 
+        ORBITAL(Cat.ORBITALS, Material.FISHING_ROD, "Orbital", "Nuke, Stab, Wither và Dog; cần câu dùng một lần"),
         HORN(Cat.HORNS, Material.GOAT_HORN, "Horn", "Nether Army Horn và Formation Horn", "giây", 10, 20, 30, 45, 60),
         BLISS(Cat.PLUGINS, Material.AMETHYST_SHARD, "Bliss SMP", "Gem có nội tại, kỹ năng và năng lượng", "năng lượng/kill", 1, 2, 3, 5),
         GLITCH(Cat.PLUGINS, Material.ECHO_SHARD, "Glitch SMP", "21 Glitch để tìm, cất và kích hoạt", "ô lưu trữ", 1, 3, 5, 7, 9),
@@ -405,6 +406,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             String key = formationKeys[i];
             json.append('"').append(key).append("\":\"").append(jsonEscape(bots.formationSetting(key))).append('"');
         }
+        json.append("},\"orbitalSettings\":{");
+        json.append("\"tntCount\":").append(smp.orbitalTntCount()).append(',');
+        json.append("\"ringCount\":").append(smp.orbitalRingCount()).append(',');
+        json.append("\"spawnPerTick\":").append(smp.orbitalSpawnPerTick()).append(',');
+        json.append("\"nukePattern\":\"").append(jsonEscape(smp.orbitalPattern(\"nuke\"))).append("\",");
+        json.append("\"stabPattern\":\"").append(jsonEscape(smp.orbitalPattern(\"stab\"))).append("\"");
+        json.append('}');
         json.append(",\"structures\":[");
         for (int i = 0; i < PANEL_STRUCTURES.length; i++) {
             if (i > 0) json.append(',');
@@ -544,6 +552,34 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 case "formation" -> {
                     if (parts.length < 2) return;
                     bots.cycleFormationSetting(parts[1]);
+                    sendPanelState(player);
+                }
+                case "orbitalsetting" -> {
+                    if (parts.length < 2 || smp == null || !on(Feature.ORBITAL)) return;
+                    switch (parts[1]) {
+                        case "tnt" -> smp.cycleOrbitalTntCount();
+                        case "rings" -> smp.cycleOrbitalRingCount();
+                        case "speed" -> smp.cycleOrbitalSpawnPerTick();
+                        case "nuke" -> smp.cycleOrbitalPattern("nuke");
+                        case "stab" -> smp.cycleOrbitalPattern("stab");
+                        default -> { return; }
+                    }
+                    sendPanelState(player);
+                }
+                case "orbitalgive" -> {
+                    if (parts.length < 2 || smp == null || !on(Feature.ORBITAL)) return;
+                    String itemId = switch (parts[1]) {
+                        case "nuke" -> "cannon_nuke";
+                        case "stab" -> "cannon_stab";
+                        case "wither" -> "cannon_wither";
+                        case "dog" -> "cannon_dog";
+                        default -> null;
+                    };
+                    if (itemId == null) return;
+                    if (smp.give(player, itemId)) {
+                        player.sendMessage("§aĐã cấp Orbital " + parts[1] + ".");
+                        player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 1f, 1.25f);
+                    }
                     sendPanelState(player);
                 }
                 case "toggle" -> {
@@ -1280,7 +1316,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private static final List<Feature> SMP_MODES = List.of(
-        Feature.HORN, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
+        Feature.ORBITAL, Feature.HORN, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
         Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH, Feature.TRIM, Feature.LEVEL
     );
 
@@ -1324,6 +1360,24 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 getServer().getOnlinePlayers().forEach(smp::setup);
                 p.sendMessage(text("Đã tải lại cấu hình.", NamedTextColor.GREEN));
             }));
+            return list;
+        }
+        if (v.cat == Cat.ORBITALS) {
+            list.add(toggleRow(Feature.ORBITAL));
+            list.add(row("Orbital · TNT: " + smp.orbitalTntCount(), "Chọn 100 / 250 / 500 / 750 / 1.000 TNT.",
+                () -> p.sendMessage(text("Orbital TNT: " + smp.cycleOrbitalTntCount(), ACCENT))));
+            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Số vòng TNT đồng tâm.",
+                () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), ACCENT))));
+            list.add(row("Orbital · TNT mỗi tick: " + smp.orbitalSpawnPerTick(), "Điều chỉnh tốc độ tạo TNT.",
+                () -> p.sendMessage(text("TNT mỗi tick: " + smp.cycleOrbitalSpawnPerTick(), ACCENT))));
+            list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"), "Đổi kiểu Rings / Double Rings / Flower / Original / Even.",
+                () -> p.sendMessage(text("Orbital Nuke: " + smp.cycleOrbitalPattern("nuke"), ACCENT))));
+            list.add(row("Đội hình Stab: " + smp.orbitalPattern("stab"), "Đổi kiểu đội hình TNT.",
+                () -> p.sendMessage(text("Orbital Stab: " + smp.cycleOrbitalPattern("stab"), ACCENT))));
+            list.add(itemGiveRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke", "Cần câu gọi mưa TNT."));
+            list.add(itemGiveRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu gọi loạt TNT từ trên cao."));
+            list.add(itemGiveRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Bắn Wither Skull."));
+            list.add(itemGiveRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "Triệu hồi bầy sói."));
             return list;
         }
         if (v.cat == Cat.HORNS) {
@@ -1380,8 +1434,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private Row itemGiveRow(Player player, String name, Material iconMaterial, String itemId, String info) {
         return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
             () -> {
-                Feature requiredFeature = (itemId.startsWith("nether_horn") || itemId.equals("formation_horn"))
-                    ? Feature.HORN : Feature.CUSTOM_ITEMS;
+                Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL
+                    : (itemId.startsWith("nether_horn") || itemId.equals("formation_horn"))
+                        ? Feature.HORN : Feature.CUSTOM_ITEMS;
                 if (!on(requiredFeature)) {
                     player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước.", NamedTextColor.RED));
                     return;
@@ -1441,7 +1496,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     private Component categoryTitle(Cat category, boolean selected) {
         String glyph = switch (category) {
-            case HOME -> "⌂"; case BOTS -> "♟"; case BOT_TEAMS -> "⬟";
+            case HOME -> "⌂"; case ORBITALS -> "✦"; case BOTS -> "♟"; case BOT_TEAMS -> "⬟";
             case HORNS -> "♫"; case DIMENSIONS -> "◉"; case STRUCTURES -> "▦";
             case COMBAT -> "⚔"; case ITEMS -> "◆"; case WORLD -> "☼"; case PLAYERS -> "♙";
             case STAFF -> "⚑"; case PLUGINS -> "✧";
