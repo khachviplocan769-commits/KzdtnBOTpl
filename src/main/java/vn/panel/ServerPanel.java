@@ -798,6 +798,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         view.search = ""; view.filter = 0; view.pick = "";
                         open(player);
                     }
+                    case "categories" -> {
+                        View allView = views.computeIfAbsent(player.getUniqueId(), key -> new View());
+                        allView.cat = Cat.HOME;
+                        allView.search = "";
+                        allView.filter = 0;
+                        allView.page = 0;
+                        openCategoryDialog(player);
+                    }
                     case "page" -> {
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
                         view.page = args.length > 1 ? Math.max(0, Integer.parseInt(args[1])) : 0;
@@ -994,41 +1002,56 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
      * Native Minecraft Dialog UI (Paper 1.21.11+).
      * Không mở inventory, không mở sách và không phụ thuộc web server/resource pack.
      */
+    /**
+     * Compact native Dialog landing page. Dialog API renders action buttons as a grid,
+     * so keep the landing page intentionally short instead of dumping every category here.
+     */
     private void openHomebasePanel(Player player) {
         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
         view.cat = Cat.HOME;
         view.page = 0;
         view.search = "";
         view.filter = 0;
+        view.pick = "";
         panelActions.remove(player.getUniqueId());
 
         long enabledFeatures = Arrays.stream(Feature.values()).filter(this::on).count();
         Component body = Component.text("KZDTN CONTROL CENTER", ACCENT, TextDecoration.BOLD)
             .append(Component.newline())
-            .append(Component.text("Quản lý máy chủ bằng các nút bên dưới.", NamedTextColor.GRAY))
+            .append(Component.text("BOT MANAGEMENT  /  SERVER CONFIGURATION", NamedTextColor.GRAY))
+            .append(Component.newline())
             .append(Component.newline())
             .append(Component.text("TPS ", NamedTextColor.DARK_GRAY))
             .append(Component.text(String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0])), NamedTextColor.GREEN))
-            .append(Component.text("   ONLINE ", NamedTextColor.DARK_GRAY))
+            .append(Component.text("     ONLINE ", NamedTextColor.DARK_GRAY))
             .append(Component.text(Integer.toString(getServer().getOnlinePlayers().size()), NamedTextColor.AQUA))
-            .append(Component.text("   MODULES ", NamedTextColor.DARK_GRAY))
+            .append(Component.text("     MODULES ", NamedTextColor.DARK_GRAY))
             .append(Component.text(enabledFeatures + "/" + Feature.values().length, NamedTextColor.GOLD))
             .append(Component.newline())
-            .append(Component.text("Chọn một danh mục để mở các chức năng và cài đặt.", NamedTextColor.GRAY));
+            .append(Component.newline())
+            .append(Component.text("CORE SYSTEMS", ACCENT, TextDecoration.BOLD))
+            .append(Component.newline())
+            .append(Component.text("Combat AI · Bot Intelligence · Equipment AI · Team Bots", NamedTextColor.WHITE))
+            .append(Component.newline())
+            .append(Component.text("Chọn một hệ thống để mở cài đặt.", NamedTextColor.GRAY));
 
-        List<ActionButton> buttons = new ArrayList<>();
-        for (Cat category : Cat.values()) {
-            buttons.add(panelButton(category.title.toUpperCase(Locale.ROOT),
-                "Mở danh mục " + category.title, "/panel cat " + category.name()));
-        }
-        buttons.add(panelSuggestButton("TÌM KIẾM", "Nhập từ khóa tìm chức năng", "/panel search "));
-        buttons.add(panelButton("TẢI LẠI CẤU HÌNH", "Đọc lại config.yml", "/panel reload"));
+        List<ActionButton> buttons = List.of(
+            panelButton("BOT INTELLIGENCE", "Quản lý Fake Player và hành vi bot", "/panel cat BOTS"),
+            panelButton("TEAM BOTS", "Đội hình, vai trò và phối hợp đồng đội", "/panel cat BOT_TEAMS"),
+            panelButton("COMBAT AI", "Combo, chiến đấu và luật PvP", "/panel cat COMBAT"),
+            panelButton("EQUIPMENT AI", "Trang bị, vũ khí và vật phẩm của bot", "/panel cat BOTS"),
+            panelButton("NETHER HORNS", "Quản lý Horn và quân Nether", "/panel cat HORNS"),
+            panelButton("ORBITALS", "Nuke, Stab, Dog và Wither", "/panel cat ORBITALS"),
+            panelButton("STRUCTURES", "Công trình và cấu trúc", "/panel cat STRUCTURES"),
+            panelButton("ALL CATEGORIES", "Mở danh sách đầy đủ các danh mục", "/panel categories")
+        );
+
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  CONTROL PANEL", ACCENT, TextDecoration.BOLD))
                 .canCloseWithEscape(true)
                 .body(List.of(DialogBody.plainMessage(body, 360)))
                 .build())
-            .type(DialogType.multiAction(List.copyOf(buttons), null, 2)));
+            .type(DialogType.multiAction(buttons, null, 2)));
         player.showDialog(dialog);
     }
 
