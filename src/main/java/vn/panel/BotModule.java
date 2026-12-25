@@ -1120,6 +1120,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (!ridingGhast && botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) {
                 manageArmor(bot);
                 manageEmergencyTotem(bot);
+                manageCombatLoot(bot);
             }
             if (ridingGhast || movementFrozen) bot.fake.input(0, 0, false, false);
             else if (thinkBudget > 0 && Math.floorMod(botTick + bot.thinkOffset, interval) == 0) {
@@ -1947,6 +1948,40 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.totemSwapActive = true;
             bot.totemSwapTicks = 100;
             return;
+        }
+    }
+
+    /**
+     * Collect useful combat drops without deleting items that do not fit.
+     * The scan is deliberately local and throttled by the existing 20-tick equipment cycle.
+     */
+    private void manageCombatLoot(Bot bot) {
+        Player mob = bot.mob;
+        if (Boolean.FALSE.equals(hornState.get(bot.team))) return;
+        for (Item drop : mob.getWorld().getNearbyEntities(mob.getLocation(), 3.5, 2.5, 3.5).stream()
+                .filter(Item.class::isInstance).map(Item.class::cast).toList()) {
+            if (!drop.isValid() || drop.isDead() || drop.getPickupDelay() > 0) continue;
+            ItemStack stack = drop.getItemStack();
+            Material type = stack.getType();
+            String name = type.name();
+            boolean useful = type.isEdible() || type == Material.TOTEM_OF_UNDYING
+                    || type == Material.SHIELD || type == Material.ENDER_PEARL
+                    || type == Material.ARROW || type == Material.SPECTRAL_ARROW
+                    || type == Material.TIPPED_ARROW || type == Material.GOLDEN_APPLE
+                    || type == Material.ENCHANTED_GOLDEN_APPLE
+                    || name.endsWith("_SWORD") || name.endsWith("_AXE")
+                    || name.endsWith("_HELMET") || name.endsWith("_CHESTPLATE")
+                    || name.endsWith("_LEGGINGS") || name.endsWith("_BOOTS")
+                    || type == Material.BOW || type == Material.CROSSBOW
+                    || type == Material.TRIDENT || type == Material.MACE;
+            if (!useful) continue;
+            Map<Integer, ItemStack> leftovers = mob.getInventory().addItem(stack.clone());
+            if (leftovers.isEmpty()) {
+                drop.remove();
+            } else {
+                ItemStack remaining = leftovers.values().iterator().next();
+                drop.setItemStack(remaining);
+            }
         }
     }
 
