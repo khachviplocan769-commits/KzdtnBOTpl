@@ -51,6 +51,10 @@ bot:
   botJoinMessage: false
   botLeaveMessage: false
   leaveWhenEmpty: false
+  # Số cầu gió / pháo hoa phát cho bot dùng mace, elytra
+  supplies:
+    wind-charges: 16
+    rockets: 16
   # -1 = theo độ khó của bot
   missPercent: -1
   reactionTicks: -1
@@ -75,6 +79,8 @@ unstable:
     delay-ticks: 10
     range: 200
     power: 4.0
+    # Nuke: TNT treo trên tâm rồi bung ra thành hình.
+    animated: true
     patterns:
       nuke: RINGS
   rods:

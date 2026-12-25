@@ -35,6 +35,9 @@ Các nhóm thao tác gồm:
 - Cấu hình hành vi/PvP, bộ trang bị (kit) và tên bot.
 - Thiết lập độ khó PvPTech dùng chung trong phần cài đặt bot.
 
+- Sau khi sửa file trong `Kz_kits/`, dùng **`/kz reloadkits`** để kiểm tra lỗi và phát lại kit cho bot đang dùng.
+- Bot dùng được mace, spear, elytra khi bật mode hoặc khi kit có món đó. Nhảy mace cần cầu gió, bay nhanh cần pháo hoa (`bot.supplies.wind-charges`, `bot.supplies.rockets`, mặc định 16).
+
 Dùng **`/kz help`** để xem cú pháp lệnh trong game.
 
 ## 🏆 Các chế độ SMP

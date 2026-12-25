@@ -86,6 +86,26 @@ final class KitManager {
         }
     }
 
+    /** Đọc lại toàn bộ file kit; trả về các kit hỏng kèm lý do. */
+    Map<String, String> reload() {
+        if (!folder.exists() && !folder.mkdirs())
+            plugin.getLogger().severe("Không thể tạo thư mục kit: " + folder.getAbsolutePath());
+        migrateLegacyKits();
+        Map<String, String> broken = new LinkedHashMap<>();
+        for (String name : names()) {
+            try {
+                JsonObject data = readKit(jsFile(name));
+                readStorage(firstArray(data, "storage", "inventory", "items"));
+                readArmor(firstElement(data, "armor", "equipment"));
+                readItem(firstElement(data, "offhand", "offHand", "shield"));
+                readItem(data.get("icon"));
+            } catch (Exception ex) {
+                broken.put(name, String.valueOf(ex.getMessage()));
+            }
+        }
+        return broken;
+    }
+
     boolean createFromPlayer(String name, org.bukkit.entity.Player player) throws IOException {
         File file = jsFile(name);
         if (file.exists()) return false;

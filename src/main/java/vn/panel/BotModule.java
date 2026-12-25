@@ -112,6 +112,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int wanderTicks;
         UUID revenge;
         Vector push;
+        UUID hitBy;
+        String kit;
+        ItemStack stowed; // giáp ngực cất tạm khi đang mặc Elytra
+        boolean airborne;
+        int boostCooldown, stagger;
         UUID threat;
         UUID followTarget;
         UUID lookTarget;
@@ -657,7 +662,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             // Kit được chọn trong panel áp dụng cho toàn bộ quân Nether của chủ ở các đợt triệu hồi tiếp theo.
             String selectedKit = plugin.getConfig().getString("unstable.horn.nether-kit." + ownerId, "DEFAULT");
             if (selectedKit != null && !selectedKit.equalsIgnoreCase("DEFAULT")) {
-                if (kits.give(selectedKit, bot.mob.getInventory())) {
+                if (giveBotKit(bot, selectedKit)) {
                     Material kitSword = findKitSword(bot.mob);
                     if (kitSword != null) bot.sword = kitSword;
                     bot.bow = bot.mob.getInventory().contains(Material.BOW);
@@ -915,8 +920,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             eq.setItemInMainHand(new ItemStack(bot.sword));
             // Cung/đạn nằm trong túi đồ; AI sẽ chọn đúng slot khi cần bắn.
             if (bot.bow && setting("useBows")) bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
-            equipModeItems(bot);
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
+            equipModeItems(bot);
             Boolean state = hornState.get(bot.team);
             if (state != null) applyHorn(bot, state);
         }
@@ -1002,7 +1007,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         for (Bot bot : new ArrayList<>(bots.values())) {
             Player mob = bot.mob;
             if (mob.isDead()) continue;
-            if (bot.push != null) { mob.setVelocity(bot.push); bot.push = null; }
+            if (bot.boostCooldown > 0) bot.boostCooldown--;
+            if (bot.stagger > 0) bot.stagger--;
+            // Không nhận được sự kiện vận tốc thì tự tính lực đẩy lùi.
+            if (bot.push == null && bot.hitBy != null) bot.push = knockbackFrom(bot, bot.hitBy);
+            bot.hitBy = null;
+            if (bot.push != null) {
+                launch(bot, bot.push);
+                bot.push = null;
+                bot.stagger = 8;
+            }
+            if (mob.isOnGround() && bot.boostCooldown <= 0) land(bot);
             // Kỵ binh đang cưỡi Ghast không được chạy AI đi bộ, tránh input làm rơi khỏi thú.
             Ghast mount = netherGhastMounts.get(mob.getUniqueId());
             boolean ridingGhast = mount != null && mount.isValid() && mount.getPassengers().contains(mob);
@@ -1341,6 +1356,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
             if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
             equipModeItems(bot);
+            if (bot.kit != null) giveBotKit(bot, bot.kit);
         }
     }
 
@@ -1363,6 +1379,140 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bot.elyEnabled) addIfAvailable(p, "ELYTRA", 1);
         if (bot.cartEnabled) { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
         if (bot.mode == CombatMode.PEARL) addIfAvailable(p, "ENDER_PEARL", 8);
+        addSupplies(bot);
+    }
+
+    // Bật nhảy cần cầu gió, bay nhanh cần pháo hoa; dùng hết thì bot đi bộ.
+    private void addSupplies(Bot bot) {
+        if (bot.maceEnabled || bot.elyEnabled) topUp(bot.mob, "WIND_CHARGE", "bot.supplies.wind-charges");
+        if (bot.elyEnabled) topUp(bot.mob, "FIREWORK_ROCKET", "bot.supplies.rockets");
+    }
+
+    private void topUp(Player player, String materialName, String path) {
+        Material material = Material.matchMaterial(materialName);
+        int amount = Math.max(0, Math.min(64, plugin.getConfig().getInt(path, 16)));
+        if (material != null && amount > 0 && !player.getInventory().contains(material))
+            player.getInventory().addItem(new ItemStack(material, amount));
+    }
+
+    private boolean consume(Player player, Material material) {
+        if (!player.getInventory().contains(material)) return false;
+        player.getInventory().removeItem(new ItemStack(material, 1));
+        return true;
+    }
+
+    /** Phát kit cho bot; kit có mace, spear hoặc elytra thì bot được quyền dùng ngay. */
+    private boolean giveBotKit(Bot bot, String name) {
+        if (!kits.give(name, bot.mob.getInventory())) return false;
+        bot.kit = name;
+        bot.stowed = null;
+        applyModeFlags(bot);
+        var inventory = bot.mob.getInventory();
+        ItemStack chest = bot.mob.getEquipment().getChestplate();
+        Material spear = null;
+        for (ItemStack item : inventory.getStorageContents())
+            if (item != null && item.getType().name().endsWith("_SPEAR")) spear = item.getType();
+        boolean mace = inventory.contains(Material.MACE);
+        boolean elytra = inventory.contains(Material.ELYTRA) || (chest != null && chest.getType() == Material.ELYTRA);
+        bot.maceEnabled |= mace;
+        bot.spearEnabled |= spear != null;
+        bot.elyEnabled |= elytra;
+        bot.elyMaceEnabled |= elytra && mace;
+        bot.elySpearEnabled |= elytra && spear != null;
+        configureDefaultTechniques(bot);
+        Material sword = findKitSword(bot.mob);
+        if (sword != null) bot.sword = sword;
+        addSupplies(bot);
+        return true;
+    }
+
+    /** Đặt vận tốc thẳng vào entity để server không phát lại PlayerVelocityEvent cho chính plugin. */
+    private void launch(Bot bot, Vector velocity) {
+        bot.fake.setDeltaMovement(velocity.getX(), velocity.getY(), velocity.getZ());
+    }
+
+    private Vector knockbackFrom(Bot bot, UUID attackerId) {
+        if (!(getServer().getEntity(attackerId) instanceof LivingEntity attacker)
+                || !attacker.getWorld().equals(bot.mob.getWorld())) return null;
+        Vector away = bot.mob.getLocation().toVector().subtract(attacker.getLocation().toVector()).setY(0);
+        if (away.lengthSquared() < 0.0001) return null;
+        double strength = 0.4;
+        if (attacker instanceof Player player && player.isSprinting()) strength += 0.5;
+        if (attacker.getEquipment() != null)
+            strength += 0.5 * attacker.getEquipment().getItemInMainHand().getEnchantmentLevel(org.bukkit.enchantments.Enchantment.KNOCKBACK);
+        var resistance = bot.mob.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        if (resistance != null) strength *= Math.max(0, 1 - resistance.getValue());
+        if (strength <= 0) return null;
+        return away.normalize().multiply(strength).setY(Math.min(0.4, strength));
+    }
+
+    private void windBurst(Player mob) {
+        mob.getWorld().spawnParticle(Particle.GUST_EMITTER_SMALL, mob.getLocation(), 1);
+        mob.getWorld().playSound(mob.getLocation(), Sound.ENTITY_WIND_CHARGE_WIND_BURST, 1f, 1f);
+    }
+
+    private boolean hasElytra(Player mob) {
+        ItemStack chest = mob.getEquipment().getChestplate();
+        return mob.getInventory().contains(Material.ELYTRA) || (chest != null && chest.getType() == Material.ELYTRA);
+    }
+
+    private void wearElytra(Bot bot) {
+        var equipment = bot.mob.getEquipment();
+        ItemStack chest = equipment.getChestplate();
+        if (chest != null && chest.getType() == Material.ELYTRA) return;
+        var inventory = bot.mob.getInventory();
+        int slot = inventory.first(Material.ELYTRA);
+        if (slot < 0) return;
+        ItemStack elytra = inventory.getItem(slot);
+        inventory.setItem(slot, null);
+        bot.stowed = chest == null ? new ItemStack(Material.AIR) : chest.clone();
+        equipment.setChestplate(elytra);
+    }
+
+    private void land(Bot bot) {
+        bot.airborne = false;
+        if (bot.stowed == null) return;
+        var equipment = bot.mob.getEquipment();
+        ItemStack chest = equipment.getChestplate();
+        if (chest != null && chest.getType() == Material.ELYTRA) bot.mob.getInventory().addItem(chest.clone());
+        equipment.setChestplate(bot.stowed);
+        bot.stowed = null;
+    }
+
+    /** Bay Elytra đúng luật: cất cánh bằng cầu gió hoặc nhảy, tăng tốc chỉ khi còn pháo hoa. */
+    private boolean flyElytra(Bot bot, LivingEntity enemy, double dist) {
+        Player mob = bot.mob;
+        if (!bot.elyEnabled) return false;
+        if (bot.airborne && dist <= 7) {
+            // Áp sát: gập cánh, bổ xuống bằng mace nếu có.
+            mob.setGliding(false);
+            land(bot);
+            if (bot.elyMaceEnabled && mob.getInventory().contains(Material.MACE)) bot.macePhase = 1;
+            return false;
+        }
+        if (mob.isOnGround()) {
+            if (dist <= (bot.maceEnabled ? 11 : 7) || bot.stagger > 0 || bot.boostCooldown > 0 || !hasElytra(mob)) return false;
+            boolean wind = consume(mob, Material.WIND_CHARGE);
+            if (!wind && !mob.getInventory().contains(Material.FIREWORK_ROCKET)) return false;
+            face(bot, enemy);
+            wearElytra(bot);
+            if (wind) windBurst(mob);
+            Vector up = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).setY(0).normalize().multiply(0.4);
+            launch(bot, up.setY(wind ? 1.0 : 0.42));
+            bot.airborne = true;
+            bot.boostCooldown = 10;
+            return true;
+        }
+        if (!bot.airborne) return false;
+        face(bot, enemy);
+        if (mob.getVelocity().getY() < 0) mob.setGliding(true);
+        if (mob.isGliding() && bot.stagger <= 0 && bot.boostCooldown <= 0 && dist > 12
+                && consume(mob, Material.FIREWORK_ROCKET)) {
+            launch(bot, mob.getLocation().getDirection().multiply(techSpeed(bot) + 0.3));
+            mob.getWorld().playSound(mob.getLocation(), Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1f, 1f);
+            bot.boostCooldown = 30;
+        }
+        return true;
     }
 
     private void addIfAvailable(Player player, String materialName, int amount) {
@@ -1403,16 +1553,20 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return true;
         }
 
+        if (flyElytra(bot, enemy, dist)) return true;
+
         if (bot.maceEnabled || bot.elyMaceEnabled) {
             Material mace = Material.matchMaterial("MACE");
             if (mace != null && mob.getInventory().contains(mace)) {
                 if (!hasTechnique(bot, Technique.MACE_SWAP) || bot.macePhase > 0) hold(mob, mace);
                 else hold(mob, bot.sword);
                 face(bot, enemy);
-                if (mob.isOnGround() && dist > 3.2 && dist < 11 && bot.macePhase == 0) {
+                if (mob.isOnGround() && dist > 3.2 && dist < 11 && bot.macePhase == 0 && bot.stagger <= 0
+                        && consume(mob, Material.WIND_CHARGE)) {
                     hold(mob, mace);
                     bot.macePhase = 1;
-                    mob.setVelocity(new Vector(0, techJump(bot), 0));
+                    windBurst(mob);
+                    launch(bot, new Vector(0, techJump(bot), 0));
                     bot.fake.input(0, 0, true, false);
                     return true;
                 }
@@ -1436,8 +1590,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 double reach = useSpear && hasTechnique(bot, Technique.SPEAR_REACH) ? 4.6 : 3.2;
                 if (dist > reach - 0.5) {
                     Vector lunge = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).setY(0);
-                    if (lunge.lengthSquared() > 0.01 && dist < 7 && bot.cooldown <= 0) {
-                        mob.setVelocity(lunge.normalize().multiply(bot.techLevel.ordinal() >= Level.HARD.ordinal() ? 0.72 : 0.42)
+                    if (lunge.lengthSquared() > 0.01 && dist < 7 && bot.cooldown <= 0 && bot.stagger <= 0
+                            && mob.isOnGround()) {
+                        bot.cooldown = techCooldown(bot, 20);
+                        launch(bot, lunge.normalize().multiply(bot.techLevel.ordinal() >= Level.HARD.ordinal() ? 0.72 : 0.42)
                                 .setY(mob.getVelocity().getY()));
                     }
                     walk(bot, 1f, 0f, swim, true); return true;
@@ -1446,20 +1602,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     mob.swingMainHand(); mob.attack(enemy); bot.cooldown = techCooldown(bot, 14); return true;
                 }
             }
-        }
-
-        if (bot.elyEnabled && mob.getInventory().contains(Material.ELYTRA) && dist > 7) {
-            mob.getEquipment().setChestplate(new ItemStack(Material.ELYTRA)); face(bot, enemy);
-            if (mob.isOnGround()) {
-                Vector launch = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).normalize();
-                mob.setVelocity(launch.multiply(0.75).setY(0.72));
-                bot.fake.input(0, 0, true, false);
-            } else {
-                mob.setGliding(true);
-                Vector glide = enemy.getLocation().toVector().subtract(mob.getLocation().toVector()).normalize();
-                mob.setVelocity(glide.multiply(techSpeed(bot)).setY(Math.max(-0.15, mob.getVelocity().getY())));
-            }
-            return true;
         }
 
         if (bot.cartEnabled) {
@@ -1595,6 +1737,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     // Tự trang bị giáp tốt hơn từ túi đồ, cất giáp cũ lại thay vì làm mất.
     private void manageArmor(Bot bot) {
         Player mob = bot.mob;
+        if (bot.stowed != null || mob.isGliding()) return;
         if (Boolean.FALSE.equals(hornState.get(bot.team))) return;
         var inventory = mob.getInventory();
         var equipment = mob.getEquipment();
@@ -1945,6 +2088,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Bot victim = bots.get(e.getEntity().getUniqueId());
         if (victim == null) return;
         victim.revenge = attacker.getUniqueId();
+        if (e.getDamager() instanceof LivingEntity && e.getFinalDamage() > 0) victim.hitBy = e.getDamager().getUniqueId();
         if (hasTechnique(victim, Technique.JUMP_RESET)) victim.jumpResetTicks = 8;
         // khiên của người chơi giả chặn tên theo luật vanilla
         if (e.getDamager() instanceof AbstractArrow && attacker instanceof LivingEntity shooter && a != null) {
@@ -2013,6 +2157,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             sender.sendMessage("§e/kz follow <bot> <player|stop> | goto <bot> <x> <y> <z> | look <bot> <player|stop>");
             sender.sendMessage("§e/kz settings list | settings <key> <value> | clear");
             sender.sendMessage("§e/kz createkit|updatekit <name> | deletekit list|<kit> | renamekit <kit> <newName>");
+            sender.sendMessage("§e/kz reloadkits - tải lại file kit trong Kz_kits");
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
             sender.sendMessage("§e/kz boss set <player>|clear|target <player>|stop|protect on|off");
@@ -2229,6 +2374,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 sender.sendMessage("§aKit đang nhận diện: §f" + String.join(", ", imported));
                 sender.sendMessage("§7Dùng /kz getkitid để xem ID và /kz givekitid <ID> để áp dụng.");
             }
+            case "reloadkits" -> {
+                Map<String, String> broken = kits.reload();
+                int reapplied = 0;
+                for (Bot bot : bots.values())
+                    if (bot.kit != null && !broken.containsKey(bot.kit) && giveBotKit(bot, bot.kit)) reapplied++;
+                sender.sendMessage("§aĐã tải lại " + (kits.names().size() - broken.size()) + " kit, phát lại cho " + reapplied + " bot.");
+                broken.forEach((name, error) -> sender.sendMessage("§cKit lỗi " + name + ": " + error));
+            }
             case "createkit" -> {
                 if (args.length != 2 || !(sender instanceof Player player)) return false;
                 try {
@@ -2274,7 +2427,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     else {
                         Bot targetBot = findBot(args[2]);
                         if (targetBot == null) sender.sendMessage("Không tìm thấy player/bot: " + args[2]);
-                        else sender.sendMessage(kits.give(kit, targetBot.mob.getInventory()) ? "Đã phát kit " + kit + " cho bot " + args[2] : "Không tìm thấy kit.");
+                        else sender.sendMessage(giveBotKit(targetBot, kit) ? "Đã phát kit " + kit + " cho bot " + args[2] : "Không tìm thấy kit.");
                     }
                 } else if (sender instanceof Player player) {
                     sender.sendMessage(kits.give(kit, player.getInventory()) ? "Đã nhận kit " + kit : "Không tìm thấy kit.");
@@ -2287,7 +2440,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 int given = 0;
                 for (Bot bot : bots.values()) {
                     String kit = args.length == 2 ? args[1] : available.get(random.nextInt(available.size()));
-                    if (kits.give(kit, bot.mob.getInventory())) given++;
+                    if (giveBotKit(bot, kit)) given++;
                 }
                 sender.sendMessage("Đã phát kit cho " + given + " bot.");
             }
@@ -2303,7 +2456,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     if (targetPlayer != null) sender.sendMessage(kits.give(kit, targetPlayer.getInventory()) ? "Đã phát kit cho " + targetPlayer.getName() : "Không thể phát kit.");
                     else {
                         Bot targetBot = findBot(args[1]);
-                        sender.sendMessage(targetBot != null && kits.give(kit, targetBot.mob.getInventory()) ? "Đã phát kit cho bot." : "Không tìm thấy player/bot.");
+                        sender.sendMessage(targetBot != null && giveBotKit(targetBot, kit) ? "Đã phát kit cho bot." : "Không tìm thấy player/bot.");
                     }
                 } else return false;
             }
@@ -2312,7 +2465,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 String kit = kits.nameById(args[1]);
                 if (kit == null) { sender.sendMessage("Kit ID không hợp lệ."); return true; }
                 int given = 0;
-                for (Bot bot : bots.values()) if (kits.give(kit, bot.mob.getInventory())) given++;
+                for (Bot bot : bots.values()) if (giveBotKit(bot, kit)) given++;
                 sender.sendMessage("Đã phát kit " + kit + " cho " + given + " bot.");
             }
             case "getkitid" -> {
@@ -2331,11 +2484,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 if (available.isEmpty()) { sender.sendMessage("Chưa có kit nào để random."); return true; }
                 int given = 0;
                 if (args[1].equalsIgnoreCase("all")) {
-                    for (Bot bot : bots.values()) if (kits.give(available.get(random.nextInt(available.size())), bot.mob.getInventory())) given++;
+                    for (Bot bot : bots.values()) if (giveBotKit(bot, available.get(random.nextInt(available.size())))) given++;
                 } else {
                     for (String targetName : args[1].split(",")) {
                         Bot bot = findBot(targetName);
-                        if (bot != null && kits.give(available.get(random.nextInt(available.size())), bot.mob.getInventory())) given++;
+                        if (bot != null && giveBotKit(bot, available.get(random.nextInt(available.size())))) given++;
                     }
                 }
                 sender.sendMessage("Đã random kit cho " + given + " bot.");
@@ -2390,7 +2543,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (args.length == 1) {
             options = List.of("help", "team", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
                     "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
-                    "deletekit", "renamekit", "kiticon", "importkits", "givekit", "givekitall", "givekitid",
+                    "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);

@@ -44,12 +44,26 @@ final class OrbitalModule implements Listener {
         int height = Math.max(10, Math.min(120, plugin.getConfig().getInt("unstable.orbitals.height", 50)));
         int fuse = fallTicks(height) + 1;
         beam(target, height);
+        boolean animated = plugin.getConfig().getBoolean("unstable.orbitals.animated", true);
+        // Kiểu animated: TNT treo trên tâm rồi cùng bung ra thành hình, rơi và nổ đồng loạt.
+        int hover = animated ? 30 : 0;
+        double reach = (1 - Math.pow(0.98, fuse)) / 0.02; // quãng ngang đi được trên mỗi đơn vị vận tốc
         new BukkitRunnable() {
             private int index;
             @Override public void run() {
                 for (int spawned = 0; index < offsets.size() && spawned < perTick; spawned++) {
-                    Location at = target.clone().add(offsets.get(index++)).add(0, height, 0);
-                    if (loaded(at)) spawn(at, player, strike, fuse);
+                    Vector offset = offsets.get(index++);
+                    Location at = target.clone().add(0, height, 0);
+                    if (!animated) at.add(offset);
+                    if (!loaded(at)) continue;
+                    TNTPrimed tnt = spawn(at, player, strike, fuse + hover);
+                    if (!animated) continue;
+                    tnt.setGravity(false);
+                    plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                        if (!tnt.isValid()) return;
+                        tnt.setGravity(true);
+                        tnt.setVelocity(new Vector(offset.getX() / reach, 0, offset.getZ() / reach));
+                    }, hover);
                 }
                 if (index >= offsets.size()) cancel();
             }
@@ -72,20 +86,18 @@ final class OrbitalModule implements Listener {
         return offsets;
     }
 
-    /** Khoan từ mục tiêu xuống đáy thế giới, mỗi nhịp một tầng; obsidian và khối siêu cứng chặn lại. */
+    /** Xuyên tức thì từ mục tiêu xuống đáy thế giới; obsidian và khối siêu cứng chặn lại. */
     void stab(Player player, Location target) {
         int strike = newStrike();
         World world = target.getWorld();
         beam(target, 50);
-        new BukkitRunnable() {
-            private int y = target.getBlockY() - 1;
-            @Override public void run() {
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            for (int y = target.getBlockY() - 1; y >= world.getMinHeight(); y -= 2) {
                 Location at = new Location(world, target.getBlockX() + 0.5, y, target.getBlockZ() + 0.5);
-                if (y < world.getMinHeight() || !loaded(at) || blocked(at)) { cancel(); return; }
+                if (!loaded(at) || blocked(at)) break;
                 spawn(at, player, strike, 1).setGravity(false);
-                y -= 2;
             }
-        }.runTaskTimer(plugin, delay(), 2L);
+        }, delay());
     }
 
     private boolean blocked(Location at) {

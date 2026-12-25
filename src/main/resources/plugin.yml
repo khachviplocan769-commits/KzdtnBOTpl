@@ -17,7 +17,7 @@ commands:
     permission: panel.admin
   kz:
     description: Điều khiển fake player bot
-    usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|mode|pvptech|createkit|updatekit|deletekit|renamekit|kiticon|givekit|givekitall|givekitid|givekitallid|getkitid|randomgear|namepool|settings|help>
+    usage: /kz <spawn|mass_spawn|kill|list|view|movement|follow|goto|look|mode|pvptech|createkit|updatekit|deletekit|renamekit|kiticon|givekit|givekitall|givekitid|givekitallid|getkitid|reloadkits|randomgear|namepool|settings|help>
     permission: panel.admin
   horn:
     description: Quản lý Horn và quân Nether
