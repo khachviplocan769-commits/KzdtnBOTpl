@@ -956,12 +956,20 @@ final class SmpModule implements Listener {
     }
 
     private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
+        spawnOrbitalTnt(player, target, pattern, height, fuse, yield, false);
+    }
+
+    private void spawnOrbitalTnt(Player player, Location target, String pattern, int height,
+                                 int fuse, float yield, boolean centerCharge) {
+        World world = target.getWorld();
+        if (world == null) return;
         if (activeOrbitalTntTasks >= 2) {
             player.sendMessage("§cOrbital đang có 2 đợt TNT hoạt động. Hãy đợi một đợt kết thúc.");
             return;
         }
         List<Vector> offsets = orbitalOffsets(pattern);
-        int perTick = orbitalSpawnPerTick();
+        if (centerCharge) offsets.add(0, new Vector(0, 0, 0));
+        int perTick = Math.max(1, Math.min(40, orbitalSpawnPerTick()));
         activeOrbitalTntTasks++;
         new org.bukkit.scheduler.BukkitRunnable() {
             private int index;
@@ -975,7 +983,7 @@ final class SmpModule implements Listener {
             @Override
             public void run() {
                 try {
-                    if (!player.isOnline() || !player.getWorld().equals(target.getWorld())) {
+                    if (!player.isOnline() || !player.getWorld().equals(world)) {
                         finish();
                         return;
                     }
@@ -983,8 +991,7 @@ final class SmpModule implements Listener {
                     while (index < offsets.size() && spawnedThisTick < perTick) {
                         Vector offset = offsets.get(index);
                         Location at = target.clone().add(offset).add(0, height, 0);
-                        World world = at.getWorld();
-                        if (world == null || at.getY() < world.getMinHeight() + 1
+                        if (at.getY() < world.getMinHeight() + 1
                                 || at.getY() >= world.getMaxHeight() - 1
                                 || !world.getWorldBorder().isInside(at)
                                 || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
@@ -994,7 +1001,7 @@ final class SmpModule implements Listener {
                         if (!reserveOrbitalSpawn()) break;
                         index++;
                         TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
-                        tnt.setFuseTicks(fuse + (index / perTick) * 2);
+                        tnt.setFuseTicks(fuse + ((index - 1) / perTick) * 2);
                         tnt.setYield(yield);
                         tnt.setSource(player);
                         spawnedThisTick++;
@@ -1114,20 +1121,22 @@ final class SmpModule implements Listener {
             player.sendMessage("§cOrbital đang có 2 đợt TNT hoạt động. Hãy đợi một đợt kết thúc.");
             return;
         }
-        int depth = Math.min(48, Math.max(24, orbitalRingCount() * 2));
-        int perTick = Math.max(1, Math.min(20, orbitalSpawnPerTick()));
-        activeOrbitalTntTasks++;
-        List<Location> column = new ArrayList<>(depth * 5);
-        for (int y = 0; y < depth; y++) {
-            int levelY = 28 - y;
-            column.add(target.clone().add(0, levelY, 0));
-            if (y % 3 == 0) {
-                column.add(target.clone().add(1, levelY, 0));
-                column.add(target.clone().add(-1, levelY, 0));
-                column.add(target.clone().add(0, levelY, 1));
-                column.add(target.clone().add(0, levelY, -1));
-            }
+
+        // Fairyzz Stab: khoan một cột TNT liên tục từ mặt đất xuống tận bedrock.
+        Location ground = target.clone();
+        while (ground.getBlockY() > world.getMinHeight() + 1 && ground.getBlock().isPassable()) {
+            ground.subtract(0, 1, 0);
         }
+        ground.add(0, 1, 0);
+
+        List<Location> column = new ArrayList<>();
+        for (int y = ground.getBlockY(); y >= world.getMinHeight() + 1; y -= 2) {
+            column.add(new Location(world, ground.getX() + 0.3, y, ground.getZ() + 0.3));
+            column.add(new Location(world, ground.getX() - 0.3, y, ground.getZ() - 0.3));
+        }
+
+        int perTick = Math.max(1, Math.min(40, orbitalSpawnPerTick()));
+        activeOrbitalTntTasks++;
         new org.bukkit.scheduler.BukkitRunnable() {
             private int index;
             private boolean released;
@@ -1146,7 +1155,8 @@ final class SmpModule implements Listener {
                     int spawned = 0;
                     while (index < column.size() && spawned < perTick) {
                         Location at = column.get(index);
-                        if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
+                        if (at.getY() < world.getMinHeight() + 1
+                                || at.getY() >= world.getMaxHeight() - 1
                                 || !world.getWorldBorder().isInside(at)
                                 || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
                             index++;
@@ -1155,8 +1165,8 @@ final class SmpModule implements Listener {
                         if (!reserveOrbitalSpawn()) break;
                         index++;
                         TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
-                        tnt.setFuseTicks(45 + index / perTick);
-                        tnt.setYield(4.0f);
+                        tnt.setFuseTicks(0);
+                        tnt.setYield(8.0f);
                         tnt.setSource(player);
                         spawned++;
                     }
@@ -1172,23 +1182,86 @@ final class SmpModule implements Listener {
     private void spawnOrbitalWither(Player player, Location target) {
         World world = target.getWorld();
         if (world == null) return;
-        Vector forward = target.toVector().subtract(player.getLocation().toVector()).setY(0);
-        if (forward.lengthSquared() < 0.01) forward = player.getLocation().getDirection().setY(0);
-        if (forward.lengthSquared() < 0.01) forward = new Vector(0, 0, 1);
-        forward.normalize();
-        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
-        for (int i = -2; i <= 2; i++) {
-            Location spawn = target.clone().add(right.clone().multiply(i * 1.35)).add(0, 22, 0);
-            if (spawn.getY() < world.getMinHeight() + 1 || spawn.getY() >= world.getMaxHeight() - 1
-                    || !world.getWorldBorder().isInside(spawn)
-                    || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
-            WitherSkull skull = world.spawn(spawn, WitherSkull.class);
-            skull.setShooter(player);
-            skull.setCharged(true);
-            Vector aim = target.clone().add(right.clone().multiply(i * 0.25)).subtract(spawn).toVector();
-            if (aim.lengthSquared() < 1.0E-6) aim = forward.clone().multiply(-1);
-            skull.setVelocity(aim.normalize().multiply(1.45));
-        }
+
+        // Fairyzz Wither Cannon: bắn loạt skull từ trên cao trong 30 giây,
+        // khóa mục tiêu gần nhất trong bán kính 48 block và tuyệt đối bỏ qua người bắn.
+        UUID casterId = player.getUniqueId();
+        int interval = 8;
+        int durationTicks = 600;
+        int skullsPerWave = 3;
+        double trackRangeSquared = 48.0 * 48.0;
+        double speed = 1.2;
+        boolean charged = true;
+
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int elapsed;
+            private UUID preyId;
+            private Location huntFrom = target.clone();
+
+            @Override
+            public void run() {
+                if (!player.isOnline() || !player.getWorld().equals(world) || elapsed >= durationTicks) {
+                    cancel();
+                    return;
+                }
+
+                Player prey = null;
+                if (preyId != null) {
+                    Player locked = Bukkit.getPlayer(preyId);
+                    if (isOrbitalWitherTarget(locked, casterId)) {
+                        prey = locked;
+                    } else {
+                        preyId = null;
+                    }
+                }
+                if (prey == null) {
+                    double nearest = trackRangeSquared;
+                    for (Player candidate : world.getPlayers()) {
+                        if (!isOrbitalWitherTarget(candidate, casterId)) continue;
+                        double distance = candidate.getLocation().distanceSquared(huntFrom);
+                        if (distance < nearest) {
+                            nearest = distance;
+                            prey = candidate;
+                        }
+                    }
+                    if (prey != null) preyId = prey.getUniqueId();
+                }
+
+                Location aim = prey != null ? prey.getLocation().clone().add(0, 1, 0) : target;
+                if (prey != null) huntFrom = prey.getLocation().clone();
+                for (int i = 0; i < skullsPerWave; i++) {
+                    double spreadX = ThreadLocalRandom.current().nextDouble(-8.0, 8.0);
+                    double spreadZ = ThreadLocalRandom.current().nextDouble(-8.0, 8.0);
+                    Location spawn = aim.clone().add(spreadX, 28.0, spreadZ);
+                    if (spawn.getY() < world.getMinHeight() + 1
+                            || spawn.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(spawn)
+                            || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+
+                    Vector direction = prey == null
+                        ? new Vector(0, -1, 0)
+                        : aim.toVector().subtract(spawn.toVector());
+                    if (direction.lengthSquared() < 0.001) direction = new Vector(0, -1, 0);
+                    direction.normalize();
+
+                    WitherSkull skull = world.spawn(spawn, WitherSkull.class);
+                    skull.setShooter(player);
+                    skull.setCharged(charged);
+                    skull.setYield(1.0f);
+                    skull.setBounce(false);
+                    skull.setInvulnerable(true);
+                    skull.setVelocity(direction.multiply(speed));
+                }
+                elapsed += interval;
+            }
+        }.runTaskTimer(plugin, 0L, interval);
+    }
+
+    private boolean isOrbitalWitherTarget(Player candidate, UUID casterId) {
+        return candidate != null && candidate.isOnline() && candidate.isValid()
+            && !candidate.isDead() && candidate.getHealth() > 0.0
+            && candidate.getGameMode() != GameMode.SPECTATOR
+            && !candidate.getUniqueId().equals(casterId);
     }
 
     private void useCannon(Player p, String type) {
@@ -1197,11 +1270,11 @@ final class SmpModule implements Listener {
             ? p.getEyeLocation().add(p.getEyeLocation().getDirection().multiply(32))
             : targetBlock.getLocation().add(0.5, 1.0, 0.5);
         switch (type.toLowerCase(Locale.ROOT)) {
-            case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 24, 50, 4.0f);
+            case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 80, 160, 6.0f, true);
             case "stab" -> spawnOrbitalStab(p, target);
             case "wither" -> spawnOrbitalWither(p, target);
             case "null_pearl" -> bots.summonNetherArmy(p, 3, target);
-            case "farlands" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 32, 50, 4.0f);
+            case "farlands" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 80, 160, 6.0f, true);
             case "pearl_tnt" -> spawnOrbitalTnt(p, target, "FLOWER", 24, 50, 4.0f);
             case "portal" -> useMinecartCannon(p);
             case "wind" -> {
@@ -1303,22 +1376,54 @@ final class SmpModule implements Listener {
             }
             case "dog" -> {
                 World world = target.getWorld();
-                Player victim = world.getNearbyEntities(target, 12, 8, 12,
-                        entity -> entity instanceof Player other && !other.equals(p))
-                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                Player victim = null;
+                double nearest = 48.0 * 48.0;
+                for (Player candidate : world.getPlayers()) {
+                    if (candidate.equals(p) || !candidate.isOnline() || candidate.isDead()
+                            || candidate.getGameMode() == GameMode.SPECTATOR) continue;
+                    double distance = candidate.getLocation().distanceSquared(target);
+                    if (distance < nearest) {
+                        nearest = distance;
+                        victim = candidate;
+                    }
+                }
+
+                // Fairyzz Dog Cannon: 50 sói đã thuần hóa, Speed II, Strength II và giáp sói.
+                int count = Math.max(1, Math.min(50,
+                    plugin.getConfig().getInt("unstable.orbitals.dog-count", 50)));
                 int spawned = 0;
-                for (int i = 0; i < 3; i++) {
-                    Location spawn = target.clone().add(i - 1, 0, 0);
-                    if (spawn.getY() < world.getMinHeight() + 1 || spawn.getY() >= world.getMaxHeight() - 1
+                for (int i = 0; i < count; i++) {
+                    double angle = ThreadLocalRandom.current().nextDouble(0.0, Math.PI * 2.0);
+                    double distance = Math.sqrt(ThreadLocalRandom.current().nextDouble()) * 5.0;
+                    double x = target.getX() + Math.cos(angle) * distance;
+                    double z = target.getZ() + Math.sin(angle) * distance;
+                    Location spawn = new Location(world, x, target.getY(), z);
+
+                    while (spawn.getBlockY() > world.getMinHeight() + 1
+                            && spawn.getBlock().isPassable()) {
+                        spawn.subtract(0, 1, 0);
+                    }
+                    spawn.add(0, 1, 0);
+                    if (spawn.getY() >= world.getMaxHeight() - 1
                             || !world.getWorldBorder().isInside(spawn)
-                            || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+                            || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)
+                            || spawn.getBlock().isLiquid()) continue;
+
                     Wolf wolf = world.spawn(spawn, Wolf.class);
-                    wolf.setAngry(true);
-                    if (victim != null) wolf.setTarget(victim);
+                    wolf.setTamed(true);
                     wolf.setOwner(p);
+                    wolf.setSitting(false);
+                    wolf.setCollarColor(DyeColor.RED);
+                    if (wolf.getEquipment() != null) {
+                        wolf.getEquipment().setItem(EquipmentSlot.BODY, new ItemStack(Material.WOLF_ARMOR));
+                    }
+                    wolf.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 2400, 1));
+                    wolf.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 2400, 1));
+                    if (victim != null) wolf.setTarget(victim);
                     spawned++;
                 }
-                if (spawned == 0) p.sendMessage("§cKhông thể triệu hồi Orbital Dog tại vị trí mục tiêu.");
+                p.sendMessage("§cDog Cannon: đã triệu hồi " + spawned + "/50 sói chiến đấu.");
+                if (spawned == 0) p.sendMessage("§cKhông thể triệu hồi Dog Cannon tại vị trí mục tiêu.");
             }
             default -> { }
         }
