@@ -410,8 +410,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         json.append("\"tntCount\":").append(smp.orbitalTntCount()).append(',');
         json.append("\"ringCount\":").append(smp.orbitalRingCount()).append(',');
         json.append("\"spawnPerTick\":").append(smp.orbitalSpawnPerTick()).append(',');
-        json.append("\"nukePattern\":\"").append(jsonEscape(smp.orbitalPattern(\"nuke\"))).append("\",");
-        json.append("\"stabPattern\":\"").append(jsonEscape(smp.orbitalPattern(\"stab\"))).append("\"");
+        json.append("\"nukePattern\":\"").append(jsonEscape(smp.orbitalPattern("nuke"))).append("\",");
+        json.append("\"stabPattern\":\"").append(jsonEscape(smp.orbitalPattern("stab"))).append("\"");
         json.append('}');
         json.append(",\"structures\":[");
         for (int i = 0; i < PANEL_STRUCTURES.length; i++) {
