@@ -1244,12 +1244,22 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         LivingEntity enemy = findEnemy(bot);
-        if (bot.counterWindow > 0 && bot.counterTarget != null) {
+        // A valid commander-issued target always outranks autonomous revenge/counter logic.
+        Player commanderTarget = bossTarget == null ? null : getServer().getPlayer(bossTarget);
+        boolean hasCommanderOrder = commanderTarget != null && commanderTarget.isOnline()
+                && commanderTarget.getWorld().equals(mob.getWorld())
+                && !commanderTarget.getUniqueId().equals(bossPlayer)
+                && (bot.owner == null || !commanderTarget.getUniqueId().equals(bot.owner));
+        if (!hasCommanderOrder && bot.counterWindow > 0 && bot.counterTarget != null) {
             Entity counter = getServer().getEntity(bot.counterTarget);
             if (counter instanceof LivingEntity target && !target.isDead()
                     && target.getWorld().equals(mob.getWorld()) && teamOf(target) != bot.team
                     && !target.getUniqueId().equals(bot.owner)) enemy = target;
             else { bot.counterWindow = 0; bot.counterTarget = null; }
+        } else if (hasCommanderOrder) {
+            enemy = commanderTarget;
+            bot.counterWindow = 0;
+            bot.counterTarget = null;
         }
         if (enemy == null) {
             bot.critPending = false;
