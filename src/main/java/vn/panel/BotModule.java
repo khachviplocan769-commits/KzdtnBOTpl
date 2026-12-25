@@ -1153,7 +1153,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (followTarget != null && followTarget.isOnline() && followTarget.getWorld().equals(mob.getWorld())) {
             double followDistance = mob.getLocation().distanceSquared(followTarget.getLocation());
             if (followDistance > 2.25) {
-                face(bot, followTarget);
+                facePursuitTarget(bot, followTarget, Math.sqrt(followDistance));
                 walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), followDistance > 36);
                 return;
             }
@@ -1193,11 +1193,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             Player master = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
             if (!bot.hornInvisible && master != null && master.isOnline() && master.getWorld().equals(mob.getWorld())
                     && mob.getLocation().distanceSquared(master.getLocation()) > 16) {
-                if (lookTarget == null) face(bot, master);
+                if (lookTarget == null) facePursuitTarget(bot, master,
+                        mob.getLocation().distance(master.getLocation()));
                 walk(bot, 1f, 0f, false, mob.getLocation().distanceSquared(master.getLocation()) > 100);
             } else if (!bot.hornInvisible && owner != null && s != null && s.follow && owner.getWorld().equals(mob.getWorld())
                     && owner.getLocation().distanceSquared(mob.getLocation()) > 2.25) {
-                if (lookTarget == null) face(bot, owner);
+                if (lookTarget == null) facePursuitTarget(bot, owner,
+                        mob.getLocation().distance(owner.getLocation()));
                 walk(bot, 1f, 0f, swim, true);
             } else {
                 bot.fake.input(0, 0, swim, false);
@@ -1205,8 +1207,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
 
-        if (lookTarget == null) face(bot, enemy);
         double dist = mob.getLocation().distance(enemy.getLocation());
+        if (lookTarget == null) {
+            if (dist > number("attackRange", 3.0) + 2.0) facePursuitTarget(bot, enemy, dist);
+            else face(bot, enemy);
+        }
         if (++bot.seen < bot.level.reaction) { bot.fake.input(0, 0, swim, false); return; }
         if (runPvPTech(bot, enemy, dist, swim)) return;
 
@@ -1608,6 +1613,20 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         var floor = feet.getRelative(0, -1, 0);
         if (!feet.isPassable() || !head.isPassable()) return false;
         return floor.isSolid() || feet.isLiquid() || feet.getType() == Material.LADDER;
+    }
+
+    private void facePursuitTarget(Bot bot, LivingEntity target, double distance) {
+        Vector velocity = target.getVelocity().clone().setY(0);
+        if (velocity.lengthSquared() > 0.0025) {
+            double leadTicks = Math.max(1.0, Math.min(5.0, distance / 3.5));
+            Vector lead = velocity.multiply(leadTicks);
+            if (lead.lengthSquared() > 2.25) lead.normalize().multiply(1.5);
+            Location predicted = target.getLocation().clone().add(lead);
+            predicted.setY(target.getEyeLocation().getY());
+            faceLocation(bot, predicted);
+        } else {
+            face(bot, target);
+        }
     }
 
     private void face(Bot bot, LivingEntity target) { face(bot, target, 0); }
