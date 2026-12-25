@@ -1389,6 +1389,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(itemGiveRow(p, "Stasis Rod", Material.FISHING_ROD, "stasis_rod", "Lưu vị trí rồi dịch chuyển quay về."));
             list.add(itemGiveRow(p, "Null Horn", Material.GOAT_HORN, "null_horn", "Gọi đội quân Null."));
             list.add(itemGiveRow(p, "Null Totem", Material.TOTEM_OF_UNDYING, "null_totem", "Kích hoạt quân Null và tiêu hao Totem."));
+            list.add(itemGiveRow(p, "Stasis Totem", Material.TOTEM_OF_UNDYING, "stasis_totem", "Tiêu Totem để quay về mốc đã đặt bằng Stasis Rod."));
+            list.add(itemGiveRow(p, "Farlands Orbital Cannon", Material.DISPENSER, "cannon_farlands", "Cannon tầm xa với đợt TNT từ độ cao lớn."));
+            list.add(itemGiveRow(p, "Pearl Orbital TNT", Material.ENDER_PEARL, "cannon_pearl_tnt", "Nuke đội hình Flower tại điểm ngắm."));
             list.add(row("Soul Keeper · số lượng: " + getConfig().getInt("unstable.orbitals.soul-count", 6),
                 "Chuyển số Vex được triệu hồi: 2 / 4 / 6 / 8 / 12.", () -> {
                     int[] values = {2, 4, 6, 8, 12};
@@ -1463,7 +1466,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private Row itemGiveRow(Player player, String name, Material iconMaterial, String itemId, String info) {
         return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
             () -> {
-                Feature requiredFeature = (itemId.startsWith("cannon_") || itemId.equals("stasis_rod")
+                Feature requiredFeature = (itemId.startsWith("cannon_") || itemId.equals("stasis_rod") || itemId.equals("stasis_totem")
                         || itemId.equals("null_horn") || itemId.equals("null_totem")) ? Feature.ORBITAL
                     : (itemId.startsWith("nether_horn") || itemId.equals("formation_horn"))
                         ? Feature.HORN : Feature.CUSTOM_ITEMS;
