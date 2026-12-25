@@ -925,11 +925,12 @@ final class SmpModule implements Listener {
                 }
             }
             case "RINGS" -> {
+                // Fairyzz layout: concentric rings expanding by four blocks per ring.
                 int pointsPerRing = (count + rings - 1) / rings;
                 for (int i = 0; i < count; i++) {
                     int ring = i % rings;
                     int point = i / rings;
-                    double radius = 2.5 + ring * 0.36;
+                    double radius = (ring + 1) * 4.0;
                     double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
                     offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
                 }
@@ -939,7 +940,7 @@ final class SmpModule implements Listener {
                 for (int i = 0; i < count; i++) {
                     int ring = i % rings;
                     int point = i / rings;
-                    double radius = 2.5 + ring * 0.36;
+                    double radius = (ring + 1) * 4.0;
                     double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
                     offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
                 }
