@@ -127,6 +127,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
         int jumpCooldown, projectileDodgeCooldown;
+        int comboWindow, comboHits, wTapTicks;
+        UUID comboTarget;
+        int totemSwapTicks;
+        ItemStack savedOffhand;
+        boolean totemSwapActive;
         Location navGoal;
         Location navWaypoint;
         int navRepathCooldown;
@@ -141,6 +146,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private static final int MAX_BOTS = 200;
     private final Map<UUID, Bot> bots = new HashMap<>();
+    // Team focus: các bot cùng đội ưu tiên hội quân đánh chung một mục tiêu hợp lệ.
+    private final Map<Team, UUID> teamFocusTargets = new HashMap<>();
     // Quân Nether cũng dùng chung giới hạn 200 bot toàn server.
     private final Map<UUID, Mob> netherArmy = new HashMap<>();
     private final Map<UUID, UUID> netherArmyOwners = new HashMap<>();
@@ -1062,6 +1069,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         double bestDist = 32 * 32;
         List<LivingEntity> candidates = nearbyEntitySnapshots.computeIfAbsent(
                 bot.mob.getWorld().getUID(), ignored -> new ArrayList<>(bot.mob.getWorld().getLivingEntities()));
+        UUID teamFocus = bot.team == null ? null : teamFocusTargets.get(bot.team);
         for (LivingEntity e : candidates) {
             if (e.equals(bot.mob) || e.isDead()) continue;
             if (bot.owner != null && bot.owner.equals(e.getUniqueId())) continue;
@@ -1078,8 +1086,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (e instanceof Player p && setting("ignoreCreative") && (p.getGameMode() == GameMode.CREATIVE
                     || p.getGameMode() == GameMode.SPECTATOR)) continue;
             double d = e.getLocation().distanceSquared(bot.mob.getLocation());
-            if (d < bestDist) { bestDist = d; best = e; }
+            // Intelligence scoring: revenge threats and the team's current focus outrank
+            // an equally distant incidental target; critically wounded enemies are finished first.
+            double score = d;
+            if (e.getUniqueId().equals(bot.revenge)) score *= 0.62;
+            if (teamFocus != null && teamFocus.equals(e.getUniqueId())) score *= 0.48;
+            double enemyMaxHealth = e.getAttribute(Attribute.MAX_HEALTH) == null
+                ? 20.0 : e.getAttribute(Attribute.MAX_HEALTH).getValue();
+            if (e.getHealth() <= enemyMaxHealth * 0.30) score *= 0.82;
+            if (score < bestDist) { bestDist = score; best = e; }
         }
+        if (best != null && bot.team != null) teamFocusTargets.put(bot.team, best.getUniqueId());
         return best;
     }
 
@@ -1100,7 +1117,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             Ghast mount = netherGhastMounts.get(mob.getUniqueId());
             boolean ridingGhast = mount != null && mount.isValid() && mount.getPassengers().contains(mob);
             // Quản lý trang bị theo chu kỳ, tránh quét túi đồ mỗi tick.
-            if (!ridingGhast && botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
+            if (!ridingGhast && botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) {
+                manageArmor(bot);
+                manageEmergencyTotem(bot);
+            }
             if (ridingGhast || movementFrozen) bot.fake.input(0, 0, false, false);
             else if (thinkBudget > 0 && Math.floorMod(botTick + bot.thinkOffset, interval) == 0) {
                 control(bot);
@@ -1126,6 +1146,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Player mob = bot.mob;
         int elapsedTicks = thinkInterval();
         bot.cooldown -= elapsedTicks;
+        bot.comboWindow = Math.max(0, bot.comboWindow - elapsedTicks);
+        if (bot.comboWindow == 0) {
+            bot.comboHits = 0;
+            bot.comboTarget = null;
+        }
+        bot.wTapTicks = Math.max(0, bot.wTapTicks - elapsedTicks);
         Player lookTarget = bot.lookTarget == null ? null : getServer().getPlayer(bot.lookTarget);
         if (lookTarget != null && lookTarget.isOnline() && lookTarget.getWorld().equals(mob.getWorld())) face(bot, lookTarget);
         if (bot.formationTarget != null) {
@@ -1261,10 +1287,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         hold(mob, counterAxe == null ? bot.sword : counterAxe);
 
         double range = number("attackRange", 3.0);
+        if (bot.comboTarget != null && !bot.comboTarget.equals(enemy.getUniqueId())) {
+            bot.comboHits = 0;
+            bot.comboWindow = 0;
+        }
         if (random.nextInt(15) == 0) bot.strafe = -bot.strafe;
-        float side = dist <= range + 1 && setting("strafeInCombo") ? bot.strafe * bot.level.strafe : 0f;
+        // Combo AI alternates lateral pressure and briefly releases forward sprint after a hit (W-tap).
+        float comboStrafe = bot.comboHits % 2 == 0 ? bot.strafe : -bot.strafe;
+        float side = dist <= range + 1 && setting("strafeInCombo") ? comboStrafe * bot.level.strafe : 0f;
         boolean hop = "ON".equalsIgnoreCase(plugin.getConfig().getString("bot.bunnyHopMode")) && dist > 6;
         float forward = dist > range - 0.8 ? 1f : 0f;
+        if (bot.wTapTicks > 0) forward = 0f;
         boolean inAttackRange = mob.getEyeLocation().distance(enemy.getEyeLocation()) <= range + 0.5
                 && mob.hasLineOfSight(enemy);
 
@@ -1281,7 +1314,23 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
         if (bot.cooldown <= 0 && inAttackRange && (!bot.critPending || fallingCritWindow)) {
             mob.swingMainHand();
-            if (random.nextDouble() >= bot.level.miss) mob.attack(enemy);
+            boolean landed = random.nextDouble() >= bot.level.miss;
+            if (landed) {
+                mob.attack(enemy);
+                if (enemy.getUniqueId().equals(bot.comboTarget) && bot.comboWindow > 0)
+                    bot.comboHits = Math.min(5, bot.comboHits + 1);
+                else {
+                    bot.comboTarget = enemy.getUniqueId();
+                    bot.comboHits = 1;
+                }
+                bot.comboWindow = 40;
+                bot.wTapTicks = elapsedTicks + 1;
+                if (bot.comboHits >= 2 && random.nextBoolean()) bot.strafe = -bot.strafe;
+            } else {
+                bot.comboHits = 0;
+                bot.comboTarget = enemy.getUniqueId();
+                bot.comboWindow = 0;
+            }
             bot.cooldown = bot.level.cooldown;
             bot.critPending = false;
         } else if (bot.critPending && mob.isOnGround()) {
@@ -1859,6 +1908,45 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 case FEET -> equipment.setBoots(replacement);
                 default -> { }
             }
+        }
+    }
+
+    /**
+     * Emergency equipment decision: reserve a totem for critical health, temporarily
+     * replacing the offhand item and restoring it when the danger window has passed.
+     * Inventory contents are moved, never duplicated or discarded.
+     */
+    private void manageEmergencyTotem(Bot bot) {
+        Player mob = bot.mob;
+        var inventory = mob.getInventory();
+        if (bot.totemSwapActive) {
+            bot.totemSwapTicks = Math.max(0, bot.totemSwapTicks - 20);
+            if (bot.totemSwapTicks == 0 || mob.getHealth() >= mob.getAttribute(Attribute.MAX_HEALTH).getValue() * 0.55) {
+                ItemStack current = inventory.getItemInOffHand();
+                if (current != null && current.getType() == Material.TOTEM_OF_UNDYING) {
+                    Map<Integer, ItemStack> overflow = inventory.addItem(current.clone());
+                    for (ItemStack item : overflow.values()) mob.getWorld().dropItemNaturally(mob.getLocation(), item);
+                }
+                ItemStack restore = bot.savedOffhand;
+                inventory.setItemInOffHand(restore == null ? new ItemStack(Material.AIR) : restore);
+                bot.savedOffhand = null;
+                bot.totemSwapActive = false;
+                bot.totemSwapTicks = 0;
+            }
+            return;
+        }
+        double maxHealth = mob.getAttribute(Attribute.MAX_HEALTH).getValue();
+        if (mob.getHealth() > maxHealth * 0.30 || inventory.getItemInOffHand().getType() == Material.TOTEM_OF_UNDYING)
+            return;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack item = inventory.getItem(slot);
+            if (item == null || item.getType() != Material.TOTEM_OF_UNDYING) continue;
+            bot.savedOffhand = inventory.getItemInOffHand().clone();
+            inventory.setItemInOffHand(item.clone());
+            inventory.setItem(slot, null);
+            bot.totemSwapActive = true;
+            bot.totemSwapTicks = 100;
+            return;
         }
     }
 
