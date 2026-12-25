@@ -1555,7 +1555,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 var headBlock = feetBlock.getRelative(0, 1, 0);
                 var aboveBlock = feetBlock.getRelative(0, 2, 0);
                 boolean lowObstacle = !feetBlock.isPassable() && headBlock.isPassable()
-                        && aboveBlock.isPassable() && hasSafeFooting(ahead);
+                        && aboveBlock.isPassable() && feetBlock.getRelative(0, -1, 0).isSolid();
                 boolean blocked = !lowObstacle && (!feetBlock.isPassable()
                         || !headBlock.isPassable() || !hasSafeFooting(ahead));
 
