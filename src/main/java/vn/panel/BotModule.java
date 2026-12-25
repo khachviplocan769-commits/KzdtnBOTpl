@@ -730,6 +730,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
                 bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
             }
+            if (plugin.getConfig().getBoolean("bot.shieldAI", true))
+                bot.mob.getInventory().addItem(new ItemStack(Material.SHIELD));
 
             // Kit được chọn trong panel áp dụng cho toàn bộ quân Nether của chủ ở các đợt triệu hồi tiếp theo.
             String selectedKit = plugin.getConfig().getString("unstable.horn.nether-kit." + ownerId, "DEFAULT");
@@ -1001,6 +1003,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             // Cung/đạn nằm trong túi đồ; AI sẽ chọn đúng slot khi cần bắn.
             if (bot.bow && setting("useBows")) bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
             equipModeItems(bot);
+            // VexBot-style defensive loadout: keep a shield in storage so the AI can
+            // raise it reactively without consuming or overwriting the golden apple.
+            if (plugin.getConfig().getBoolean("bot.shieldAI", true))
+                bot.mob.getInventory().addItem(new ItemStack(Material.SHIELD));
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
             Boolean state = hornState.get(bot.team);
             if (state != null) applyHorn(bot, state);
@@ -1886,6 +1892,25 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (victim == null) return;
         victim.revenge = attacker.getUniqueId();
         if (hasTechnique(victim, Technique.JUMP_RESET)) victim.jumpResetTicks = 8;
+
+        // Reactive shield: sau khi nhận đòn cận chiến, bot giơ khiên để chặn
+        // hit tiếp theo thay vì chỉ phản ứng với mũi tên như trước.
+        if (plugin.getConfig().getBoolean("bot.shieldAI", true)
+                && attacker instanceof LivingEntity threat
+                && !(e.getDamager() instanceof Projectile)
+                && victim.guard <= 0 && !victim.mob.isDead()
+                && victim.mob.getLocation().distanceSquared(threat.getLocation()) <= 5.5 * 5.5
+                && victim.mob.getInventory().contains(Material.SHIELD)) {
+            victim.guard = 14;
+            victim.threat = threat.getUniqueId();
+            victim.eating = 0;
+            victim.draw = 0;
+            victim.mob.clearActiveItem();
+            hold(victim.mob, victim.sword);
+            victim.mob.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+            face(victim, threat);
+            victim.mob.startUsingItem(EquipmentSlot.OFF_HAND);
+        }
         // khiên của người chơi giả chặn tên theo luật vanilla
         if (e.getDamager() instanceof AbstractArrow && attacker instanceof LivingEntity shooter && a != null) {
             raiseShields(victim.team, shooter);
