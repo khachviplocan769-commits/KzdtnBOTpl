@@ -128,8 +128,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
         int jumpCooldown, projectileDodgeCooldown;
-        int comboWindow, comboHits, wTapTicks;
-        UUID comboTarget;
+        int comboWindow, comboHits, wTapTicks, counterWindow;
+        UUID comboTarget, counterTarget;
         int totemSwapTicks;
         ItemStack savedOffhand;
         boolean totemSwapActive;
@@ -1171,6 +1171,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.comboTarget = null;
         }
         bot.wTapTicks = Math.max(0, bot.wTapTicks - elapsedTicks);
+        bot.counterWindow = Math.max(0, bot.counterWindow - elapsedTicks);
+        if (bot.counterWindow == 0) bot.counterTarget = null;
         Player lookTarget = bot.lookTarget == null ? null : getServer().getPlayer(bot.lookTarget);
         if (lookTarget != null && lookTarget.isOnline() && lookTarget.getWorld().equals(mob.getWorld())) face(bot, lookTarget);
         if (bot.formationTarget != null) {
@@ -1242,6 +1244,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         LivingEntity enemy = findEnemy(bot);
+        if (bot.counterWindow > 0 && bot.counterTarget != null) {
+            Entity counter = getServer().getEntity(bot.counterTarget);
+            if (counter instanceof LivingEntity target && !target.isDead()
+                    && target.getWorld().equals(mob.getWorld()) && teamOf(target) != bot.team
+                    && !target.getUniqueId().equals(bot.owner)) enemy = target;
+            else { bot.counterWindow = 0; bot.counterTarget = null; }
+        }
         if (enemy == null) {
             bot.critPending = false;
             bot.seen = 0;
@@ -1313,6 +1322,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         // Combo AI alternates lateral pressure and briefly releases forward sprint after a hit (W-tap).
         float comboStrafe = bot.comboHits % 2 == 0 ? bot.strafe : -bot.strafe;
         float side = dist <= range + 1 && setting("strafeInCombo") ? comboStrafe * bot.level.strafe : 0f;
+        // After taking a hit, counter with a short reverse-strafe window instead of repeating the same orbit.
+        if (bot.counterWindow > 0 && enemy.getUniqueId().equals(bot.counterTarget))
+            side = -bot.strafe * Math.max(0.35f, bot.level.strafe);
         boolean hop = "ON".equalsIgnoreCase(plugin.getConfig().getString("bot.bunnyHopMode")) && dist > 6;
         float forward = dist > range - 0.8 ? 1f : 0f;
         if (bot.wTapTicks > 0) forward = 0f;
@@ -2318,6 +2330,26 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (attacker instanceof Projectile pr && pr.getShooter() instanceof Entity s) attacker = s;
         if (attacker.equals(e.getEntity())) return;
         Team a = teamOf(attacker), b = teamOf(e.getEntity());
+        // Combat AI: record the hostile that just damaged this bot and trigger a bounded counter window.
+        Bot defendingBot = bots.get(e.getEntity().getUniqueId());
+        if (defendingBot != null && attacker instanceof LivingEntity hostile && !hostile.isDead()
+                && !hostile.getUniqueId().equals(defendingBot.owner)
+                && (a == null || a != defendingBot.team)
+                && hostile.getWorld().equals(defendingBot.mob.getWorld())) {
+            defendingBot.counterTarget = hostile.getUniqueId();
+            defendingBot.counterWindow = switch (defendingBot.techLevel) {
+                case EASY -> 10;
+                case NORMAL -> 16;
+                case HARD -> 22;
+                case PERFECT -> 28;
+            };
+            defendingBot.revenge = hostile.getUniqueId();
+            defendingBot.seen = defendingBot.level.reaction;
+            defendingBot.strafe = -defendingBot.strafe;
+            defendingBot.comboTarget = null;
+            defendingBot.comboHits = 0;
+            defendingBot.comboWindow = 0;
+        }
         boolean commandedBossTarget = bots.containsKey(attacker.getUniqueId())
                 && bossTarget != null && bossTarget.equals(e.getEntity().getUniqueId());
         if (a != null && a == b && !friendlyFire && !commandedBossTarget) { e.setCancelled(true); return; }
