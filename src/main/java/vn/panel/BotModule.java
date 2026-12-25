@@ -68,6 +68,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     enum CombatMode { SWORD, MACE, SPEAR, ELY, PEARL, CART }
+    enum TeamRole { ASSAULT, SUPPORT, GUARD }
     enum Technique { STUN_SLAM, SPEAR_REACH, MACE_SWAP, JUMP_RESET, ELY_MACE, ELY_SPEAR, CART_CROSSBOW, CART_BOW, SPEAR_SWAP }
 
     enum Gear {
@@ -110,7 +111,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private record NavNode(NavPos pos, double cost, double score, NavNode parent) {}
 
     static final class Bot {
-        FakeBot fake; Player mob; UUID owner; Team team; Level level;
+        FakeBot fake; Player mob; UUID owner; Team team; TeamRole role = TeamRole.ASSAULT; Level level;
         int cooldown, apples, eating, shootDelay, guard, seen, draw, strafe = 1;
         UUID revenge;
         Vector push;
@@ -704,11 +705,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.owner = ownerId;
             bot.netherUnit = true;
             bot.team = Team.BLUE;
+            bot.role = nextTeamRole(bot.team);
             bot.level = Level.HARD;
             bot.techLevel = Level.HARD;
             bot.gear = roles[i].equals("PIGLIN") ? Gear.IRON : Gear.NETHERITE;
             bot.sword = bot.gear.sword;
-            bot.bow = roles[i].equals("GHAST") || roles[i].equals("BLAZE");
+            bot.bow = roles[i].equals("GHAST") || roles[i].equals("BLAZE") || bot.role == TeamRole.SUPPORT;
             bot.apples = 2;
             bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
             String botName = randomBotName("Nether");
@@ -988,13 +990,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             Bot bot = new Bot();
             bot.owner = owner == null ? new UUID(0, 0) : owner.getUniqueId();
             bot.team = s.botTeam;
+            bot.role = nextTeamRole(bot.team);
             bot.level = s.level;
             bot.mode = s.mode;
             bot.techLevel = globalTechLevel();
             applyModeFlags(bot);
             configureDefaultTechniques(bot);
             bot.apples = s.level.apples;
-            bot.bow = s.bow && setting("useBows");
+            bot.bow = (s.bow && setting("useBows")) || bot.role == TeamRole.SUPPORT;
             bot.sword = s.gear.sword;
             bot.gear = s.gear;
             String botName = randomBotName("Bot");
@@ -1014,7 +1017,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (setting("equipArmor")) wear(bot); else eq.setChestplate(shirt);
             eq.setItemInMainHand(new ItemStack(bot.sword));
             // Cung/đạn nằm trong túi đồ; AI sẽ chọn đúng slot khi cần bắn.
-            if (bot.bow && setting("useBows")) bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
+            if (bot.bow) {
+                bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
+                bot.mob.getInventory().addItem(new ItemStack(Material.ARROW, 32));
+            }
             equipModeItems(bot);
             // VexBot-style defensive loadout: keep a shield in storage so the AI can
             // raise it reactively without consuming or overwriting the golden apple.
@@ -1057,6 +1063,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bots.remove(id) != null) bot.fake.remove();
     }
 
+    private TeamRole nextTeamRole(Team team) {
+        long members = bots.values().stream().filter(bot -> bot.team == team && !bot.mob.isDead()).count();
+        return switch ((int) (members % 3)) {
+            case 1 -> TeamRole.SUPPORT;
+            case 2 -> TeamRole.GUARD;
+            default -> TeamRole.ASSAULT;
+        };
+    }
+
     private LivingEntity findEnemy(Bot bot) {
         Player commandedTarget = bossTarget == null ? null : getServer().getPlayer(bossTarget);
         if (commandedTarget != null && commandedTarget.isOnline()
@@ -1093,7 +1108,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (teamFocus != null && teamFocus.equals(e.getUniqueId())) score *= 0.48;
             double enemyMaxHealth = e.getAttribute(Attribute.MAX_HEALTH) == null
                 ? 20.0 : e.getAttribute(Attribute.MAX_HEALTH).getValue();
-            if (e.getHealth() <= enemyMaxHealth * 0.30) score *= 0.82;
+            if (e.getHealth() <= enemyMaxHealth * 0.30)
+                score *= bot.role == TeamRole.SUPPORT ? 0.68 : 0.82;
+            if (bot.role == TeamRole.ASSAULT && teamFocus != null && teamFocus.equals(e.getUniqueId())) score *= 0.78;
+            if (bot.role == TeamRole.GUARD && e.getUniqueId().equals(bot.revenge)) score *= 0.55;
             if (score < bestDist) { bestDist = score; best = e; }
         }
         if (best != null && bot.team != null) teamFocusTargets.put(bot.team, best.getUniqueId());
