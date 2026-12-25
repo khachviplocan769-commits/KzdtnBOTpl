@@ -123,7 +123,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Level techLevel = Level.NORMAL;
         final EnumSet<Technique> techniques = EnumSet.noneOf(Technique.class);
         int pearlCooldown, cartCooldown, macePhase, jumpResetTicks;
-        int jumpCooldown;
+        int jumpCooldown, projectileDodgeCooldown;
         boolean critPending;
         int thinkOffset;
         boolean maceEnabled, spearEnabled, cartEnabled, elyEnabled, elyMaceEnabled, elySpearEnabled;
@@ -1172,6 +1172,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             mob.getEquipment().setItemInOffHand(null);
         }
 
+        if (dodgeIncomingProjectile(bot)) return;
+
         double max = mob.getAttribute(Attribute.MAX_HEALTH).getValue();
         if (bot.eating > 0) {
             if (--bot.eating == 0) mob.getEquipment().setItemInOffHand(null);
@@ -1456,6 +1458,76 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 cart.setFuseTicks(45);
             } else entity.remove();
         } catch (IllegalArgumentException ignored) { }
+    }
+
+    /**
+     * Né projectile đang bay tới bằng cách dự đoán điểm va chạm trong vài tick.
+     * Chỉ xử lý projectile có quỹ đạo hội tụ với bot; không né đạn của đồng đội/chủ bot.
+     */
+    private boolean dodgeIncomingProjectile(Bot bot) {
+        Player mob = bot.mob;
+        if (bot.projectileDodgeCooldown > 0) {
+            bot.projectileDodgeCooldown--;
+            return false;
+        }
+
+        Projectile threat = null;
+        Vector threatVelocity = null;
+        Vector closestOffset = null;
+        double closestImpact = 1.45;
+        double bestTime = Double.MAX_VALUE;
+
+        for (Entity nearby : mob.getNearbyEntities(12.0, 6.0, 12.0)) {
+            if (!(nearby instanceof Projectile projectile) || !projectile.isValid()) continue;
+            if (projectile instanceof EnderPearl) continue;
+            if (projectile.getShooter() instanceof Entity shooter) {
+                if (shooter.equals(mob) || (bot.owner != null && shooter.getUniqueId().equals(bot.owner))) continue;
+                Team shooterTeam = teamOf(shooter);
+                if (shooterTeam != null && shooterTeam == bot.team) continue;
+            }
+
+            Vector relative = projectile.getLocation().toVector().subtract(mob.getLocation().toVector());
+            Vector relativeVelocity = projectile.getVelocity().clone().subtract(mob.getVelocity());
+            double speedSquared = relativeVelocity.lengthSquared();
+            if (speedSquared < 0.04) continue;
+
+            double time = -relative.dot(relativeVelocity) / speedSquared;
+            if (time < 0.0 || time > 8.0 || time >= bestTime) continue;
+            Vector missVector = relative.clone().add(relativeVelocity.clone().multiply(time));
+            double missDistance = missVector.length();
+            if (missDistance < closestImpact) {
+                closestImpact = missDistance;
+                bestTime = time;
+                threat = projectile;
+                threatVelocity = projectile.getVelocity().clone();
+                closestOffset = missVector;
+            }
+        }
+
+        if (threat == null || threatVelocity == null) return false;
+
+        Vector lateral = new Vector(-threatVelocity.getZ(), 0, threatVelocity.getX());
+        if (lateral.lengthSquared() < 0.001) {
+            lateral = mob.getLocation().getDirection().setY(0).crossProduct(new Vector(0, 1, 0));
+        }
+        if (lateral.lengthSquared() < 0.001) return false;
+        lateral.normalize();
+
+        // Chọn phía làm bot rời xa đường bay dự đoán, thay vì luôn né cùng một hướng.
+        double side = closestOffset == null ? 0.0 : closestOffset.dot(lateral);
+        if (Math.abs(side) < 0.05) side = random.nextBoolean() ? 1.0 : -1.0;
+        else side = side > 0 ? -1.0 : 1.0;
+
+        Location left = mob.getLocation().clone().add(lateral.clone().multiply(side * 1.4));
+        Location right = mob.getLocation().clone().add(lateral.clone().multiply(-side * 1.4));
+        boolean leftClear = left.getBlock().isPassable() && left.clone().add(0, 1, 0).getBlock().isPassable();
+        boolean rightClear = right.getBlock().isPassable() && right.clone().add(0, 1, 0).getBlock().isPassable();
+        if (!leftClear && rightClear) side = -side;
+        else if (!leftClear) return false;
+
+        bot.fake.input(0f, (float) side, mob.isInWater() || bot.fake.bumped(), true);
+        bot.projectileDodgeCooldown = 10;
+        return true;
     }
 
     private void walk(Bot bot, float forward, float side, boolean jump, boolean sprint) {
