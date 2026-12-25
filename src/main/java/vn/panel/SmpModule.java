@@ -1193,7 +1193,6 @@ final class SmpModule implements Listener {
                     affected++;
                 }
                 world.spawnParticle(Particle.CLOUD, target, 90, 3.0, 1.5, 3.0, .18);
-                world.spawnParticle(Particle.GUST_EMITTER, target, 1, 0, 0, 0, 0);
                 world.playSound(target, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.4f, .55f);
                 p.sendMessage("§bWind Orbital: đã hất văng " + affected + " thực thể.");
             }
@@ -1203,7 +1202,7 @@ final class SmpModule implements Listener {
                         entity -> entity instanceof Player other && !other.equals(p))
                     .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
                 int count = Math.max(2, Math.min(12, plugin.getConfig().getInt("unstable.orbitals.soul-count", 6)));
-                List<UUID> spawned = new ArrayList<>();
+                List<Entity> spawned = new ArrayList<>();
                 for (int n = 0; n < count; n++) {
                     double angle = Math.PI * 2.0 * n / count;
                     Location at = target.clone().add(Math.cos(angle) * 2.5, 1, Math.sin(angle) * 2.5);
@@ -1212,14 +1211,13 @@ final class SmpModule implements Listener {
                             || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
                     Vex vex = world.spawn(at, Vex.class);
                     if (victim != null) vex.setTarget(victim);
-                    spawned.add(vex.getUniqueId());
+                    spawned.add(vex);
                 }
-                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(id -> {
-                    Entity entity = Bukkit.getEntity(id);
-                    if (entity != null && entity.isValid()) entity.remove();
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(entity -> {
+                    if (entity.isValid()) entity.remove();
                 }), 600L);
                 world.spawnParticle(Particle.SOUL_FIRE_FLAME, target, 80, 1.5, 1.0, 1.5, .04);
-                world.playSound(target, Sound.BLOCK_SOUL_SAND_VALLEY_SOUL_SAND_AMBIENT, 1.0f, .8f);
+                world.playSound(target, Sound.BLOCK_PORTAL_TRAVEL, 1.0f, .8f);
             }
             case "mob" -> {
                 World world = target.getWorld();
@@ -1227,7 +1225,7 @@ final class SmpModule implements Listener {
                         entity -> entity instanceof Player other && !other.equals(p))
                     .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
                 int count = Math.max(1, Math.min(3, plugin.getConfig().getInt("unstable.orbitals.warden-count", 2)));
-                List<UUID> spawned = new ArrayList<>();
+                List<Entity> spawned = new ArrayList<>();
                 for (int n = 0; n < count; n++) {
                     Location at = target.clone().add(n - (count - 1) / 2.0, 0, 0);
                     if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
@@ -1235,11 +1233,10 @@ final class SmpModule implements Listener {
                             || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
                     Warden warden = world.spawn(at, Warden.class);
                     if (victim != null) warden.setTarget(victim);
-                    spawned.add(warden.getUniqueId());
+                    spawned.add(warden);
                 }
-                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(id -> {
-                    Entity entity = Bukkit.getEntity(id);
-                    if (entity != null && entity.isValid()) entity.remove();
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(entity -> {
+                    if (entity.isValid()) entity.remove();
                 }), 1200L);
                 world.spawnParticle(Particle.SCULK_SOUL, target, 60, 1.2, .8, 1.2, .05);
             }
