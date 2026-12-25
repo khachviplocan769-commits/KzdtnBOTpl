@@ -59,6 +59,7 @@ final class SmpModule implements Listener {
     private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
     // Một lần ném cần chỉ được xử lý tối đa một lần, kể cả khi Bukkit phát nhiều trạng thái thu dây.
     private final Map<UUID, String> orbitalCasts = new HashMap<>();
+    private final Map<UUID, Location> stasisAnchors = new HashMap<>();
     private int activeOrbitalTntTasks;
     private long orbitalBudgetTick = Long.MIN_VALUE;
     private int orbitalBudgetUsed;
@@ -350,8 +351,9 @@ final class SmpModule implements Listener {
     }
 
     ItemStack createItem(String id) {
-        Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
-            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
+        Material material = id.startsWith("nether_horn") || id.equals("formation_horn") || id.equals("null_horn") ? Material.GOAT_HORN
+            : id.equals("null_totem") ? Material.TOTEM_OF_UNDYING
+            : id.startsWith("cannon_") || id.equals("stasis_rod") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
@@ -366,6 +368,17 @@ final class SmpModule implements Listener {
             case "cannon_stab" -> "Orbital Stab";
             case "cannon_wither" -> "Orbital Wither";
             case "cannon_dog" -> "Orbital Wolf";
+            case "cannon_null_pearl" -> "Null Pearl Orbital";
+            case "cannon_portal" -> "Portal Orbital";
+            case "cannon_wind" -> "Wind Charge Orbital";
+            case "cannon_soul" -> "Soul Keeper Orbital";
+            case "cannon_mob" -> "Mob Orbital";
+            case "cannon_railgun" -> "Orbital Rail Gun";
+            case "cannon_mafia" -> "Mafia Rod";
+            case "cannon_portal_stasis" -> "Portal Stasis";
+            case "stasis_rod" -> "Stasis Rod";
+            case "null_horn" -> "Null Horn";
+            case "null_totem" -> "Null Totem";
             case "rain_rod" -> "Rain Rod";
             case "null_rod" -> "Null Rod";
             case "minecart_cannon" -> "Minecart Cannon";
@@ -375,7 +388,8 @@ final class SmpModule implements Listener {
             id.contains("horn") ? NamedTextColor.GOLD : NamedTextColor.LIGHT_PURPLE));
         String usage = id.startsWith("cannon_")
             ? "Quăng cần câu, sau đó thu cần để kích hoạt."
-            : (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon"))
+            : id.equals("stasis_rod") ? "Chuột phải để đặt mốc; dùng lần nữa để quay lại."
+            : (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") || id.equals("null_totem"))
                 ? "Chuột phải để kích hoạt · dùng một lần."
                 : "Chuột phải để kích hoạt.";
         meta.lore(List.of(Component.text(usage, NamedTextColor.GRAY)));
@@ -392,7 +406,9 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
+            || normalized.equals("stasis_rod") || normalized.equals("null_horn") || normalized.equals("null_totem")
+            || normalized.matches("nether_horn(_(mini|sky|war))?")
+            || normalized.matches("cannon_(nuke|stab|wither|dog|null_pearl|portal|wind|soul|mob|railgun|mafia|portal_stasis)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -533,7 +549,7 @@ final class SmpModule implements Listener {
         Player p = e.getPlayer();
         // Orbital chỉ kích hoạt khi thu cần câu, không phải lúc nhấp chuột nhìn block.
         if (id.startsWith("cannon_")) return;
-        boolean horn = id.startsWith("nether_horn") || "formation_horn".equals(id);
+        boolean horn = id.startsWith("nether_horn") || "formation_horn".equals(id) || "null_horn".equals(id);
         if (horn) {
             // Giữ vanilla item-use để Goat Horn phát tiếng thổi.
             e.setUseInteractedBlock(Event.Result.DENY);
@@ -549,6 +565,29 @@ final class SmpModule implements Listener {
             return;
         }
         if (!activeFor(id)) { p.sendMessage(Component.text("Vật phẩm này không thuộc SMP đang hoạt động.", NamedTextColor.RED)); return; }
+        if (id.equals("stasis_rod")) {
+            Location anchor = stasisAnchors.remove(p.getUniqueId());
+            if (anchor == null) {
+                stasisAnchors.put(p.getUniqueId(), p.getLocation().clone());
+                p.sendMessage(Component.text("Stasis: đã lưu vị trí. Dùng Stasis Rod lần nữa để quay lại.", NamedTextColor.LIGHT_PURPLE));
+                p.getWorld().spawnParticle(Particle.PORTAL, p.getLocation().add(0, 1, 0), 35, .5, .8, .5, .05);
+            } else {
+                if (anchor.getWorld() == null || !anchor.getWorld().equals(p.getWorld()) || !anchor.getWorld().isChunkLoaded(anchor.getBlockX() >> 4, anchor.getBlockZ() >> 4)) {
+                    p.sendMessage(Component.text("Stasis: khu vực cũ chưa được tải hoặc thuộc thế giới khác.", NamedTextColor.RED));
+                    stasisAnchors.put(p.getUniqueId(), anchor);
+                    return;
+                }
+                p.teleport(anchor);
+                p.getWorld().spawnParticle(Particle.REVERSE_PORTAL, p.getLocation().add(0, 1, 0), 45, .6, .8, .6, .06);
+                p.sendMessage(Component.text("Stasis: đã quay về mốc đã lưu.", NamedTextColor.GREEN));
+            }
+            return;
+        }
+        if (id.equals("null_horn") || id.equals("null_totem")) {
+            bots.summonNullArmy(p);
+            if (id.equals("null_totem")) consumeRod(p, item);
+            return;
+        }
         long now = System.currentTimeMillis();
         boolean oneUseRod = id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon");
         long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
@@ -681,7 +720,7 @@ final class SmpModule implements Listener {
     }
 
     private boolean activeFor(String id) {
-        if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.ORBITAL);
+        if (id.startsWith("cannon_") || id.equals("stasis_rod") || id.equals("null_horn") || id.equals("null_totem")) return plugin.on(ServerPanel.Feature.ORBITAL);
         if (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon")) return plugin.on(ServerPanel.Feature.CUSTOM_ITEMS);
         if (id.startsWith("nether_horn") || id.equals("formation_horn")) return plugin.on(ServerPanel.Feature.HORN);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
@@ -1135,6 +1174,102 @@ final class SmpModule implements Listener {
             case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 24, 50, 4.0f);
             case "stab" -> spawnOrbitalStab(p, target);
             case "wither" -> spawnOrbitalWither(p, target);
+            case "null_pearl" -> bots.summonNetherArmy(p, 3, target);
+            case "portal" -> useMinecartCannon(p);
+            case "wind" -> {
+                World world = target.getWorld();
+                int affected = 0;
+                for (Entity entity : world.getNearbyEntities(target, 9, 7, 9)) {
+                    if (!(entity instanceof LivingEntity living) || entity.equals(p)) continue;
+                    Vector away = entity.getLocation().toVector().subtract(target.toVector());
+                    if (away.lengthSquared() < 0.01) away = p.getLocation().getDirection();
+                    living.setVelocity(away.normalize().multiply(1.25).setY(1.15));
+                    affected++;
+                }
+                world.spawnParticle(Particle.CLOUD, target, 90, 3.0, 1.5, 3.0, .18);
+                world.spawnParticle(Particle.GUST_EMITTER, target, 1, 0, 0, 0, 0);
+                world.playSound(target, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.4f, .55f);
+                p.sendMessage("§bWind Orbital: đã hất văng " + affected + " thực thể.");
+            }
+            case "soul" -> {
+                World world = target.getWorld();
+                Player victim = world.getNearbyEntities(target, 12, 8, 12,
+                        entity -> entity instanceof Player other && !other.equals(p))
+                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                int count = Math.max(2, Math.min(12, plugin.getConfig().getInt("unstable.orbitals.soul-count", 6)));
+                List<UUID> spawned = new ArrayList<>();
+                for (int n = 0; n < count; n++) {
+                    double angle = Math.PI * 2.0 * n / count;
+                    Location at = target.clone().add(Math.cos(angle) * 2.5, 1, Math.sin(angle) * 2.5);
+                    if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(at)
+                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    Vex vex = world.spawn(at, Vex.class);
+                    if (victim != null) vex.setTarget(victim);
+                    spawned.add(vex.getUniqueId());
+                }
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(id -> {
+                    Entity entity = Bukkit.getEntity(id);
+                    if (entity != null && entity.isValid()) entity.remove();
+                }), 600L);
+                world.spawnParticle(Particle.SOUL_FIRE_FLAME, target, 80, 1.5, 1.0, 1.5, .04);
+                world.playSound(target, Sound.BLOCK_SOUL_SAND_VALLEY_SOUL_SAND_AMBIENT, 1.0f, .8f);
+            }
+            case "mob" -> {
+                World world = target.getWorld();
+                Player victim = world.getNearbyEntities(target, 14, 8, 14,
+                        entity -> entity instanceof Player other && !other.equals(p))
+                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                int count = Math.max(1, Math.min(3, plugin.getConfig().getInt("unstable.orbitals.warden-count", 2)));
+                List<UUID> spawned = new ArrayList<>();
+                for (int n = 0; n < count; n++) {
+                    Location at = target.clone().add(n - (count - 1) / 2.0, 0, 0);
+                    if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(at)
+                            || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
+                    Warden warden = world.spawn(at, Warden.class);
+                    if (victim != null) warden.setTarget(victim);
+                    spawned.add(warden.getUniqueId());
+                }
+                plugin.getServer().getScheduler().runTaskLater(plugin, () -> spawned.forEach(id -> {
+                    Entity entity = Bukkit.getEntity(id);
+                    if (entity != null && entity.isValid()) entity.remove();
+                }), 1200L);
+                world.spawnParticle(Particle.SCULK_SOUL, target, 60, 1.2, .8, 1.2, .05);
+            }
+            case "railgun" -> {
+                Vector direction = target.toVector().subtract(p.getEyeLocation().toVector());
+                if (direction.lengthSquared() < .01) direction = p.getLocation().getDirection();
+                Arrow arrow = target.getWorld().spawn(p.getEyeLocation().add(direction.clone().normalize().multiply(1.2)), Arrow.class);
+                arrow.setShooter(p);
+                arrow.setCritical(true);
+                arrow.setDamage(18.0);
+                arrow.setVelocity(direction.normalize().multiply(4.0));
+                target.getWorld().playSound(p.getLocation(), Sound.ITEM_TRIDENT_THROW, 1.0f, .65f);
+            }
+            case "mafia" -> {
+                Player victim = target.getWorld().getNearbyEntities(target, 5, 4, 5,
+                        entity -> entity instanceof Player other && !other.equals(p))
+                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                if (victim == null) { p.sendMessage("§cMafia Rod: không có mục tiêu người chơi gần điểm ngắm."); break; }
+                victim.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 100, 6));
+                victim.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 1));
+                victim.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 60, 0));
+                victim.setVelocity(new Vector(0, -.35, 0));
+                victim.getWorld().spawnParticle(Particle.SMOKE, victim.getLocation().add(0, 1, 0), 45, .7, .8, .7, .03);
+            }
+            case "portal_stasis" -> {
+                World world = target.getWorld();
+                world.spawnParticle(Particle.PORTAL, target, 100, 1.0, 1.5, 1.0, .08);
+                world.playSound(target, Sound.BLOCK_PORTAL_TRAVEL, 1.2f, .8f);
+                Player victim = world.getNearbyEntities(target, 5, 4, 5,
+                        entity -> entity instanceof Player other && !other.equals(p))
+                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                if (victim != null) {
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 80, 5));
+                    victim.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 60, 0));
+                }
+            }
             case "dog" -> {
                 World world = target.getWorld();
                 Player victim = world.getNearbyEntities(target, 12, 8, 12,
