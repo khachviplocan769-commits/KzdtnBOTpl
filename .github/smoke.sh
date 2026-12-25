@@ -51,3 +51,4 @@ cat log.txt
 ! grep -E 'Exception|Error occurred|Could not pass event|UnsupportedClassVersionError|NoSuchMethodError|NoClassDefFoundError' log.txt
 grep -q 'Bot đang hoạt động:' log.txt
 grep -q 'Menu selftest OK' log.txt
+grep -q 'Structure selftest OK' log.txt

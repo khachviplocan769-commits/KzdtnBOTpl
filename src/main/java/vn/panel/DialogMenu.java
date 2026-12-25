@@ -40,7 +40,7 @@ final class DialogMenu {
         ServerPanel.Cat.PLAYERS, ServerPanel.Cat.STAFF, ServerPanel.Cat.PLUGINS,
         ServerPanel.Cat.BOTS, ServerPanel.Cat.BOT_SETTINGS, ServerPanel.Cat.BOT_TEAMS, ServerPanel.Cat.ORBITALS,
         ServerPanel.Cat.HORNS,
-        ServerPanel.Cat.DIMENSIONS, ServerPanel.Cat.STRUCTURES
+        ServerPanel.Cat.STRUCTURES
     };
 
     private final ServerPanel plugin;
@@ -192,7 +192,7 @@ final class DialogMenu {
 
     private void run(Player player, ServerPanel.View view, ServerPanel.Row row) {
         boolean opensScreen = view.pick.equals("inv")
-            || view.cat == ServerPanel.Cat.STRUCTURES || view.cat == ServerPanel.Cat.DIMENSIONS;
+            || view.cat == ServerPanel.Cat.STRUCTURES;
         if (opensScreen) {
             player.closeDialog();
             screenOpened = true;
@@ -271,7 +271,6 @@ final class DialogMenu {
             case BOTS -> icon("items", "item/iron_helmet");
             case BOT_SETTINGS -> icon("items", "item/comparator");
             case BOT_TEAMS -> icon("items", "item/iron_chestplate");
-            case DIMENSIONS -> icon("items", "item/ender_eye");
             case STRUCTURES -> icon("blocks", "block/stone_bricks");
         };
     }

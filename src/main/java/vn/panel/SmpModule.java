@@ -50,6 +50,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 final class SmpModule implements Listener {
     private final ServerPanel plugin;
     private final BotModule bots;
+    final OrbitalModule orbital;
     private final File file;
     private final YamlConfiguration data;
     private final NamespacedKey itemKey;
@@ -82,6 +83,8 @@ final class SmpModule implements Listener {
     SmpModule(ServerPanel plugin, BotModule bots) {
         this.plugin = plugin;
         this.bots = bots;
+        orbital = new OrbitalModule(plugin);
+        plugin.getServer().getPluginManager().registerEvents(orbital, plugin);
         file = new File(plugin.getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
         itemKey = new NamespacedKey(plugin, "smp_item");
@@ -791,25 +794,8 @@ final class SmpModule implements Listener {
 
     private List<Vector> orbitalOffsets(String pattern) {
         List<Vector> offsets = new ArrayList<>();
-        if ("RINGS".equals(pattern)) {
-            int count = orbitalTntCount();
-            int rings = orbitalRingCount();
-            int pointsPerRing = (count + rings - 1) / rings;
-            for (int i = 0; i < count; i++) {
-                int ring = i % rings;
-                int point = i / rings;
-                double radius = 2.5 + ring * 0.36;
-                double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
-                offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
-            }
-            return offsets;
-        }
+        if ("RINGS".equals(pattern)) return orbital.rings(orbitalTntCount(), orbitalRingCount());
         switch (pattern) {
-            case "RINGS" -> {
-                addOrbitalRing(offsets, 2.5, 8);
-                addOrbitalRing(offsets, 5.0, 8);
-                addOrbitalRing(offsets, 7.5, 8);
-            }
             case "DOUBLE_RINGS" -> {
                 addOrbitalRing(offsets, 3.5, 12);
                 addOrbitalRing(offsets, 7.0, 12);
@@ -841,29 +827,6 @@ final class SmpModule implements Listener {
             double angle = Math.PI * 2.0 * i / points;
             offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
         }
-    }
-
-    private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
-        List<Vector> offsets = orbitalOffsets(pattern);
-        int perTick = orbitalSpawnPerTick();
-        new org.bukkit.scheduler.BukkitRunnable() {
-            private int index;
-            @Override
-            public void run() {
-                int spawnedThisTick = 0;
-                while (index < offsets.size() && spawnedThisTick < perTick) {
-                    Vector offset = offsets.get(index++);
-                    Location at = target.clone().add(offset).add(0, height, 0);
-                    if (!at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
-                    TNTPrimed tnt = (TNTPrimed) at.getWorld().spawnEntity(at, EntityType.TNT);
-                    tnt.setFuseTicks(fuse + (index / perTick) * 2);
-                    tnt.setYield(yield);
-                    tnt.setSource(player);
-                    spawnedThisTick++;
-                }
-                if (index >= offsets.size()) cancel();
-            }
-        }.runTaskTimer(plugin, 1L, 1L);
     }
 
     private void useMinecartCannon(Player player) {
@@ -965,40 +928,6 @@ final class SmpModule implements Listener {
         }
     }
 
-    private void spawnOrbitalStab(Player player, Location target) {
-        World world = target.getWorld();
-        if (world == null) return;
-        int depth = Math.min(48, Math.max(24, orbitalRingCount() * 2));
-        int perTick = Math.max(1, Math.min(20, orbitalSpawnPerTick()));
-        List<Location> column = new ArrayList<>(depth * 5);
-        for (int y = 0; y < depth; y++) {
-            int levelY = 28 - y;
-            column.add(target.clone().add(0, levelY, 0));
-            if (y % 3 == 0) {
-                column.add(target.clone().add(1, levelY, 0));
-                column.add(target.clone().add(-1, levelY, 0));
-                column.add(target.clone().add(0, levelY, 1));
-                column.add(target.clone().add(0, levelY, -1));
-            }
-        }
-        new org.bukkit.scheduler.BukkitRunnable() {
-            private int index;
-            @Override public void run() {
-                int spawned = 0;
-                while (index < column.size() && spawned < perTick) {
-                    Location at = column.get(index++);
-                    if (at.getY() < world.getMinHeight() || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) continue;
-                    TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
-                    tnt.setFuseTicks(45 + index / perTick);
-                    tnt.setYield(4.0f);
-                    tnt.setSource(player);
-                    spawned++;
-                }
-                if (index >= column.size()) cancel();
-            }
-        }.runTaskTimer(plugin, 1L, 1L);
-    }
-
     private void spawnOrbitalWither(Player player, Location target) {
         World world = target.getWorld();
         if (world == null) return;
@@ -1019,13 +948,10 @@ final class SmpModule implements Listener {
     }
 
     private void useCannon(Player p, String type) {
-        Block targetBlock = p.getTargetBlockExact(96);
-        Location target = targetBlock == null
-            ? p.getEyeLocation().add(p.getEyeLocation().getDirection().multiply(32))
-            : targetBlock.getLocation().add(0.5, 1.0, 0.5);
+        Location target = orbital.target(p);
         switch (type.toLowerCase(Locale.ROOT)) {
-            case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 24, 50, 4.0f);
-            case "stab" -> spawnOrbitalStab(p, target);
+            case "nuke" -> orbital.nuke(p, target, orbitalOffsets(orbitalPattern("nuke")), orbitalSpawnPerTick());
+            case "stab" -> orbital.stab(p, target);
             case "wither" -> spawnOrbitalWither(p, target);
             case "dog" -> {
                 Player victim = p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance)

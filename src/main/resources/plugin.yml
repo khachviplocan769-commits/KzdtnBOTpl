@@ -5,7 +5,7 @@ api-version: '1.21'
 commands:
   panel:
     description: Mở menu quản trị
-    usage: /panel [search <từ khóa>|clear]
+    usage: /panel [search <từ khóa>|clear|pos1|pos2|save <tên>|paste <tên>|undo]
     aliases: [sp]
     permission: panel.admin
   team:

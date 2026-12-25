@@ -68,7 +68,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         BOTS("Bots", "item/player_head"),
         BOT_SETTINGS("Bot Settings", "item/comparator"),
         BOT_TEAMS("Team Bots", "item/shield"),
-        DIMENSIONS("Dimensions", "item/ender_eye"), STRUCTURES("Structures", "item/stone_bricks"),
+        STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
         PLUGINS("SMP Modes", "item/nether_star");
@@ -214,6 +214,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID, Material> projectileWeapons = new HashMap<>();
     private BotModule bots;
     private SmpModule smp;
+    private StructureModule structures;
 
     @Override
     public void onEnable() {
@@ -257,6 +258,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         registerCustomRecipes();
         saveConfig();
         smp = new SmpModule(this, bots);
+        structures = new StructureModule(this);
         smp.registerTrimRecipes();
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -509,12 +511,34 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (sub.equals("selftest") && !(sender instanceof Player)) {
             Player any = getServer().getOnlinePlayers().stream().findFirst().orElse(null);
             if (any == null) sender.sendMessage("Cần ít nhất một người chơi để thử menu.");
-            else { menu.selfTest(any); sender.sendMessage("Menu selftest OK"); }
+            else {
+                menu.selfTest(any);
+                sender.sendMessage("Menu selftest OK");
+                try {
+                    structures.selfTest(any.getWorld());
+                    sender.sendMessage("Structure selftest OK");
+                } catch (java.io.IOException ex) {
+                    throw new java.io.UncheckedIOException(ex);
+                }
+            }
             return true;
         }
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Lệnh này chỉ dùng trong game.");
             return true;
+        }
+        String rest = args.length > 1 ? args[1] : "";
+        switch (sub) {
+            case "pos1" -> { structure(player, () -> structures.mark(player, true)); return true; }
+            case "pos2" -> { structure(player, () -> structures.mark(player, false)); return true; }
+            case "save" -> { structure(player, () -> structures.save(player, rest)); return true; }
+            case "undo" -> { structure(player, () -> structures.undo()); return true; }
+            case "paste" -> {
+                java.io.File file = structures.file(rest);
+                structure(player, () -> file == null ? "Không thấy file công trình: " + rest : structures.paste(player, file));
+                return true;
+            }
+            default -> { }
         }
         View view = views.computeIfAbsent(player.getUniqueId(), k -> new View());
         if (sub.equals("search") && args.length > 1) {
@@ -742,10 +766,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 () -> p.sendMessage(text("TNT mỗi tick: " + smp.cycleOrbitalSpawnPerTick(), ACCENT))));
             list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"), "Đổi kiểu Rings / Double Rings / Flower / Original / Even.",
                 () -> p.sendMessage(text("Orbital Nuke: " + smp.cycleOrbitalPattern("nuke"), ACCENT))));
-            list.add(row("Đội hình Stab: " + smp.orbitalPattern("stab"), "Đổi kiểu đội hình TNT.",
-                () -> p.sendMessage(text("Orbital Stab: " + smp.cycleOrbitalPattern("stab"), ACCENT))));
+            list.add(row("Hoàn tác hố nổ", "Dựng lại hố của đợt Nuke/Stab gần nhất.", () -> {
+                if (!p.hasPermission("panel.admin")) return;
+                int restored = smp.orbital.undo();
+                p.sendMessage(text(restored == 0 ? "Không có hố nào để hoàn tác." : "Đã khôi phục " + restored + " khối.", ACCENT));
+            }));
             list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke", "Cần câu gọi mưa TNT."));
-            list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu gọi loạt TNT từ trên cao."));
+            list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu khoan thẳng xuống đáy, obsidian chặn."));
             list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Bắn Wither Skull."));
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "Triệu hồi bầy sói."));
             return list;
@@ -762,12 +789,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             for (String key : List.of("shape","radius","spacing","horn"))
                 list.add(row("Formation · " + key + ": " + bots.formationSetting(key), "Nhấn để chuyển cấu hình.",
                     () -> p.sendMessage(text(key + ": " + bots.cycleFormationSetting(key), ACCENT))));
-            return list;
-        }
-        if (v.cat == Cat.DIMENSIONS) {
-            list.add(structureRow(p, "Overworld", Material.GRASS_BLOCK, "Chiều không gian chính.", "Thế giới bề mặt Minecraft."));
-            list.add(structureRow(p, "Nether", Material.NETHERRACK, "Chiều không gian Nether.", "Vùng đất Nether."));
-            list.add(structureRow(p, "The End", Material.END_STONE, "Chiều không gian The End.", "Quần đảo End."));
             return list;
         }
         if (v.cat == Cat.BOT_SETTINGS) {
@@ -795,11 +816,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.STRUCTURES) {
-            list.add(structureRow(p, "2v1000", Material.IRON_SWORD, "Sự kiện chiến đấu 2 người đối đầu đội quân 1.000 người của LAW.", "Chiến trường Unstable SMP."));
-            list.add(structureRow(p, "Chợ đen", Material.EMERALD, "Khu giao dịch ngầm.", "Địa điểm trong lore Unstable SMP."));
-            list.add(structureRow(p, "Làng cầu", Material.OAK_PLANKS, "Địa điểm Bridge Village.", "Khu làng trong thế giới SMP."));
-            list.add(structureRow(p, "Spawn Cindercrest", Material.LAVA_BUCKET, "Khu Spawn Cindercrest.", "Khu vực có bẫy dung nham."));
-            list.add(structureRow(p, "Văn minh Nether", Material.NETHERRACK, "Nền văn minh Nether.", "Lực lượng sinh sống tại Nether."));
+            list.add(row("Hoàn tác lần dán", "Trả vùng vừa dán về như cũ.", () -> structure(p, () -> structures.undo())));
+            list.add(row("Đặt điểm 1", "Góc thứ nhất: khối đang nhìn.", () -> structure(p, () -> structures.mark(p, true))));
+            list.add(row("Đặt điểm 2", "Góc đối diện: khối đang nhìn.", () -> structure(p, () -> structures.mark(p, false))));
+            list.add(row("Lưu vùng đã chọn", "Lưu thành file .nbt để dán lại.", () -> structure(p, () -> structures.save(p, ""))));
+            for (java.io.File file : structures.files())
+                list.add(row("Dán: " + file.getName(), "Dán ngay trước mặt bạn.", () -> structure(p, () -> structures.paste(p, file))));
+            if (structures.files().isEmpty())
+                list.add(row("Chưa có file công trình", "Chép .nbt / .schem vào plugins/KzdtnBOTpl/structures", () -> { }));
             return list;
         }
         for (Feature f : Feature.values()) if (f.cat == v.cat) list.add(toggleRow(f));
@@ -823,12 +847,13 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }, null);
     }
 
-    private Row structureRow(Player player, String name, Material material, String... pages) {
-        return new Row(Component.text(name, NamedTextColor.WHITE), pages[0], () -> {
-            Component[] bookPages = Arrays.stream(pages).map(Component::text).toArray(Component[]::new);
-            player.openBook(net.kyori.adventure.inventory.Book.book(Component.text(name, ACCENT),
-                Component.text("KzdtnBOTpl"), bookPages));
-        }, null);
+    /** Dán, lưu và hoàn tác ghi đè thế giới nên chỉ dành cho quản trị. */
+    private void structure(Player player, java.util.function.Supplier<String> action) {
+        if (!player.hasPermission("panel.admin")) {
+            player.sendMessage(text("Bạn không có quyền dùng Structures.", NamedTextColor.RED));
+            return;
+        }
+        player.sendMessage(text(action.get(), ACCENT));
     }
 
     private void useOn(Player admin, Player target, String mode) {

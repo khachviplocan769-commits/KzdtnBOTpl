@@ -49,6 +49,10 @@ bot:
   reactionTicks: -1
   critPercent: -1
 
+# Dán công trình: đặt file .nbt hoặc .schem vào plugins/KzdtnBOTpl/structures
+structures:
+  max-blocks: 500000
+
 # Cấu hình kỹ năng Unstable SMP
 unstable:
   orbitals:
@@ -57,9 +61,15 @@ unstable:
     ring-count: 20
     # Số TNT tạo mỗi tick; giảm giá trị này nếu server yếu.
     spawn-per-tick: 40
+    # Khoảng cách giữa các vòng (kiểu RINGS), độ cao thả TNT, độ trễ trước khi bắn,
+    # tầm nhắm tối đa và sức nổ (TNT thường là 4).
+    ring-spacing: 1.5
+    height: 50
+    delay-ticks: 10
+    range: 200
+    power: 4.0
     patterns:
       nuke: RINGS
-      stab: ORIGINAL
   rods:
     # Rain Rod mặc định tạo mưa trong 10 phút.
     rain-duration-seconds: 600
