@@ -52,7 +52,8 @@ unstable:
   orbitals:
     # Orbital Rings mặc định 500 TNT, có thể chỉnh từ 100 đến 1.000 trong Panel.
     tnt-count: 500
-    ring-count: 20
+    ring-count: 10
+    dog-count: 50
     # Số TNT tạo mỗi tick; giảm giá trị này nếu server yếu.
     spawn-per-tick: 40
     patterns:
