@@ -154,3 +154,15 @@ Khi báo lỗi, vui lòng gửi:
 <p align="center">
   <strong>⚙️ KzdtnBOTpl — Tùy chỉnh server theo cách của bạn!</strong>
 </p>
+
+
+## Orbital system
+
+The in-game Dialog panel includes the Orbital category. Current items include:
+
+- Orbital Nuke and Stab with configurable TNT count, formation, ring count and spawn budget.
+- Wither, Dog, Null Pearl, Portal TNT, Wind Charge, Soul Keeper, Mob/Warden, Rail Gun, Mafia Rod and Portal Stasis.
+- Stasis Rod stores a safe return location; Null Horn and Null Totem summon the Null army.
+- TNT spawning is tick-budgeted, concurrent TNT barrages are capped, temporary Vex/Warden summons are cleaned up, and Null army spawning uses the shared 200-bot server limit.
+
+Orbital Nuke TNT count is configurable from 100 to 1,000. Soul Keeper and Warden counts can be adjusted from the Orbital panel.
