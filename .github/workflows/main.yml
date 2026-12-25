@@ -1,5 +1,0 @@
-- name: Gọi DeepSeek
-  env:
-    DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-  run: |
-    python your_script.py
