@@ -166,3 +166,5 @@ The in-game Dialog panel includes the Orbital category. Current items include:
 - TNT spawning is tick-budgeted, concurrent TNT barrages are capped, temporary Vex/Warden summons are cleaned up, and Null army spawning uses the shared 200-bot server limit.
 
 Orbital Nuke TNT count is configurable from 100 to 1,000. Soul Keeper and Warden counts can be adjusted from the Orbital panel.
+
+- Farlands Orbital Cannon and Pearl Orbital TNT presets; Stasis Totem returns to a previously stored Stasis Rod anchor.
