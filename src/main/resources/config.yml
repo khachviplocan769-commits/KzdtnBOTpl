@@ -58,6 +58,8 @@ unstable:
     patterns:
       nuke: RINGS
       stab: ORIGINAL
+    soul-count: 6
+    warden-count: 2
   rods:
     # Rain Rod mặc định tạo mưa trong 10 phút.
     rain-duration-seconds: 600
