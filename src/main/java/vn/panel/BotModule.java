@@ -1237,7 +1237,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
         if (bot.draw > 0) { mob.clearActiveItem(); bot.draw = 0; }
-        hold(mob, bot.sword);
+        // Shield counter: đổi sang rìu khi người chơi mục tiêu đang thực sự giơ khiên.
+        // Khi mục tiêu hạ khiên, bot tự quay lại kiếm đã cấu hình.
+        Material counterAxe = enemy instanceof Player shieldUser && shieldUser.isBlocking()
+                ? bestAvailableAxe(mob) : null;
+        hold(mob, counterAxe == null ? bot.sword : counterAxe);
 
         double range = number("attackRange", 3.0);
         if (random.nextInt(15) == 0) bot.strafe = -bot.strafe;
@@ -1334,6 +1338,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private void addBestSpear(Player player) {
         Material spear = bestSpear();
         if (spear != null) player.getInventory().addItem(new ItemStack(spear));
+    }
+
+    private Material bestAvailableAxe(Player player) {
+        for (Material axe : List.of(Material.NETHERITE_AXE, Material.DIAMOND_AXE, Material.IRON_AXE,
+                Material.STONE_AXE, Material.GOLDEN_AXE, Material.WOODEN_AXE)) {
+            if (player.getInventory().contains(axe)) return axe;
+        }
+        return null;
     }
 
     private boolean hasTechnique(Bot bot, Technique technique) { return bot.techniques.contains(technique); }
