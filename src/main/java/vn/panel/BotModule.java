@@ -159,6 +159,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private boolean movementFrozen = false;
     private UUID bossPlayer;
     private UUID bossTarget;
+    // Mục tiêu riêng của từng đội: cả một đội khác, hoặc một người chơi.
+    private final Map<Team, Team> teamEnemies = new HashMap<>();
+    private final Map<Team, UUID> teamPrey = new HashMap<>();
     private boolean protectBoss = true;
     // không có = bình thường, true = mặc giáp, false = cởi giáp và tàng hình
     private final Map<Team, Boolean> hornState = new HashMap<>();
@@ -198,7 +201,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     void summonNetherArmy(Player owner) { summonNetherArmy(owner, 3); }
 
-    private static final List<String> FORMATION_SHAPES = List.of("CIRCLE", "TRIANGLE", "RECTANGLE", "WALL", "ARROW", "STAR");
+    private static final List<String> FORMATION_SHAPES = List.of("CIRCLE", "SEMICIRCLE", "TRIANGLE", "RECTANGLE", "SQUARE", "DIAMOND",
+            "WALL", "COLUMN", "ARROW", "STAR");
 
     String formationSetting(String key) {
         String path = "bot.formation." + key;
@@ -245,7 +249,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     void gatherTeam(Player caller) {
         Team team = teamOf(caller);
         if (team == null) team = settings.computeIfAbsent(caller.getUniqueId(), ignored -> new Settings(plugin)).botTeam;
-        final Team selectedTeam = team;
+        gatherTeam(caller, team);
+    }
+
+    private void gatherTeam(Player caller, Team selectedTeam) {
         List<Bot> members = bots.values().stream()
             .filter(bot -> bot.team == selectedTeam && bot.mob.isValid() && !bot.mob.isDead()
                 && bot.mob.getWorld().equals(caller.getWorld())
@@ -287,7 +294,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.lookTarget = null;
         }
         caller.sendActionBar(text("Đội " + selectedTeam.name + " đang tập hợp: " + shape + " · " + members.size() + " bot",
-            team.text));
+            selectedTeam.text));
     }
 
     private Vector formationOffset(String shape, int index, int count, double radius, double spacing) {
@@ -306,6 +313,25 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 z = (index / columns - (rows - 1) / 2.0) * spacing;
             }
             case "WALL" -> x = (index - (count - 1) / 2.0) * spacing;
+            case "COLUMN" -> z = -index * spacing;
+            case "SEMICIRCLE" -> {
+                double r = Math.max(radius, (count - 1) * spacing / Math.PI);
+                double angle = count <= 1 ? Math.PI / 2 : Math.PI * index / (count - 1);
+                x = Math.cos(angle) * r;
+                z = Math.sin(angle) * r;
+            }
+            case "SQUARE", "DIAMOND" -> {
+                double side = Math.max(radius * 1.4, count * spacing / 4.0);
+                double along = 4.0 * index / Math.max(1, count);
+                int edge = (int) along;
+                double t = (along - edge - 0.5) * side, half = side / 2;
+                double px = switch (edge) { case 0 -> t; case 1 -> half; case 2 -> -t; default -> -half; };
+                double pz = switch (edge) { case 0 -> -half; case 1 -> t; case 2 -> half; default -> -t; };
+                if (shape.equals("DIAMOND")) {
+                    x = (px - pz) / Math.sqrt(2);
+                    z = (px + pz) / Math.sqrt(2);
+                } else { x = px; z = pz; }
+            }
             case "ARROW" -> {
                 if (index == 0) z = -radius;
                 else {
@@ -328,8 +354,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             default -> {
                 double angle = -Math.PI / 2 + Math.PI * 2 * index / Math.max(1, count);
-                x = Math.cos(angle) * radius;
-                z = Math.sin(angle) * radius;
+                double r = Math.max(radius, count * spacing / (Math.PI * 2));
+                x = Math.cos(angle) * r;
+                z = Math.sin(angle) * r;
             }
         }
         return new Vector(x, 0, z);
@@ -767,6 +794,91 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int i = all.indexOf(current);
         return all.get((i + 1 + all.size()) % all.size());
     }
+    private void setTeam(Bot bot, Team team) {
+        bot.team = team;
+        bot.formationTarget = null;
+        bot.seen = 0;
+        bot.revenge = null;
+        bot.mob.playerListName(text(bot.mob.getName(), team.text));
+        ItemStack chest = bot.mob.getEquipment().getChestplate();
+        if (chest != null && chest.getType() == Material.LEATHER_CHESTPLATE) {
+            LeatherArmorMeta dye = (LeatherArmorMeta) chest.getItemMeta();
+            dye.setColor(team.dye);
+            chest.setItemMeta(dye);
+            bot.mob.getEquipment().setChestplate(chest);
+        }
+    }
+
+    /** Chia đều bot của người gọi (không có thì tất cả bot) vào các phe đầu danh sách. */
+    private String splitTeams(CommandSender sender, int sides) {
+        List<Bot> pool = new ArrayList<>(bots.values());
+        if (sender instanceof Player p && pool.stream().anyMatch(bot -> p.getUniqueId().equals(bot.owner)))
+            pool.removeIf(bot -> !p.getUniqueId().equals(bot.owner));
+        if (pool.isEmpty()) return "Chưa có bot nào để chia phe.";
+        List<Team> all = new ArrayList<>(teamRegistry.values());
+        int count = Math.max(2, Math.min(sides, all.size()));
+        Collections.shuffle(pool, random);
+        for (int i = 0; i < pool.size(); i++) setTeam(pool.get(i), all.get(i % count));
+        return "Đã chia " + pool.size() + " bot thành " + count + " phe: "
+            + String.join(", ", all.subList(0, count).stream().map(t -> t.name).toList());
+    }
+
+    private void setTeamTarget(Team team, Team enemy, UUID prey) {
+        if (enemy == null) teamEnemies.remove(team); else teamEnemies.put(team, enemy);
+        if (prey == null) teamPrey.remove(team); else teamPrey.put(team, prey);
+        for (Bot bot : bots.values()) if (bot.team == team) {
+            bot.formationTarget = null;
+            bot.followTarget = null;
+            bot.moveTarget = null;
+            bot.seen = 0;
+        }
+    }
+
+    private String teamTargetName(Team team) {
+        Team enemy = teamEnemies.get(team);
+        if (enemy != null && teamRegistry.containsValue(enemy)) return "đội " + enemy.name;
+        Player prey = teamPrey.containsKey(team) ? getServer().getPlayer(teamPrey.get(team)) : null;
+        return prey == null ? "Không có" : prey.getName();
+    }
+
+    // Vòng: không có -> từng đội khác -> từng người chơi ngoài đội -> không có.
+    private void cycleTeamTarget(Team team) {
+        List<Object> choices = new ArrayList<>();
+        choices.add(null);
+        teamRegistry.values().stream().filter(t -> t != team).forEach(choices::add);
+        getServer().getOnlinePlayers().stream()
+            .filter(p -> !FakeBot.is(p) && teams.get(p.getUniqueId()) != team)
+            .forEach(p -> choices.add(p.getUniqueId()));
+        Object current = teamEnemies.containsKey(team) ? teamEnemies.get(team) : teamPrey.get(team);
+        Object next = choices.get((choices.indexOf(current) + 1) % choices.size());
+        setTeamTarget(team, next instanceof Team t ? t : null, next instanceof UUID id ? id : null);
+    }
+
+    private LivingEntity findTeamTarget(Bot bot) {
+        Team enemy = teamEnemies.get(bot.team);
+        UUID prey = teamPrey.get(bot.team);
+        if (enemy == null && prey == null) return null;
+        List<LivingEntity> candidates = new ArrayList<>();
+        if (prey != null) {
+            Player player = getServer().getPlayer(prey);
+            if (player != null && teamOf(player) != bot.team) candidates.add(player);
+        } else if (enemy != bot.team) {
+            for (Bot other : bots.values()) if (other.team == enemy) candidates.add(other.mob);
+            for (Player player : getServer().getOnlinePlayers())
+                if (!FakeBot.is(player) && teams.get(player.getUniqueId()) == enemy) candidates.add(player);
+        }
+        LivingEntity best = null;
+        double bestDist = 64 * 64;
+        for (LivingEntity e : candidates) {
+            if (e.isDead() || !e.getWorld().equals(bot.mob.getWorld())) continue;
+            if (e instanceof Player p && setting("ignoreCreative") && (p.getGameMode() == GameMode.CREATIVE
+                    || p.getGameMode() == GameMode.SPECTATOR)) continue;
+            double d = e.getLocation().distanceSquared(bot.mob.getLocation());
+            if (d < bestDist) { bestDist = d; best = e; }
+        }
+        return best;
+    }
+
     private boolean handleTeamCommand(CommandSender sender, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("list")) {
             sender.sendMessage("§6Teams: §e" + String.join(", ", teamRegistry.keySet())); return true;
@@ -821,6 +933,44 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 p.sendMessage(joining ? "§aBạn đã vào đội §e" + target.name : "§7Bạn đã rời đội.");
             }
             saveTeamData(); return true;
+        }
+        if (action.equals("split")) {
+            int sides = 2;
+            if (args.length == 2) try { sides = Integer.parseInt(args[1]); }
+            catch (NumberFormatException ex) { return false; }
+            sender.sendMessage("§a" + splitTeams(sender, sides)); return true;
+        }
+        if (action.equals("target")) {
+            if (args.length != 3) { sender.sendMessage("§e/kz team target <đội> <đội khác|người chơi|none>"); return true; }
+            Team team = getTeam(args[1]);
+            if (team == null) { sender.sendMessage("§cKhông tìm thấy đội."); return true; }
+            Team enemy = getTeam(args[2]);
+            Player prey = enemy == null ? getServer().getPlayerExact(args[2]) : null;
+            if (enemy == team || (enemy == null && prey == null && !args[2].equalsIgnoreCase("none"))) {
+                sender.sendMessage("§cMục tiêu không hợp lệ."); return true;
+            }
+            setTeamTarget(team, enemy, prey == null ? null : prey.getUniqueId());
+            sender.sendMessage("§aMục tiêu của đội " + team.name + ": " + teamTargetName(team)); return true;
+        }
+        if (action.equals("gather")) {
+            if (!(sender instanceof Player p)) return false;
+            if (args.length == 1) { gatherTeam(p); return true; }
+            Team team = getTeam(args[1]);
+            if (team == null) sender.sendMessage("§cKhông tìm thấy đội."); else gatherTeam(p, team);
+            return true;
+        }
+        if (action.equals("formation")) {
+            if (args.length == 3) {
+                String key = args[1].toLowerCase(Locale.ROOT), value = args[2].toUpperCase(Locale.ROOT);
+                if (key.equals("shape") && FORMATION_SHAPES.contains(value)) plugin.getConfig().set("bot.formation.shape", value);
+                else if (key.equals("radius") || key.equals("spacing")) {
+                    try { plugin.getConfig().set("bot.formation." + key, Double.parseDouble(value)); }
+                    catch (NumberFormatException ex) { return false; }
+                } else { sender.sendMessage("§eshape: " + String.join(", ", FORMATION_SHAPES) + " | radius 2-24 | spacing 1-6"); return true; }
+                plugin.saveConfig();
+            }
+            sender.sendMessage("§aĐội hình " + formationSetting("shape") + " · bán kính " + formationSetting("radius")
+                + " · khoảng cách " + formationSetting("spacing")); return true;
         }
         Team chosen = getTeam(args[0]);
         if (chosen == null) { sender.sendMessage("§cĐội/lệnh không tồn tại. Dùng /kz team list."); return true; }
@@ -966,6 +1116,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 && (bot.owner == null || !commandedTarget.getUniqueId().equals(bot.owner))
                 && !(setting("ignoreCreative") && (commandedTarget.getGameMode() == GameMode.CREATIVE
                     || commandedTarget.getGameMode() == GameMode.SPECTATOR))) return commandedTarget;
+        LivingEntity teamTarget = findTeamTarget(bot);
+        if (teamTarget != null) return teamTarget;
         LivingEntity best = null;
         double bestDist = 32 * 32;
         List<LivingEntity> candidates = nearbyEntitySnapshots.computeIfAbsent(
@@ -2161,6 +2313,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
             sender.sendMessage("§e/kz boss set <player>|clear|target <player>|stop|protect on|off");
+            sender.sendMessage("§e/kz team split <số phe> | target <đội> <đội|người|none> | gather [đội] | formation <shape|radius|spacing> <giá trị>");
             sender.sendMessage("§e/kz namepool list|add <name>|remove <name>|clear");
             sender.sendMessage("§e/kz modes: bật/tắt mace|spear|cart|ely trong settings chung");
             sender.sendMessage("§e/kz pvptech list");
@@ -2548,7 +2701,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {
-                case "team" -> args.length == 2 ? new ArrayList<>(List.of("list", "create", "delete", "deleteall", "join", "leave")) {{ addAll(teamRegistry.keySet()); }}
+                case "team" -> args.length == 2 ? new ArrayList<>(List.of("list", "create", "delete", "deleteall", "join", "leave", "split", "target", "gather", "formation")) {{ addAll(teamRegistry.keySet()); }}
                         : args.length == 3 && args[1].equalsIgnoreCase("delete") ? new ArrayList<>(teamRegistry.keySet())
                         : args.length == 3 && args[1].equalsIgnoreCase("join") ? new ArrayList<>(teamRegistry.keySet())
                         : Collections.emptyList();
@@ -2611,7 +2764,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Team mine = teamOf(p);
         Player boss = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
         Player target = bossTarget == null ? null : getServer().getPlayer(bossTarget);
-        return List.of(
+        List<Entry> list = new ArrayList<>(List.of(
             new Entry("Đội bot: " + s.botTeam, "Đổi đội mặc định cho bot bạn triệu hồi", () -> s.botTeam = nextTeam(s.botTeam)),
             new Entry("Đội của bạn: " + (mine == null ? "none" : mine.name), "Chuyển sang đội tiếp theo", () -> {
                 teams.put(p.getUniqueId(), nextTeam(mine)); saveTeamData();
@@ -2648,7 +2801,29 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 bossPlayer = null; bossTarget = null;
                 bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; });
             })
-        );
+        ));
+        List<Entry> tactics = new ArrayList<>();
+        for (int sides = 2; sides <= 4; sides++) {
+            int count = sides;
+            tactics.add(new Entry("Chia " + count + " phe", "Chia đều bot của bạn vào " + count + " đội",
+                () -> p.sendMessage(text(splitTeams(p, count), NamedTextColor.GREEN))));
+        }
+        tactics.add(new Entry("Mục tiêu đội " + s.botTeam + ": " + teamTargetName(s.botTeam), "Chọn đội hoặc người chơi để tấn công",
+            () -> cycleTeamTarget(s.botTeam)));
+        tactics.add(new Entry("Tập hợp / giải tán đội " + s.botTeam, "Bot xếp đội hình quanh bạn, bấm lại để giải tán",
+            () -> gatherTeam(p, s.botTeam)));
+        for (String key : List.of("shape", "radius", "spacing")) {
+            String label = switch (key) { case "shape" -> "Đội hình"; case "radius" -> "Bán kính"; default -> "Khoảng cách"; };
+            tactics.add(new Entry(label + ": " + formationSetting(key), "Bấm để đổi", () -> cycleFormationSetting(key)));
+        }
+        tactics.add(new Entry("Kèn tập hợp: " + formationSetting("horn"), "Đổi giữa Formation Horn và Goat Horn thường",
+            () -> cycleFormationSetting("horn")));
+        tactics.add(new Entry("Lấy kèn tập hợp", "Formation Horn cần bật Horn trong panel", () -> {
+            if (useGoatHornForFormation()) p.getInventory().addItem(new ItemStack(Material.GOAT_HORN));
+            else ((ServerPanel) plugin).giveFormationHorn(p);
+        }));
+        list.addAll(1, tactics);
+        return list;
     }
 
     String teamName(Player p) { Team t = teamOf(p); return t == null ? "none" : t.name; }

@@ -285,6 +285,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (bots != null) bots.disable();
     }
 
+    void giveFormationHorn(Player p) { p.getInventory().addItem(smp.createItem("formation_horn")); }
+
     boolean on(Feature f) {
         String path = "features." + f.name() + ".on";
         if (getConfig().contains(path)) return getConfig().getBoolean(path);
