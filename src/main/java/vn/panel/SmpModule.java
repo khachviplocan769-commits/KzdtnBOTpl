@@ -284,6 +284,7 @@ final class SmpModule implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         abilityCooldowns.remove(e.getPlayer().getUniqueId());
         orbitalCasts.remove(e.getPlayer().getUniqueId());
+        stasisAnchors.remove(e.getPlayer().getUniqueId());
         locationHistory.remove(e.getPlayer().getUniqueId());
     }
 
