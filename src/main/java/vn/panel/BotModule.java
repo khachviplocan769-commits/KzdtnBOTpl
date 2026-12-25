@@ -1137,6 +1137,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 return;
             } else {
                 Location waypoint = navigationWaypoint(bot, destination);
+                if (mob.getLocation().distanceSquared(waypoint) <= 0.25) {
+                    bot.fake.input(0, 0, mob.isInWater(), false);
+                    return;
+                }
                 faceLocation(bot, waypoint);
                 walk(bot, 1f, 0f, mob.isInWater() || bot.fake.bumped(), true);
                 return;
@@ -1653,7 +1657,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         NavNode firstStep = pathEnd;
         while (firstStep.parent() != null && firstStep.parent() != root) firstStep = firstStep.parent();
         if (firstStep == root || firstStep.pos().equals(start)) {
-            bot.navWaypoint = goal.clone();
+            // Không có ô an toàn để tiến: đứng lại thay vì lao thẳng vào tường/vực.
+            bot.navWaypoint = current.clone();
         } else {
             NavPos p = firstStep.pos();
             bot.navWaypoint = new Location(current.getWorld(), p.x() + 0.5, p.y(), p.z() + 0.5);
