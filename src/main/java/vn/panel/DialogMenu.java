@@ -26,8 +26,8 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * Menu kiểu bảng điều khiển bằng Dialog API (không rương, không resource pack).
- * Lưới 5 cột: thanh bên | tên chức năng | sao | cài đặt | công tắc.
+ * Menu kiểu bảng điều khiển bằng Dialog API (không rương).
+ * Có resource pack thì dùng panel dạng ảnh ({@link PanelLayout}); không thì lưới nút 5 cột.
  */
 final class DialogMenu {
     private static final int SIDE = 96, MAIN = 236, SMALL = 20, TOGGLE = 46;
@@ -46,10 +46,103 @@ final class DialogMenu {
     private final ServerPanel plugin;
     private boolean screenOpened; // chỉ dùng trên luồng chính
 
-    DialogMenu(ServerPanel plugin) { this.plugin = plugin; }
+    final PackMenu pack;
+
+    DialogMenu(ServerPanel plugin) {
+        this.plugin = plugin;
+        pack = new PackMenu(plugin);
+    }
 
     void show(Player player, ServerPanel.View view) {
-        player.showDialog(build(player, view));
+        if (!pack.ready(player)) {
+            player.showDialog(build(player, view));
+            return;
+        }
+        List<Runnable> actions = new ArrayList<>();
+        PanelLayout.Page page = page(player, view, actions);
+        pack.show(player, page, actions, accent().value(), selectedColor());
+    }
+
+    private int selectedColor() {
+        return accent().value() == 0x9D7CFF ? 0x272143 : 0x2E2816;
+    }
+
+    private PanelLayout.Page page(Player player, ServerPanel.View view, List<Runnable> actions) {
+        List<ServerPanel.Row> rows = plugin.rows(player, view);
+        int pages = Math.max(1, (rows.size() + PanelLayout.ROWS - 1) / PanelLayout.ROWS);
+        view.page = Math.max(0, Math.min(view.page, pages - 1));
+        Set<String> favorites = plugin.favorites(player);
+
+        List<PanelLayout.Nav> nav = new ArrayList<>();
+        for (ServerPanel.Cat cat : NAV) {
+            int count = (int) Arrays.stream(ServerPanel.Feature.values()).filter(f -> f.cat == cat).count();
+            nav.add(new PanelLayout.Nav(iconName(cat), cat == ServerPanel.Cat.PLUGINS ? "SMP" : cat.title, count,
+                cat == view.cat && view.search.isEmpty(), act(actions, player, view, () -> go(view, cat))));
+        }
+
+        List<PanelLayout.Item> items = new ArrayList<>();
+        for (int i = view.page * PanelLayout.ROWS; i < rows.size() && items.size() < PanelLayout.ROWS; i++) {
+            ServerPanel.Row row = rows.get(i);
+            ServerPanel.Feature feature = row.feature();
+            String name = PlainTextComponentSerializer.plainText().serialize(row.name());
+            if (feature == null) {
+                items.add(new PanelLayout.Item(view.pick.isEmpty() ? iconName(view.cat) : "players", name, row.info(),
+                    act(actions, player, view, () -> run(player, view, row)), row.info(), row.state(),
+                    null, null, null, null));
+                continue;
+            }
+            boolean cycles = feature.values != null && feature.values.length > 0;
+            items.add(new PanelLayout.Item(iconName(feature.cat), name, row.info(),
+                act(actions, player, view, () -> plugin.toggle(feature)), row.info(), plugin.on(feature),
+                favorites.contains(feature.name()),
+                act(actions, player, view, () -> plugin.toggleFavorite(player, feature)),
+                cycles ? act(actions, player, view, () -> plugin.cycleValue(feature)) : null,
+                cycles ? "Đang là " + plugin.value(feature) + " " + feature.unit + ". Bấm để đổi." : "Không có cài đặt"));
+        }
+
+        String title = !view.pick.isEmpty() ? "Chọn người chơi" : !view.search.isEmpty() ? "Tìm kiếm" : view.cat.title;
+        String subtitle = "KzdtnBOTpl · " + subtitle(view, rows) + " · TPS "
+            + String.format(Locale.US, "%.1f", Math.min(20.0, plugin.getServer().getTPS()[0]));
+
+        String home = act(actions, player, view, () -> go(view, ServerPanel.Cat.HOME));
+        String find = act(actions, player, view, () -> {
+            screenOpened = true;
+            pack.askSearch(player, view.search, query -> {
+                search(view, query);
+                show(player, view);
+            });
+        });
+        String close = act(actions, player, view, () -> {
+            screenOpened = true;
+            player.closeDialog();
+        });
+        return new PanelLayout.Page(title, subtitle, view.search, nav, items,
+            "Trang " + (view.page + 1) + "/" + pages, "Lọc: " + FILTERS[view.filter], home, find, close,
+            act(actions, player, view, () -> view.page--),
+            act(actions, player, view, () -> view.page++),
+            act(actions, player, view, () -> {
+                view.filter = (view.filter + 1) % FILTERS.length;
+                view.page = 0;
+                view.pick = "";
+            }));
+    }
+
+    /** Đăng ký một hành động bấm, trả về mã của nó; chạy xong thì vẽ lại panel. */
+    private String act(List<Runnable> actions, Player player, ServerPanel.View view, Runnable action) {
+        actions.add(() -> {
+            screenOpened = false;
+            action.run();
+            if (!screenOpened) show(player, view);
+        });
+        return Integer.toString(actions.size() - 1);
+    }
+
+    private static String iconName(ServerPanel.Cat cat) {
+        return switch (cat) {
+            case BOT_SETTINGS -> "settings";
+            case BOT_TEAMS -> "teams";
+            default -> cat.name().toLowerCase(Locale.ROOT);
+        };
     }
 
     /** Dựng thử mọi trang; dùng cho kiểm tra tự động. */
@@ -58,6 +151,7 @@ final class DialogMenu {
             ServerPanel.View view = new ServerPanel.View();
             view.cat = cat;
             show(player, view);
+            pack.build(0, page(player, view, new ArrayList<>()), accent().value(), selectedColor());
         }
         player.closeDialog();
     }

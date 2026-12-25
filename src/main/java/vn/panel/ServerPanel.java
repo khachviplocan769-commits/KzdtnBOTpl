@@ -259,6 +259,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         saveConfig();
         smp = new SmpModule(this, bots);
         structures = new StructureModule(this);
+        getServer().getPluginManager().registerEvents(menu.pack, this);
         smp.registerTrimRecipes();
         getServer().getPluginManager().registerEvents(smp, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -533,6 +534,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             case "pos2" -> { structure(player, () -> structures.mark(player, false)); return true; }
             case "save" -> { structure(player, () -> structures.save(player, rest)); return true; }
             case "undo" -> { structure(player, () -> structures.undo()); return true; }
+            case "pack", "classic" -> {
+                menu.pack.choose(player, sub.equals("pack"));
+                if (sub.equals("classic")) open(player);
+                return true;
+            }
             case "paste" -> {
                 java.io.File file = structures.file(rest);
                 structure(player, () -> file == null ? "Không thấy file công trình: " + rest : structures.paste(player, file));

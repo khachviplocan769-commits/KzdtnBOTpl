@@ -1,6 +1,13 @@
 # Màu menu /panel: yellow hoặc purple
 menu:
   theme: yellow
+  # Panel dạng ảnh cần resource pack; ai chưa tải thì /panel hiện menu nút bấm thường.
+  pack:
+    # Để trống = pack đi kèm plugin trên GitHub; "off" = không gửi; hoặc link riêng kèm sha1.
+    url: ""
+    sha1: ""
+    # true nếu người chơi tự cài KzdtnUI.zip vào máy.
+    assume-loaded: false
 features: {}
 # Giá trị lấy theo file cài đặt của bạn; autoTarget và targetBots được bật để hai đội bot đánh nhau.
 bot:

@@ -72,6 +72,14 @@ Tự tạo công trình: nhìn vào một góc bấm **Đặt điểm 1**, nhìn
 - Không hỗ trợ `.schematic` cũ và `.litematic`.
 - Giới hạn mặc định 500.000 khối (`structures.max-blocks`).
 
+## 🖼️ Panel dạng ảnh (resource pack)
+
+Gõ `/panel` lần đầu, server gửi `KzdtnUI.zip`; bấm đồng ý, đợi tải xong rồi gõ `/panel` lại. Chưa có pack thì vẫn dùng menu nút bấm.
+
+- `/panel pack` — gửi lại pack. `/panel classic` — dùng menu nút bấm.
+- Muốn cài tay: chép `resourcepack/KzdtnUI.zip` vào thư mục resourcepacks và đặt `menu.pack.assume-loaded: true`.
+- Font: Inter (SIL OFL). Icon tự vẽ. Sinh lại pack: `python3 resourcepack/make_pack.py`.
+
 ## 🚀 Orbital
 
 - **Nuke**: nhiều vòng TNT rơi từ trên cao xuống điểm đang nhìn (tầm 200 khối).
