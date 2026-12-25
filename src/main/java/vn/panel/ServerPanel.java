@@ -1389,6 +1389,24 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(itemGiveRow(p, "Stasis Rod", Material.FISHING_ROD, "stasis_rod", "Lưu vị trí rồi dịch chuyển quay về."));
             list.add(itemGiveRow(p, "Null Horn", Material.GOAT_HORN, "null_horn", "Gọi đội quân Null."));
             list.add(itemGiveRow(p, "Null Totem", Material.TOTEM_OF_UNDYING, "null_totem", "Kích hoạt quân Null và tiêu hao Totem."));
+            list.add(row("Soul Keeper · số lượng: " + getConfig().getInt("unstable.orbitals.soul-count", 6),
+                "Chuyển số Vex được triệu hồi: 2 / 4 / 6 / 8 / 12.", () -> {
+                    int[] values = {2, 4, 6, 8, 12};
+                    int current = getConfig().getInt("unstable.orbitals.soul-count", 6);
+                    int next = values[0];
+                    for (int i = 0; i < values.length; i++) if (values[i] == current) { next = values[(i + 1) % values.length]; break; }
+                    getConfig().set("unstable.orbitals.soul-count", next);
+                    saveConfig();
+                    p.sendMessage(text("Soul Keeper: " + next + " Vex", ACCENT));
+                }));
+            list.add(row("Mob Orbital · Warden: " + getConfig().getInt("unstable.orbitals.warden-count", 2),
+                "Chuyển số Warden được triệu hồi: 1 / 2 / 3.", () -> {
+                    int current = getConfig().getInt("unstable.orbitals.warden-count", 2);
+                    int next = current >= 3 ? 1 : current + 1;
+                    getConfig().set("unstable.orbitals.warden-count", next);
+                    saveConfig();
+                    p.sendMessage(text("Mob Orbital: " + next + " Warden", ACCENT));
+                }));
             return list;
         }
         if (v.cat == Cat.HORNS) {
@@ -1445,7 +1463,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     private Row itemGiveRow(Player player, String name, Material iconMaterial, String itemId, String info) {
         return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
             () -> {
-                Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL
+                Feature requiredFeature = (itemId.startsWith("cannon_") || itemId.equals("stasis_rod")
+                        || itemId.equals("null_horn") || itemId.equals("null_totem")) ? Feature.ORBITAL
                     : (itemId.startsWith("nether_horn") || itemId.equals("formation_horn"))
                         ? Feature.HORN : Feature.CUSTOM_ITEMS;
                 if (!on(requiredFeature)) {
