@@ -354,7 +354,7 @@ final class SmpModule implements Listener {
 
     ItemStack createItem(String id) {
         Material material = id.startsWith("nether_horn") || id.equals("formation_horn") || id.equals("null_horn") ? Material.GOAT_HORN
-            : id.equals("null_totem") ? Material.TOTEM_OF_UNDYING
+            : (id.equals("null_totem") || id.equals("stasis_totem")) ? Material.TOTEM_OF_UNDYING
             : id.startsWith("cannon_") || id.equals("stasis_rod") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
@@ -381,6 +381,9 @@ final class SmpModule implements Listener {
             case "stasis_rod" -> "Stasis Rod";
             case "null_horn" -> "Null Horn";
             case "null_totem" -> "Null Totem";
+            case "stasis_totem" -> "Stasis Totem";
+            case "cannon_farlands" -> "Farlands Orbital Cannon";
+            case "cannon_pearl_tnt" -> "Pearl Orbital TNT";
             case "rain_rod" -> "Rain Rod";
             case "null_rod" -> "Null Rod";
             case "minecart_cannon" -> "Minecart Cannon";
@@ -391,6 +394,7 @@ final class SmpModule implements Listener {
         String usage = id.startsWith("cannon_")
             ? "Quăng cần câu, sau đó thu cần để kích hoạt."
             : id.equals("stasis_rod") ? "Chuột phải để đặt mốc; dùng lần nữa để quay lại."
+            : id.equals("stasis_totem") ? "Chuột phải để tiêu Totem và quay về mốc Stasis đã đặt."
             : (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") || id.equals("null_totem"))
                 ? "Chuột phải để kích hoạt · dùng một lần."
                 : "Chuột phải để kích hoạt.";
@@ -408,9 +412,9 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.equals("stasis_rod") || normalized.equals("null_horn") || normalized.equals("null_totem")
+            || normalized.equals("stasis_rod") || normalized.equals("stasis_totem") || normalized.equals("null_horn") || normalized.equals("null_totem")
             || normalized.matches("nether_horn(_(mini|sky|war))?")
-            || normalized.matches("cannon_(nuke|stab|wither|dog|null_pearl|portal|wind|soul|mob|railgun|mafia|portal_stasis)")
+            || normalized.matches("cannon_(nuke|stab|wither|dog|null_pearl|portal|wind|soul|mob|railgun|mafia|portal_stasis|farlands|pearl_tnt)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -585,6 +589,20 @@ final class SmpModule implements Listener {
             }
             return;
         }
+        if (id.equals("stasis_totem")) {
+            Location anchor = stasisAnchors.get(p.getUniqueId());
+            if (anchor == null || anchor.getWorld() == null || !anchor.getWorld().equals(p.getWorld())
+                    || !anchor.getWorld().isChunkLoaded(anchor.getBlockX() >> 4, anchor.getBlockZ() >> 4)) {
+                p.sendMessage(Component.text("Stasis Totem cần một mốc Stasis hợp lệ trong cùng thế giới.", NamedTextColor.RED));
+                return;
+            }
+            stasisAnchors.remove(p.getUniqueId());
+            p.teleport(anchor);
+            consumeRod(p, item);
+            p.getWorld().spawnParticle(Particle.REVERSE_PORTAL, p.getLocation().add(0, 1, 0), 55, .7, .9, .7, .06);
+            p.sendMessage(Component.text("Stasis Totem đã kích hoạt: bạn quay về mốc đã lưu.", NamedTextColor.GREEN));
+            return;
+        }
         if (id.equals("null_horn") || id.equals("null_totem")) {
             long until = abilityCooldowns.getOrDefault(p.getUniqueId(), 0L);
             if (System.currentTimeMillis() < until) {
@@ -728,7 +746,7 @@ final class SmpModule implements Listener {
     }
 
     private boolean activeFor(String id) {
-        if (id.startsWith("cannon_") || id.equals("stasis_rod") || id.equals("null_horn") || id.equals("null_totem")) return plugin.on(ServerPanel.Feature.ORBITAL);
+        if (id.startsWith("cannon_") || id.equals("stasis_rod") || id.equals("stasis_totem") || id.equals("null_horn") || id.equals("null_totem")) return plugin.on(ServerPanel.Feature.ORBITAL);
         if (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon")) return plugin.on(ServerPanel.Feature.CUSTOM_ITEMS);
         if (id.startsWith("nether_horn") || id.equals("formation_horn")) return plugin.on(ServerPanel.Feature.HORN);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
@@ -1183,6 +1201,8 @@ final class SmpModule implements Listener {
             case "stab" -> spawnOrbitalStab(p, target);
             case "wither" -> spawnOrbitalWither(p, target);
             case "null_pearl" -> bots.summonNetherArmy(p, 3, target);
+            case "farlands" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 32, 50, 4.0f);
+            case "pearl_tnt" -> spawnOrbitalTnt(p, target, "FLOWER", 24, 50, 4.0f);
             case "portal" -> useMinecartCannon(p);
             case "wind" -> {
                 World world = target.getWorld();
