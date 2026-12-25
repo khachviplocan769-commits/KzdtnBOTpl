@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.Event;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -30,6 +31,9 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.Particle;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.WitherSkull;
+import org.bukkit.entity.Wolf;
 import org.bukkit.entity.minecart.ExplosiveMinecart;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.vehicle.VehicleBlockCollisionEvent;
@@ -53,6 +57,23 @@ final class SmpModule implements Listener {
     private final Map<UUID, Long> abilityCooldowns
         = new HashMap<>();
     private final Map<UUID, UUID> activeMinecartOwners = new HashMap<>();
+    // Một lần ném cần chỉ được xử lý tối đa một lần, kể cả khi Bukkit phát nhiều trạng thái thu dây.
+    private final Map<UUID, String> orbitalCasts = new HashMap<>();
+    private int activeOrbitalTntTasks;
+    private long orbitalBudgetTick = Long.MIN_VALUE;
+    private int orbitalBudgetUsed;
+
+    // Một ngân sách chung cho tất cả Orbital TNT task, không phải 40 TNT/task.
+    private boolean reserveOrbitalSpawn() {
+        long currentTick = Bukkit.getCurrentTick();
+        if (currentTick != orbitalBudgetTick) {
+            orbitalBudgetTick = currentTick;
+            orbitalBudgetUsed = 0;
+        }
+        if (orbitalBudgetUsed >= orbitalSpawnPerTick()) return false;
+        orbitalBudgetUsed++;
+        return true;
+    }
     private final Map<UUID, Deque<Location>> locationHistory = new HashMap<>();
     private static final String[] GLITCHES = { "BLINK", "REWIND", "SWAP", "BLUE_SCREEN", "DASH", "XRAY", "VIRUS", "PHASE", "CLONE", "GRAVITY", "FREEZE", "BOUNCE", "SHOCK", "INVISIBILITY", "HEAL", "FIREWALL", "PULL", "PUSH", "SILENCE", "RIFT", "TIME_STOP" };
     private static final String[] GEMS = { "ASTRA", "FIRE", "FLUX", "LIFE", "PUFF", "SPEED", "STRENGTH", "WEALTH" };
@@ -260,6 +281,7 @@ final class SmpModule implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         abilityCooldowns.remove(e.getPlayer().getUniqueId());
+        orbitalCasts.remove(e.getPlayer().getUniqueId());
         locationHistory.remove(e.getPlayer().getUniqueId());
     }
 
@@ -319,6 +341,7 @@ final class SmpModule implements Listener {
                     killer.sendMessage(Component.text("Bạn tìm được Glitch: " + glitch.toUpperCase(Locale.ROOT), NamedTextColor.LIGHT_PURPLE));
                 }
             }
+            if (plugin.on(ServerPanel.Feature.ORBITAL)) killer.sendMessage(Component.text("Orbital kill confirmed."));
         }
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             setup(victim);
@@ -328,16 +351,21 @@ final class SmpModule implements Listener {
 
     ItemStack createItem(String id) {
         Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
-            : id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
+            : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
+        // Orbital rod được tiêu hao thủ công khi thu cần; không làm nó gãy trước callback reel-in.
         String displayName = switch (id) {
             case "formation_horn" -> "Formation Horn";
             case "nether_horn", "nether_horn_war" -> "Nether War Horn";
             case "nether_horn_mini" -> "Mini Portal Horn";
             case "nether_horn_sky" -> "Sky Portal Horn";
+            case "cannon_nuke" -> "Orbital Strike Cannon";
+            case "cannon_stab" -> "Orbital Stab";
+            case "cannon_wither" -> "Orbital Wither";
+            case "cannon_dog" -> "Orbital Wolf";
             case "rain_rod" -> "Rain Rod";
             case "null_rod" -> "Null Rod";
             case "minecart_cannon" -> "Minecart Cannon";
@@ -345,7 +373,9 @@ final class SmpModule implements Listener {
         };
         meta.displayName(Component.text(displayName,
             id.contains("horn") ? NamedTextColor.GOLD : NamedTextColor.LIGHT_PURPLE));
-        String usage = (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon"))
+        String usage = id.startsWith("cannon_")
+            ? "Quăng cần câu, sau đó thu cần để kích hoạt."
+            : (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon"))
                 ? "Chuột phải để kích hoạt · dùng một lần."
                 : "Chuột phải để kích hoạt.";
         meta.lore(List.of(Component.text(usage, NamedTextColor.GRAY)));
@@ -362,7 +392,7 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.matches("nether_horn(_(mini|sky|war))?")
+            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -501,6 +531,7 @@ final class SmpModule implements Listener {
         String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
         if (id == null) return;
         Player p = e.getPlayer();
+        // Orbital chỉ kích hoạt khi thu cần câu, không phải lúc nhấp chuột nhìn block.
         if (id.startsWith("cannon_")) return;
         boolean horn = id.startsWith("nether_horn") || "formation_horn".equals(id);
         if (horn) {
@@ -587,7 +618,70 @@ final class SmpModule implements Listener {
             || player.getInventory().getItemInOffHand().getType() == Material.TOTEM_OF_UNDYING;
     }
 
+    @EventHandler(ignoreCancelled = true)
+    public void onOrbitalReel(PlayerFishEvent e) {
+        Player player = e.getPlayer();
+        UUID playerId = player.getUniqueId();
+        PlayerFishEvent.State state = e.getState();
+
+        // Ghi nhận đúng loại cần tại thời điểm bắt đầu ném; không cho đổi cần giữa chừng để kích hoạt.
+        if (state == PlayerFishEvent.State.FISHING) {
+            ItemStack castRod = findOrbitalRod(player);
+            if (castRod == null) orbitalCasts.remove(playerId);
+            else {
+                String castId = castRod.getItemMeta().getPersistentDataContainer()
+                    .get(itemKey, PersistentDataType.STRING);
+                if (castId != null && castId.startsWith("cannon_") && activeFor(castId)) {
+                    orbitalCasts.put(playerId, castId);
+                } else orbitalCasts.remove(playerId);
+            }
+            return;
+        }
+
+        if (state != PlayerFishEvent.State.REEL_IN
+                && state != PlayerFishEvent.State.CAUGHT_FISH
+                && state != PlayerFishEvent.State.CAUGHT_ENTITY
+                && state != PlayerFishEvent.State.IN_GROUND
+                && state != PlayerFishEvent.State.FAILED_ATTEMPT) return;
+
+        // remove() vừa lấy ID vừa khóa cast: các event tiếp theo của cùng lần ném sẽ bị bỏ qua.
+        String id = orbitalCasts.remove(playerId);
+        if (id == null || !activeFor(id)) return;
+
+        ItemStack rod = findOrbitalRodById(player, id);
+        if (rod == null) return;
+        useCannon(player, id.substring("cannon_".length()));
+        rod.setAmount(0);
+        player.updateInventory();
+    }
+
+    private ItemStack findOrbitalRod(Player player) {
+        ItemStack main = player.getInventory().getItemInMainHand();
+        if (isOrbitalRod(main)) return main;
+        ItemStack off = player.getInventory().getItemInOffHand();
+        return isOrbitalRod(off) ? off : null;
+    }
+
+    private ItemStack findOrbitalRodById(Player player, String expectedId) {
+        for (ItemStack item : List.of(
+                player.getInventory().getItemInMainHand(),
+                player.getInventory().getItemInOffHand())) {
+            if (isOrbitalRod(item) && expectedId.equals(item.getItemMeta()
+                    .getPersistentDataContainer().get(itemKey, PersistentDataType.STRING))) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    private boolean isOrbitalRod(ItemStack item) {
+        if (item == null || item.getType() != Material.FISHING_ROD || !item.hasItemMeta()) return false;
+        String id = item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
+        return id != null && id.startsWith("cannon_");
+    }
+
     private boolean activeFor(String id) {
+        if (id.startsWith("cannon_")) return plugin.on(ServerPanel.Feature.ORBITAL);
         if (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon")) return plugin.on(ServerPanel.Feature.CUSTOM_ITEMS);
         if (id.startsWith("nether_horn") || id.equals("formation_horn")) return plugin.on(ServerPanel.Feature.HORN);
         if (id.startsWith("gem_")) return plugin.on(ServerPanel.Feature.BLISS);
@@ -656,6 +750,197 @@ final class SmpModule implements Listener {
             default -> { return; }
         }
         p.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, p.getLocation().add(0, 1, 0), 35, .5, .7, .5, .04);
+    }
+
+    String orbitalPattern(String type) {
+        String pattern = plugin.getConfig().getString("unstable.orbitals.patterns." + type.toLowerCase(Locale.ROOT), "RINGS");
+        try { return OrbitalPattern.valueOf(pattern.toUpperCase(Locale.ROOT)).name(); }
+        catch (IllegalArgumentException ex) { return OrbitalPattern.RINGS.name(); }
+    }
+
+    String cycleOrbitalPattern(String type) {
+        OrbitalPattern[] patterns = OrbitalPattern.values();
+        OrbitalPattern current;
+        try { current = OrbitalPattern.valueOf(orbitalPattern(type)); }
+        catch (IllegalArgumentException ex) { current = OrbitalPattern.RINGS; }
+        OrbitalPattern next = patterns[(current.ordinal() + 1) % patterns.length];
+        plugin.getConfig().set("unstable.orbitals.patterns." + type.toLowerCase(Locale.ROOT), next.name());
+        plugin.saveConfig();
+        return next.name();
+    }
+
+    private enum OrbitalPattern { RINGS, DOUBLE_RINGS, FLOWER, ORIGINAL, EVEN }
+
+    int orbitalTntCount() {
+        return Math.max(100, Math.min(1000, plugin.getConfig().getInt("unstable.orbitals.tnt-count", 500)));
+    }
+
+    int orbitalRingCount() {
+        return Math.max(6, Math.min(40, plugin.getConfig().getInt("unstable.orbitals.ring-count", 20)));
+    }
+
+    int cycleOrbitalTntCount() {
+        int[] values = {100, 250, 500, 750, 1000};
+        int current = orbitalTntCount(), index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        int next = values[(index + 1) % values.length];
+        plugin.getConfig().set("unstable.orbitals.tnt-count", next);
+        plugin.saveConfig();
+        return next;
+    }
+
+    int cycleOrbitalRingCount() {
+        int[] values = {6, 10, 20, 30, 40};
+        int current = orbitalRingCount(), index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        int next = values[(index + 1) % values.length];
+        plugin.getConfig().set("unstable.orbitals.ring-count", next);
+        plugin.saveConfig();
+        return next;
+    }
+
+    int orbitalSpawnPerTick() {
+        // Giới hạn cứng để tránh cấu hình cao tạo quá nhiều TNT trong một tick.
+        return Math.max(1, Math.min(40, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
+    }
+
+    int cycleOrbitalSpawnPerTick() {
+        int[] values = {10, 20, 30, 40};
+        int current = orbitalSpawnPerTick(), index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
+        int next = values[(index + 1) % values.length];
+        plugin.getConfig().set("unstable.orbitals.spawn-per-tick", next);
+        plugin.saveConfig();
+        return next;
+    }
+
+    private List<Vector> orbitalOffsets(String pattern) {
+        int count = orbitalTntCount();
+        int rings = orbitalRingCount();
+        List<Vector> offsets = new ArrayList<>(count);
+        String selected = pattern == null ? "RINGS" : pattern.toUpperCase(Locale.ROOT);
+
+        switch (selected) {
+            case "DOUBLE_RINGS" -> {
+                int pointsPerRing = (count + 1) / 2;
+                for (int i = 0; i < count; i++) {
+                    int ring = i & 1;
+                    int point = i / 2;
+                    double radius = ring == 0 ? 3.5 : 7.0;
+                    double angle = Math.PI * 2.0 * point / pointsPerRing + ring * Math.PI / pointsPerRing;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
+            }
+            case "FLOWER" -> {
+                // Phân bố theo cánh hoa; số điểm luôn đúng bằng cấu hình TNT.
+                for (int i = 0; i < count; i++) {
+                    double angle = Math.PI * 2.0 * i / count;
+                    double petal = 0.5 + 0.5 * Math.cos(8.0 * angle);
+                    double radius = 2.0 + petal * 6.0;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
+            }
+            case "EVEN" -> {
+                // Lưới vuông cân tâm, mở rộng theo căn bậc hai của tổng TNT.
+                int side = (int) Math.ceil(Math.sqrt(count));
+                double center = (side - 1) / 2.0;
+                for (int i = 0; i < count; i++) {
+                    int x = i % side;
+                    int z = i / side;
+                    offsets.add(new Vector((x - center) * 2.5, 0, (z - center) * 2.5));
+                }
+            }
+            case "ORIGINAL" -> {
+                // Mẫu ngẫu nhiên trải rộng theo quy mô đợt, tránh dồn 1.000 TNT vào một điểm.
+                double radius = Math.max(5.0, Math.sqrt(count) * 0.48);
+                for (int i = 0; i < count; i++) {
+                    double angle = ThreadLocalRandom.current().nextDouble(0.0, Math.PI * 2.0);
+                    double distance = Math.sqrt(ThreadLocalRandom.current().nextDouble()) * radius;
+                    offsets.add(new Vector(Math.cos(angle) * distance, 0, Math.sin(angle) * distance));
+                }
+            }
+            case "RINGS" -> {
+                int pointsPerRing = (count + rings - 1) / rings;
+                for (int i = 0; i < count; i++) {
+                    int ring = i % rings;
+                    int point = i / rings;
+                    double radius = 2.5 + ring * 0.36;
+                    double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
+            }
+            default -> {
+                int pointsPerRing = (count + rings - 1) / rings;
+                for (int i = 0; i < count; i++) {
+                    int ring = i % rings;
+                    int point = i / rings;
+                    double radius = 2.5 + ring * 0.36;
+                    double angle = Math.PI * 2.0 * point / pointsPerRing + ring * 0.11;
+                    offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+                }
+            }
+        }
+        return offsets;
+    }
+
+    private void addOrbitalRing(List<Vector> offsets, double radius, int points) {
+        for (int i = 0; i < points; i++) {
+            double angle = Math.PI * 2.0 * i / points;
+            offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+        }
+    }
+
+    private void spawnOrbitalTnt(Player player, Location target, String pattern, int height, int fuse, float yield) {
+        if (activeOrbitalTntTasks >= 2) {
+            player.sendMessage("§cOrbital đang có 2 đợt TNT hoạt động. Hãy đợi một đợt kết thúc.");
+            return;
+        }
+        List<Vector> offsets = orbitalOffsets(pattern);
+        int perTick = orbitalSpawnPerTick();
+        activeOrbitalTntTasks++;
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int index;
+            private boolean released;
+            private void finish() {
+                if (released) return;
+                released = true;
+                activeOrbitalTntTasks = Math.max(0, activeOrbitalTntTasks - 1);
+                cancel();
+            }
+            @Override
+            public void run() {
+                try {
+                    if (!player.isOnline() || !player.getWorld().equals(target.getWorld())) {
+                        finish();
+                        return;
+                    }
+                    int spawnedThisTick = 0;
+                    while (index < offsets.size() && spawnedThisTick < perTick) {
+                        Vector offset = offsets.get(index);
+                        Location at = target.clone().add(offset).add(0, height, 0);
+                        World world = at.getWorld();
+                        if (world == null || at.getY() < world.getMinHeight() + 1
+                                || at.getY() >= world.getMaxHeight() - 1
+                                || !world.getWorldBorder().isInside(at)
+                                || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
+                            index++;
+                            continue;
+                        }
+                        if (!reserveOrbitalSpawn()) break;
+                        index++;
+                        TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
+                        tnt.setFuseTicks(fuse + (index / perTick) * 2);
+                        tnt.setYield(yield);
+                        tnt.setSource(player);
+                        spawnedThisTick++;
+                    }
+                    if (index >= offsets.size()) finish();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Orbital Nuke task stopped safely: " + ex.getMessage());
+                    finish();
+                }
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
     }
 
     private void useMinecartCannon(Player player) {
@@ -757,5 +1042,120 @@ final class SmpModule implements Listener {
         }
     }
 
+    private void spawnOrbitalStab(Player player, Location target) {
+        World world = target.getWorld();
+        if (world == null) return;
+        if (activeOrbitalTntTasks >= 2) {
+            player.sendMessage("§cOrbital đang có 2 đợt TNT hoạt động. Hãy đợi một đợt kết thúc.");
+            return;
+        }
+        int depth = Math.min(48, Math.max(24, orbitalRingCount() * 2));
+        int perTick = Math.max(1, Math.min(20, orbitalSpawnPerTick()));
+        activeOrbitalTntTasks++;
+        List<Location> column = new ArrayList<>(depth * 5);
+        for (int y = 0; y < depth; y++) {
+            int levelY = 28 - y;
+            column.add(target.clone().add(0, levelY, 0));
+            if (y % 3 == 0) {
+                column.add(target.clone().add(1, levelY, 0));
+                column.add(target.clone().add(-1, levelY, 0));
+                column.add(target.clone().add(0, levelY, 1));
+                column.add(target.clone().add(0, levelY, -1));
+            }
+        }
+        new org.bukkit.scheduler.BukkitRunnable() {
+            private int index;
+            private boolean released;
+            private void finish() {
+                if (released) return;
+                released = true;
+                activeOrbitalTntTasks = Math.max(0, activeOrbitalTntTasks - 1);
+                cancel();
+            }
+            @Override public void run() {
+                try {
+                    if (!player.isOnline() || !player.getWorld().equals(world)) {
+                        finish();
+                        return;
+                    }
+                    int spawned = 0;
+                    while (index < column.size() && spawned < perTick) {
+                        Location at = column.get(index);
+                        if (at.getY() < world.getMinHeight() + 1 || at.getY() >= world.getMaxHeight() - 1
+                                || !world.getWorldBorder().isInside(at)
+                                || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
+                            index++;
+                            continue;
+                        }
+                        if (!reserveOrbitalSpawn()) break;
+                        index++;
+                        TNTPrimed tnt = world.spawn(at, TNTPrimed.class);
+                        tnt.setFuseTicks(45 + index / perTick);
+                        tnt.setYield(4.0f);
+                        tnt.setSource(player);
+                        spawned++;
+                    }
+                    if (index >= column.size()) finish();
+                } catch (RuntimeException ex) {
+                    plugin.getLogger().warning("Orbital Stab task stopped safely: " + ex.getMessage());
+                    finish();
+                }
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
+    }
 
+    private void spawnOrbitalWither(Player player, Location target) {
+        World world = target.getWorld();
+        if (world == null) return;
+        Vector forward = target.toVector().subtract(player.getLocation().toVector()).setY(0);
+        if (forward.lengthSquared() < 0.01) forward = player.getLocation().getDirection().setY(0);
+        if (forward.lengthSquared() < 0.01) forward = new Vector(0, 0, 1);
+        forward.normalize();
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        for (int i = -2; i <= 2; i++) {
+            Location spawn = target.clone().add(right.clone().multiply(i * 1.35)).add(0, 22, 0);
+            if (spawn.getY() < world.getMinHeight() + 1 || spawn.getY() >= world.getMaxHeight() - 1
+                    || !world.getWorldBorder().isInside(spawn)
+                    || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+            WitherSkull skull = world.spawn(spawn, WitherSkull.class);
+            skull.setShooter(player);
+            skull.setCharged(true);
+            Vector aim = target.clone().add(right.clone().multiply(i * 0.25)).subtract(spawn).toVector();
+            if (aim.lengthSquared() < 1.0E-6) aim = forward.clone().multiply(-1);
+            skull.setVelocity(aim.normalize().multiply(1.45));
+        }
+    }
+
+    private void useCannon(Player p, String type) {
+        Block targetBlock = p.getTargetBlockExact(96);
+        Location target = targetBlock == null
+            ? p.getEyeLocation().add(p.getEyeLocation().getDirection().multiply(32))
+            : targetBlock.getLocation().add(0.5, 1.0, 0.5);
+        switch (type.toLowerCase(Locale.ROOT)) {
+            case "nuke" -> spawnOrbitalTnt(p, target, orbitalPattern("nuke"), 24, 50, 4.0f);
+            case "stab" -> spawnOrbitalStab(p, target);
+            case "wither" -> spawnOrbitalWither(p, target);
+            case "dog" -> {
+                World world = target.getWorld();
+                Player victim = world.getNearbyEntities(target, 12, 8, 12,
+                        entity -> entity instanceof Player other && !other.equals(p))
+                    .stream().filter(Player.class::isInstance).map(Player.class::cast).findFirst().orElse(null);
+                int spawned = 0;
+                for (int i = 0; i < 3; i++) {
+                    Location spawn = target.clone().add(i - 1, 0, 0);
+                    if (spawn.getY() < world.getMinHeight() + 1 || spawn.getY() >= world.getMaxHeight() - 1
+                            || !world.getWorldBorder().isInside(spawn)
+                            || !world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
+                    Wolf wolf = world.spawn(spawn, Wolf.class);
+                    wolf.setAngry(true);
+                    if (victim != null) wolf.setTarget(victim);
+                    wolf.setOwner(p);
+                    spawned++;
+                }
+                if (spawned == 0) p.sendMessage("§cKhông thể triệu hồi Orbital Dog tại vị trí mục tiêu.");
+            }
+            default -> { }
+        }
+        p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 1, 0), 40, .5, .5, .5, .08);
+    }
 }
