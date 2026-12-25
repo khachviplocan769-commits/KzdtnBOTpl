@@ -1460,8 +1460,16 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
         if (bot.mode == CombatMode.PEARL && dist > 9 && bot.pearlCooldown <= 0
                 && mob.getInventory().contains(Material.ENDER_PEARL)) {
-            Vector direction = enemy.getEyeLocation().toVector().subtract(mob.getEyeLocation().toVector()).normalize();
-            face(bot, enemy);
+            // Predict where a moving target will be when the pearl reaches it.
+            // Cap the lead so sudden knockback or extreme velocity cannot cause wild throws.
+            Vector lead = enemy.getVelocity().clone().multiply(5.0);
+            if (lead.lengthSquared() > 16.0) lead.normalize().multiply(4.0);
+            Location aimPoint = enemy.getEyeLocation().clone().add(lead);
+            Vector direction = aimPoint.toVector().subtract(mob.getEyeLocation().toVector());
+            if (direction.lengthSquared() < 0.01) direction = enemy.getEyeLocation().toVector()
+                    .subtract(mob.getEyeLocation().toVector());
+            direction.normalize();
+            faceLocation(bot, aimPoint);
             mob.launchProjectile(EnderPearl.class, direction.multiply(1.45));
             mob.getInventory().removeItem(new ItemStack(Material.ENDER_PEARL, 1));
             bot.pearlCooldown = techCooldown(bot, 70);
