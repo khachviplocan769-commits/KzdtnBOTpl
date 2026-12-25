@@ -763,13 +763,27 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 return true;
             }
             if (args.length == 0 || args[0].equalsIgnoreCase("home")) {
-                open(player);
+                View homeView = views.computeIfAbsent(player.getUniqueId(), key -> new View());
+                homeView.cat = Cat.HOME;
+                homeView.page = 0;
+                homeView.search = "";
+                homeView.filter = 0;
+                homeView.pick = "";
+                openHomebasePanel(player);
                 return true;
             }
             String sub = args[0].toLowerCase(Locale.ROOT);
             try {
                 switch (sub) {
-                    case "home" -> open(player);
+                    case "home" -> {
+                        View homeView = views.computeIfAbsent(player.getUniqueId(), key -> new View());
+                        homeView.cat = Cat.HOME;
+                        homeView.page = 0;
+                        homeView.search = "";
+                        homeView.filter = 0;
+                        homeView.pick = "";
+                        openHomebasePanel(player);
+                    }
                     case "reload" -> {
                         reloadConfig();
                         getServer().getOnlinePlayers().forEach(smp::setup);
@@ -1146,7 +1160,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     /** /panel dùng Dialog API; Inventory GUI cũ được giữ lại để tránh xóa nhầm logic không liên quan. */
     private void open(Player player) {
-        views.computeIfAbsent(player.getUniqueId(), key -> new View());
+        View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
+        if (view.cat == Cat.HOME && view.search.isEmpty() && view.filter == 0) {
+            openHomebasePanel(player);
+            return;
+        }
         openCategoryDialog(player);
     }
 
