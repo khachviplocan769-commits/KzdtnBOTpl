@@ -1281,11 +1281,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
         if (bot.draw > 0) { mob.clearActiveItem(); bot.draw = 0; }
-        // Shield counter: đổi sang rìu khi người chơi mục tiêu đang thực sự giơ khiên.
-        // Khi mục tiêu hạ khiên, bot tự quay lại kiếm đã cấu hình.
-        Material counterAxe = enemy instanceof Player shieldUser && shieldUser.isBlocking()
-                ? bestAvailableAxe(mob) : null;
-        hold(mob, counterAxe == null ? bot.sword : counterAxe);
+        // Equipment AI: chọn vũ khí theo trạng thái phòng thủ và giáp của mục tiêu.
+        // Ưu tiên rìu để phá khiên; dùng rìu trước mục tiêu mặc giáp kim cương/netherite,
+        // còn lại giữ kiếm theo kit để không phá cấu hình trang bị của người chơi.
+        hold(mob, selectCombatWeapon(mob, enemy, bot.sword));
 
         double range = number("attackRange", 3.0);
         if (bot.comboTarget != null && !bot.comboTarget.equals(enemy.getUniqueId())) {
@@ -1405,6 +1404,24 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private void addBestSpear(Player player) {
         Material spear = bestSpear();
         if (spear != null) player.getInventory().addItem(new ItemStack(spear));
+    }
+
+    private Material selectCombatWeapon(Player mob, LivingEntity enemy, Material configuredSword) {
+        boolean blocking = enemy instanceof Player player && player.isBlocking();
+        boolean heavyArmor = false;
+        EntityEquipment equipment = enemy.getEquipment();
+        if (equipment != null) {
+            int highTierPieces = 0;
+            for (ItemStack armor : equipment.getArmorContents()) {
+                if (armor != null && !armor.getType().isAir()
+                        && armorTier(armor.getType()) >= 5) highTierPieces++;
+            }
+            heavyArmor = highTierPieces >= 2;
+        }
+
+        Material axe = (blocking || heavyArmor) ? bestAvailableAxe(mob) : null;
+        if (axe != null) return axe;
+        return configuredSword;
     }
 
     private Material bestAvailableAxe(Player player) {
