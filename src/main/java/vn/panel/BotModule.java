@@ -2260,6 +2260,22 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             int duration = switch (attackingBot.techLevel) { case EASY -> 8; case NORMAL -> 14; case HARD -> 22; case PERFECT -> 30; };
             hit.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, duration, 1, false, true, true));
         }
+        // Team intelligence: when any teammate is attacked, nearby bots peel off
+        // their current fight and assist against the attacker (unless it is an ally).
+        if (attacker instanceof LivingEntity hostile && b != null && (a == null || a != b)
+                && !hostile.isDead()) {
+            teamFocusTargets.put(b, hostile.getUniqueId());
+            for (Bot ally : bots.values()) {
+                if (ally.team != b || ally.mob.isDead()
+                        || !ally.mob.getWorld().equals(e.getEntity().getWorld())
+                        || ally.mob.getLocation().distanceSquared(e.getEntity().getLocation()) > 32 * 32
+                        || hostile.getUniqueId().equals(ally.owner)) continue;
+                ally.revenge = hostile.getUniqueId();
+                ally.seen = ally.level.reaction;
+                ally.lookTarget = null;
+            }
+        }
+
         Bot victim = bots.get(e.getEntity().getUniqueId());
         if (victim == null) return;
         victim.revenge = attacker.getUniqueId();
