@@ -1378,6 +1378,17 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(itemGiveRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu gọi loạt TNT từ trên cao."));
             list.add(itemGiveRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Bắn Wither Skull."));
             list.add(itemGiveRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "Triệu hồi bầy sói."));
+            list.add(itemGiveRow(p, "Null Pearl Orbital", Material.ENDER_PEARL, "cannon_null_pearl", "Gọi quân Null tại điểm ngắm; dùng chung giới hạn 200 bot."));
+            list.add(itemGiveRow(p, "Portal Orbital", Material.TNT_MINECART, "cannon_portal", "Mở vòng cổng và phóng TNT minecart về điểm ngắm."));
+            list.add(itemGiveRow(p, "Wind Charge Orbital", Material.WIND_CHARGE, "cannon_wind", "Tạo luồng gió hất văng thực thể quanh điểm ngắm."));
+            list.add(itemGiveRow(p, "Soul Keeper Orbital", Material.SOUL_LANTERN, "cannon_soul", "Triệu hồi Vex linh hồn có thời hạn."));
+            list.add(itemGiveRow(p, "Mob Orbital", Material.SCULK_SHRIEKER, "cannon_mob", "Triệu hồi Warden có thời hạn."));
+            list.add(itemGiveRow(p, "Rail Gun", Material.CROSSBOW, "cannon_railgun", "Bắn mũi tên xuyên phá tốc độ cao."));
+            list.add(itemGiveRow(p, "Mafia Rod", Material.LEAD, "cannon_mafia", "Khống chế người chơi tại điểm ngắm."));
+            list.add(itemGiveRow(p, "Portal Stasis", Material.RESPAWN_ANCHOR, "cannon_portal_stasis", "Tạo hiệu ứng portal và khóa mục tiêu."));
+            list.add(itemGiveRow(p, "Stasis Rod", Material.FISHING_ROD, "stasis_rod", "Lưu vị trí rồi dịch chuyển quay về."));
+            list.add(itemGiveRow(p, "Null Horn", Material.GOAT_HORN, "null_horn", "Gọi đội quân Null."));
+            list.add(itemGiveRow(p, "Null Totem", Material.TOTEM_OF_UNDYING, "null_totem", "Kích hoạt quân Null và tiêu hao Totem."));
             return list;
         }
         if (v.cat == Cat.HORNS) {
