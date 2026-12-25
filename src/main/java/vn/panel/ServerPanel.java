@@ -769,7 +769,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 homeView.search = "";
                 homeView.filter = 0;
                 homeView.pick = "";
-                openHomebasePanel(player);
+                openCategoryDialog(player);
                 return true;
             }
             String sub = args[0].toLowerCase(Locale.ROOT);
@@ -798,13 +798,19 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                         view.search = ""; view.filter = 0; view.pick = "";
                         open(player);
                     }
-                    case "categories" -> {
-                        View allView = views.computeIfAbsent(player.getUniqueId(), key -> new View());
-                        allView.cat = Cat.HOME;
-                        allView.search = "";
-                        allView.filter = 0;
-                        allView.page = 0;
+                    case "categories", "refresh" -> {
+                        if (args[0].equalsIgnoreCase("categories")) {
+                            View allView = views.computeIfAbsent(player.getUniqueId(), key -> new View());
+                            allView.cat = Cat.HOME;
+                            allView.search = "";
+                            allView.filter = 0;
+                            allView.page = 0;
+                        }
                         openCategoryDialog(player);
+                    }
+                    case "close" -> {
+                        player.closeInventory();
+                        player.sendMessage(Component.text("Đã đóng Control Panel.", NamedTextColor.GRAY));
                     }
                     case "page" -> {
                         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
@@ -1055,6 +1061,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         player.showDialog(dialog);
     }
 
+    private ActionButton panelGridButton(String label, String tooltip, int width, String command) {
+        return ActionButton.create(
+            Component.text(label, NamedTextColor.WHITE),
+            Component.text(tooltip, NamedTextColor.GRAY),
+            width,
+            DialogAction.staticAction(net.kyori.adventure.text.event.ClickEvent.runCommand(command))
+        );
+    }
+
     private void openCategoryDialog(Player player) {
         View view = views.computeIfAbsent(player.getUniqueId(), key -> new View());
         List<Row> list = rows(player, view);
@@ -1062,84 +1077,81 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         int pages = Math.max(1, (list.size() + perPage - 1) / perPage);
         view.page = Math.max(0, Math.min(view.page, pages - 1));
 
-        Map<String, Runnable> actions = new LinkedHashMap<>();
-        panelActions.put(player.getUniqueId(), actions);
-
         String heading = !view.search.isEmpty() ? "KẾT QUẢ TÌM KIẾM"
             : view.filter != 0 ? "BỘ LỌC: " + FILTERS[view.filter] : view.cat.title.toUpperCase(Locale.ROOT);
-        Component body = Component.text("DANH MỤC", ACCENT, TextDecoration.BOLD)
-            .append(Component.text("                         ", NamedTextColor.DARK_GRAY))
-            .append(Component.text("CÀI ĐẶT  /  " + heading, NamedTextColor.YELLOW, TextDecoration.BOLD))
+        int enabledFeatures = (int) Arrays.stream(Feature.values()).filter(this::on).count();
+        Component body = Component.text("KZDTN BOT PL  •  TPS "
+                + String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0]))
+                + "  •  ONLINE " + getServer().getOnlinePlayers().size()
+                + "  •  ENABLED " + enabledFeatures + "/" + Feature.values().length,
+                NamedTextColor.GRAY)
             .append(Component.newline())
-            .append(Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY))
-            .append(Component.newline());
+            .append(Component.text("DANH MỤC  /  " + heading, ACCENT, TextDecoration.BOLD))
+            .append(Component.newline())
+            .append(Component.text("Chọn danh mục bên trái · chọn cài đặt ở giữa · thao tác nhanh bên phải.",
+                NamedTextColor.DARK_GRAY));
 
+        List<ActionButton> buttons = new ArrayList<>();
         Cat[] categories = Cat.values();
         int from = view.page * perPage;
         int to = Math.min(list.size(), from + perPage);
-        int lineCount = Math.max(categories.length, to - from);
+        int rowCount = Math.max(categories.length, to - from);
 
-        for (int i = 0; i < lineCount; i++) {
+        for (int i = 0; i < rowCount; i++) {
             if (i < categories.length) {
                 Cat category = categories[i];
+                long count = Arrays.stream(Feature.values()).filter(feature -> feature.cat == category).count();
                 boolean selected = category == view.cat && view.search.isEmpty() && view.filter == 0;
-                String navLabel = (selected ? "◆ " : "◇ ") + category.title;
-                body = body.append(Component.text(String.format(Locale.ROOT, "%-19s", navLabel),
-                    selected ? ACCENT : NamedTextColor.GRAY)
-                    .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/panel cat " + category.name())));
+                buttons.add(panelGridButton((selected ? "◆ " : "◇ ") + category.title + "  " + count,
+                    "Mở danh mục " + category.title, 150, "/panel cat " + category.name()));
             } else {
-                body = body.append(Component.text("                   ", NamedTextColor.DARK_GRAY));
+                buttons.add(panelGridButton(" ", " ", 150, "/panel refresh"));
             }
 
-            body = body.append(Component.text("│  ", NamedTextColor.DARK_GRAY));
             int rowIndex = from + i;
             if (rowIndex < to) {
                 Row row = list.get(rowIndex);
                 String label = PlainTextComponentSerializer.plainText().serialize(row.name());
-                Component item;
                 if (row.feature() != null) {
                     Feature feature = row.feature();
-                    item = Component.text((on(feature) ? "● " : "○ ") + label,
-                        on(feature) ? NamedTextColor.GREEN : NamedTextColor.WHITE)
-                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/panel feature " + feature.name()));
-                } else if (row.open() != null) {
-                    String actionId = Integer.toString(actions.size());
-                    actions.put(actionId, row.open());
-                    item = Component.text("› " + label, NamedTextColor.WHITE)
-                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/panel action " + actionId));
+                    buttons.add(panelGridButton((on(feature) ? "◆ " : "◇ ") + label,
+                        row.info() == null ? feature.title : row.info(), 330, "/panel feature " + feature.name()));
+                    buttons.add(panelGridButton(on(feature) ? "●" : "○",
+                        on(feature) ? "Tắt chức năng" : "Bật chức năng", 44, "/panel feature-toggle " + feature.name()));
+                    buttons.add(panelGridButton("›", "Mở cài đặt chi tiết", 54, "/panel feature " + feature.name()));
                 } else {
-                    item = Component.text("— " + label, NamedTextColor.DARK_GRAY);
+                    String actionId = Integer.toString(i);
+                    Map<String, Runnable> actions = panelActions.computeIfAbsent(player.getUniqueId(), key -> new LinkedHashMap<>());
+                    actions.put(actionId, row.open() == null ? () -> {} : row.open());
+                    buttons.add(panelGridButton("◆ " + label, row.info() == null ? label : row.info(),
+                        330, "/panel action " + actionId));
+                    buttons.add(panelGridButton(" ", " ", 44, "/panel refresh"));
+                    buttons.add(panelGridButton("›", "Mở mục", 54, "/panel action " + actionId));
                 }
-                body = body.append(item);
-                if (row.info() != null && !row.info().isBlank()) {
-                    body = body.append(Component.text("  ·  " + row.info(), NamedTextColor.DARK_GRAY));
-                }
+            } else {
+                buttons.add(panelGridButton(" ", " ", 330, "/panel refresh"));
+                buttons.add(panelGridButton(" ", " ", 44, "/panel refresh"));
+                buttons.add(panelGridButton(" ", " ", 54, "/panel refresh"));
             }
-            body = body.append(Component.newline());
         }
 
-        body = body.append(Component.newline())
-            .append(Component.text("TRANG " + (view.page + 1) + "/" + pages + "     ", NamedTextColor.GRAY))
-            .append(Component.text("BỘ LỌC: " + FILTERS[view.filter], ACCENT))
-            .append(Component.newline())
-            .append(Component.text("Chọn danh mục bên trái · Chọn mục bên phải để mở cài đặt.", NamedTextColor.DARK_GRAY));
+        buttons.add(panelGridButton("⌕ TÌM", "Tìm chức năng", 150, "/panel search "));
+        buttons.add(panelGridButton("TRANG " + (view.page + 1) + "/" + pages + " · " + FILTERS[view.filter],
+            "Đổi bộ lọc hoặc xem trang", 330, "/panel filter " + ((view.filter + 1) % FILTERS.length)));
+        buttons.add(panelGridButton("‹", "Trang trước", 44, "/panel page " + Math.max(0, view.page - 1)));
+        buttons.add(panelGridButton("›", "Trang sau", 54, "/panel page " + Math.min(pages - 1, view.page + 1)));
 
-        List<ActionButton> buttons = new ArrayList<>();
-        buttons.add(panelButton("◀ TRANG TRƯỚC", "Trang trước", "/panel page " + Math.max(0, view.page - 1)));
-        buttons.add(panelButton("TRANG SAU ▶", "Trang tiếp theo", "/panel page " + Math.min(pages - 1, view.page + 1)));
-        buttons.add(panelButton("BỘ LỌC: " + FILTERS[view.filter], "Chuyển bộ lọc", "/panel filter " + ((view.filter + 1) % FILTERS.length)));
-        buttons.add(panelSuggestButton("⌕ TÌM KIẾM", "Nhập từ khóa tìm chức năng", "/panel search "));
-        buttons.add(panelButton("XÓA TÌM KIẾM", "Xóa từ khóa và bộ lọc", "/panel clear"));
-        buttons.add(panelButton("⌂ HOME", "Quay về danh mục chính", "/panel cat HOME"));
+        buttons.add(panelGridButton("⌂ HOME", "Về trang chính", 150, "/panel cat HOME"));
+        buttons.add(panelGridButton("XÓA TÌM KIẾM", "Xóa tìm kiếm và bộ lọc", 330, "/panel clear"));
+        buttons.add(panelGridButton("↶", "Quay lại", 44, "/panel refresh"));
+        buttons.add(panelGridButton("✕", "Đóng panel", 54, "/panel close"));
 
-        final Component dialogBody = body;
-        final List<ActionButton> dialogButtons = List.copyOf(buttons);
         Dialog dialog = Dialog.create(builder -> builder.empty()
             .base(DialogBase.builder(Component.text("KZDTN  •  CONTROL PANEL", ACCENT, TextDecoration.BOLD))
                 .canCloseWithEscape(true)
-                .body(List.of(DialogBody.plainMessage(dialogBody, 520)))
+                .body(List.of(DialogBody.plainMessage(body, 170)))
                 .build())
-            .type(DialogType.multiAction(dialogButtons, null, 2)));
+            .type(DialogType.multiAction(List.copyOf(buttons), null, 4)));
         player.showDialog(dialog);
     }
 
