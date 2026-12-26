@@ -18,7 +18,7 @@ dependencies {
 
 tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
-    options.release.set(25)
+    options.release.set(21) // server 1.21.x chạy Java 21
 }
 
 tasks.jar {
