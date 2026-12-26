@@ -113,7 +113,7 @@ final class DialogMenu {
         });
         String close = act(actions, player, view, () -> {
             screenOpened = true;
-            player.closeDialog();
+            Screens.close(player);
         });
         return new PanelLayout.Page(title, subtitle, view.search, nav, items,
             "Trang " + (view.page + 1) + "/" + pages, "Lọc: " + FILTERS[view.filter], home, find, close,
@@ -152,7 +152,7 @@ final class DialogMenu {
             show(player, view);
             pack.build(0, page(player, view, new ArrayList<>()), accent().value(), selectedColor());
         }
-        player.closeDialog();
+        Screens.close(player);
     }
 
     private Dialog build(Player player, ServerPanel.View view) {
@@ -287,7 +287,7 @@ final class DialogMenu {
         boolean opensScreen = view.pick.equals("inv")
             || view.cat == ServerPanel.Cat.STRUCTURES;
         if (opensScreen) {
-            player.closeDialog();
+            Screens.close(player);
             screenOpened = true;
         }
         if (row.open() != null) row.open().run();
@@ -326,7 +326,7 @@ final class DialogMenu {
     }
 
     private ActionButton closeButton(Player player) {
-        DialogAction click = DialogAction.customClick((response, audience) -> player.closeDialog(),
+        DialogAction click = DialogAction.customClick((response, audience) -> Screens.close(player),
             ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build());
         return ActionButton.create(plain("✕", NamedTextColor.RED), plain("Đóng", NamedTextColor.GRAY), TOGGLE, click);
     }

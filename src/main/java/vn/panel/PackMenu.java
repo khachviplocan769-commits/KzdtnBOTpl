@@ -106,7 +106,7 @@ final class PackMenu implements Listener {
             body.append(part);
         }
         ActionButton close = ActionButton.create(Component.text("Đóng"), null, 120, DialogAction.customClick(
-            (response, audience) -> audience.closeDialog(),
+            (response, audience) -> { if (audience instanceof Player viewer) Screens.close(viewer); },
             ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build()));
         return Dialog.create(factory -> factory.empty()
             .base(DialogBase.builder(Component.text("KzdtnBOTpl"))
