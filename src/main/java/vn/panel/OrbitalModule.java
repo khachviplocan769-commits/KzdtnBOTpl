@@ -120,7 +120,6 @@ final class OrbitalModule implements Listener {
                     skull.setShooter(caster);
                     skull.setCharged(true);
                     skull.setYield(1f);
-                    skull.setBounce(false);
                     skull.setInvulnerable(true);
                     skull.setDirection(aim);
                     skull.setVelocity(aim.multiply(3));
