@@ -12,7 +12,6 @@ import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.object.ObjectContents;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -347,7 +346,7 @@ final class DialogMenu {
     }
 
     private static Component icon(String atlas, String sprite) {
-        return Component.object(ObjectContents.sprite(Key.key("minecraft", atlas), Key.key("minecraft", sprite)))
+        return Sprites.of(atlas, sprite)
             .color(NamedTextColor.WHITE);
     }
 

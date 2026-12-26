@@ -42,7 +42,6 @@ import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.TextColor;
-import net.kyori.adventure.text.object.ObjectContents;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockBurnEvent;
@@ -450,7 +449,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         String normalizedSprite = sprite != null && sprite.startsWith("item:")
             ? "item/" + sprite.substring("item:".length())
             : sprite;
-        return Component.object(ObjectContents.sprite(Key.key("minecraft", "items"), Key.key("minecraft", normalizedSprite)))
+        return Sprites.of("items", normalizedSprite)
             .append(Component.text(" " + label, color));
     }
 
