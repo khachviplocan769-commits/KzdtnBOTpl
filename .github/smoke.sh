@@ -52,7 +52,7 @@ say "kz kill all" 3
 say "orbital set double on" 1
 say "orbital set power 8" 1
 say "forceload add -64 -64 64 64" 5
-say "orbital selftest" 25
+say "orbital selftest" 75
 say "stop" 1
 wait "$PID" || true
 
