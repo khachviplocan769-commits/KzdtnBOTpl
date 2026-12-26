@@ -341,6 +341,7 @@ final class SmpModule implements Listener {
 
     ItemStack createItem(String id) {
         Material material = id.startsWith("nether_horn") || id.equals("formation_horn") ? Material.GOAT_HORN
+            : id.equals("cannon_chunk") ? Material.ARMOR_STAND
             : id.startsWith("cannon_") || id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon") ? Material.FISHING_ROD
             : id.startsWith("gem_") ? Material.AMETHYST_SHARD
             : id.startsWith("glitch_") ? Material.ECHO_SHARD : Material.BLAZE_POWDER;
@@ -352,12 +353,14 @@ final class SmpModule implements Listener {
             case "nether_horn", "nether_horn_war" -> "Nether War Horn";
             case "nether_horn_mini" -> "Mini Portal Horn";
             case "nether_horn_sky" -> "Sky Portal Horn";
-            case "cannon_nuke" -> "Orbital Strike Cannon";
-            case "cannon_stab" -> "Orbital Stab";
-            case "cannon_wither" -> "Orbital Wither";
-            case "cannon_dog" -> "Orbital Wolf";
+            case "cannon_nuke" -> "Nuke shot";
+            case "cannon_stab" -> "Stab shot";
+            case "cannon_wither" -> "Wither shot";
+            case "cannon_dog" -> "Dogs";
+            case "cannon_warden" -> "Warden Cannon";
+            case "cannon_pearl" -> "Pearl Puller";
             case "cannon_chunk" -> "Chunk Eater";
-            case "cannon_stasis" -> "Stasis Rod";
+            case "cannon_stasis" -> "Stasis";
             case "rain_rod" -> "Rain Rod";
             case "null_rod" -> "Null Rod";
             case "minecart_cannon" -> "Minecart Cannon";
@@ -365,7 +368,9 @@ final class SmpModule implements Listener {
         };
         meta.displayName(Component.text(displayName,
             id.contains("horn") ? NamedTextColor.GOLD : NamedTextColor.LIGHT_PURPLE));
-        String usage = id.startsWith("cannon_")
+        String usage = id.equals("cannon_chunk") ? "Đặt xuống để ăn cả chunk."
+            : id.equals("cannon_pearl") ? "Thu cần lần 1: đánh dấu người trong chunk. Lần 2: kéo họ tới."
+            : id.startsWith("cannon_")
             ? "Quăng cần câu, sau đó thu cần để kích hoạt."
             : (id.equals("rain_rod") || id.equals("null_rod") || id.equals("minecart_cannon"))
                 ? "Chuột phải để kích hoạt · dùng một lần."
@@ -384,7 +389,7 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog|chunk|stasis)")
+            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog|chunk|stasis|warden|pearl)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -634,10 +639,43 @@ final class SmpModule implements Listener {
         if (id == null || !id.startsWith("cannon_") || !activeFor(id)) return;
         if (id.equals("cannon_stasis") && !orbital.hasStasis(e.getPlayer())) return;
 
+        if (id.equals("cannon_pearl")) {
+            ItemMeta meta = rod.getItemMeta();
+            NamespacedKey key = new NamespacedKey(plugin, "pearl_marks");
+            String marks = meta.getPersistentDataContainer().get(key, PersistentDataType.STRING);
+            if (marks == null) {
+                List<UUID> found = orbital.chunkPlayers(player);
+                if (found.isEmpty()) { player.sendActionBar(Component.text("Không có ai trong chunk này.", NamedTextColor.RED)); return; }
+                meta.getPersistentDataContainer().set(key, PersistentDataType.STRING,
+                    String.join(",", found.stream().map(UUID::toString).toList()));
+                rod.setItemMeta(meta);
+                player.sendActionBar(Component.text("Đã đánh dấu " + found.size() + " người.", NamedTextColor.GREEN));
+                return;
+            }
+            orbital.pearls(player, Arrays.stream(marks.split(",")).map(UUID::fromString).toList());
+            rod.setAmount(0);
+            player.updateInventory();
+            return;
+        }
+
         // Quăng cần (FISHING) không kích hoạt; chỉ thu cần mới bắn Orbital.
         useCannon(player, id.substring(7));
         rod.setAmount(0); // Một cần câu = một lần quăng và thu về.
         player.updateInventory();
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onChunkEaterPlace(org.bukkit.event.entity.EntityPlaceEvent e) {
+        Player player = e.getPlayer();
+        if (player == null || e.getHand() == null) return;
+        ItemStack item = player.getInventory().getItem(e.getHand());
+        if (item == null || item.getType() != Material.ARMOR_STAND || !item.hasItemMeta()
+                || !"cannon_chunk".equals(item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING))
+                || !activeFor("cannon_chunk")) return;
+        Location at = e.getEntity().getLocation();
+        e.setCancelled(true);
+        item.setAmount(item.getAmount() - 1);
+        orbital.chunk(player, at);
     }
 
     private ItemStack findOrbitalRod(Player player) {
@@ -739,41 +777,8 @@ final class SmpModule implements Listener {
         p.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, p.getLocation().add(0, 1, 0), 35, .5, .7, .5, .04);
     }
 
-    String orbitalPattern(String type) {
-        String pattern = plugin.getConfig().getString("unstable.orbitals.patterns." + type.toLowerCase(Locale.ROOT), "RINGS");
-        try { return OrbitalPattern.valueOf(pattern.toUpperCase(Locale.ROOT)).name(); }
-        catch (IllegalArgumentException ex) { return OrbitalPattern.RINGS.name(); }
-    }
-
-    String cycleOrbitalPattern(String type) {
-        OrbitalPattern[] patterns = OrbitalPattern.values();
-        OrbitalPattern current;
-        try { current = OrbitalPattern.valueOf(orbitalPattern(type)); }
-        catch (IllegalArgumentException ex) { current = OrbitalPattern.RINGS; }
-        OrbitalPattern next = patterns[(current.ordinal() + 1) % patterns.length];
-        plugin.getConfig().set("unstable.orbitals.patterns." + type.toLowerCase(Locale.ROOT), next.name());
-        plugin.saveConfig();
-        return next.name();
-    }
-
-    private enum OrbitalPattern { RINGS, DOUBLE_RINGS, FLOWER, ORIGINAL, EVEN }
-
-    int orbitalTntCount() {
-        return Math.max(100, Math.min(1000, plugin.getConfig().getInt("unstable.orbitals.tnt-count", 500)));
-    }
-
     int orbitalRingCount() {
         return Math.max(1, Math.min(10, plugin.getConfig().getInt("unstable.orbitals.ring-count", 10)));
-    }
-
-    int cycleOrbitalTntCount() {
-        int[] values = {100, 250, 500, 750, 1000};
-        int current = orbitalTntCount(), index = 0;
-        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
-        int next = values[(index + 1) % values.length];
-        plugin.getConfig().set("unstable.orbitals.tnt-count", next);
-        plugin.saveConfig();
-        return next;
     }
 
     int cycleOrbitalRingCount() {
@@ -784,57 +789,6 @@ final class SmpModule implements Listener {
         plugin.getConfig().set("unstable.orbitals.ring-count", next);
         plugin.saveConfig();
         return next;
-    }
-
-    int orbitalSpawnPerTick() {
-        return Math.max(10, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
-    }
-
-    int cycleOrbitalSpawnPerTick() {
-        int[] values = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
-        int current = orbitalSpawnPerTick(), index = 0;
-        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
-        int next = values[(index + 1) % values.length];
-        plugin.getConfig().set("unstable.orbitals.spawn-per-tick", next);
-        plugin.saveConfig();
-        return next;
-    }
-
-    private List<Vector> orbitalOffsets(String pattern) {
-        List<Vector> offsets = new ArrayList<>();
-        if ("RINGS".equals(pattern)) return orbital.rings(orbitalTntCount(), orbitalRingCount());
-        switch (pattern) {
-            case "DOUBLE_RINGS" -> {
-                addOrbitalRing(offsets, 3.5, 12);
-                addOrbitalRing(offsets, 7.0, 12);
-            }
-            case "FLOWER" -> {
-                offsets.add(new Vector(0, 0, 0));
-                for (int i = 0; i < 8; i++) {
-                    double angle = Math.PI * 2.0 * i / 8.0;
-                    offsets.add(new Vector(Math.cos(angle) * 3.0, 0, Math.sin(angle) * 3.0));
-                    offsets.add(new Vector(Math.cos(angle) * 6.0, 0, Math.sin(angle) * 6.0));
-                }
-            }
-            case "EVEN" -> {
-                for (int x = -2; x <= 2; x++)
-                    for (int z = -2; z <= 2; z++)
-                        offsets.add(new Vector(x * 2.5, 0, z * 2.5));
-            }
-            default -> {
-                for (int i = 0; i < 9; i++)
-                    offsets.add(new Vector(ThreadLocalRandom.current().nextDouble(-4, 5), 0,
-                        ThreadLocalRandom.current().nextDouble(-4, 5)));
-            }
-        }
-        return offsets.subList(0, Math.min(25, offsets.size()));
-    }
-
-    private void addOrbitalRing(List<Vector> offsets, double radius, int points) {
-        for (int i = 0; i < points; i++) {
-            double angle = Math.PI * 2.0 * i / points;
-            offsets.add(new Vector(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
-        }
     }
 
     private void useMinecartCannon(Player player) {
@@ -939,12 +893,13 @@ final class SmpModule implements Listener {
     private void useCannon(Player p, String type) {
         Location target = orbital.target(p);
         switch (type.toLowerCase(Locale.ROOT)) {
-            case "nuke" -> orbital.nuke(p, target, orbitalOffsets(orbitalPattern("nuke")), orbitalSpawnPerTick());
+            case "nuke" -> orbital.nuke(p, target);
             case "stab" -> orbital.stab(p, target);
             case "wither" -> orbital.wither(p, target);
             case "dog" -> orbital.dogs(p, target);
             case "chunk" -> orbital.chunk(p, target);
             case "stasis" -> orbital.recall(p);
+            case "warden" -> orbital.warden(p, target);
             default -> { }
         }
         p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 1, 0), 40, .5, .5, .5, .08);

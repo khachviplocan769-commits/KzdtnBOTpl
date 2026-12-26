@@ -26,6 +26,10 @@ commands:
   smp:
     description: Quản lý vật phẩm và hồi sinh SMP
     usage: /smp <give|revive|infuse|spark>
+  orbital:
+    description: Cần câu và vật phẩm Orbital
+    usage: /orbital <loại> [x y z] | give <người> <loại>
+    permission: panel.admin
   ability:
     description: Kích hoạt kỹ năng kiếm Trim SMP
     usage: /ability

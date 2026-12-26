@@ -33,12 +33,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private final JavaPlugin plugin;
     private final KitManager kits;
     private final NamePoolManager namePool;
+    private final SkinPool skins;
     private final Map<UUID, String> lastEditedKit = new HashMap<>();
 
     BotModule(JavaPlugin plugin) {
         this.plugin = plugin;
         this.kits = new KitManager(plugin);
         this.namePool = new NamePoolManager(plugin);
+        this.skins = new SkinPool((ServerPanel) plugin);
+        skins.load(namePool.names());
         registerBuiltInTeams();
         loadTeamData();
     }
@@ -173,6 +176,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     void disable() {
+        skins.stop();
         bots.values().forEach(b -> b.fake.remove());
         bots.clear();
         netherArmy.values().forEach(Entity::remove);
@@ -655,7 +659,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.apples = 2;
             bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
             String botName = randomBotName("Nether");
-            bot.fake = FakeBot.spawn(botName, spawnAt, owner);
+            bot.fake = FakeBot.spawn(botName, spawnAt, owner, skins.pick());
             bot.mob = bot.fake.player();
             bots.put(bot.mob.getUniqueId(), bot);
 
@@ -1126,7 +1130,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.sword = s.gear.sword;
             bot.gear = s.gear;
             String botName = randomBotName("Bot");
-            bot.fake = FakeBot.spawn(botName, loc, owner);
+            bot.fake = FakeBot.spawn(botName, loc, owner, skins.pick());
             bot.mob = bot.fake.player();
             bot.thinkOffset = Math.floorMod(bot.mob.getUniqueId().hashCode(), thinkInterval());
             bots.put(bot.mob.getUniqueId(), bot);
@@ -1144,7 +1148,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             // Cung/đạn nằm trong túi đồ; AI sẽ chọn đúng slot khi cần bắn.
             if (bot.bow && setting("useBows")) bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
-            equipModeItems(bot);
             Boolean state = hornState.get(bot.team);
             if (state != null) applyHorn(bot, state);
         }
@@ -1471,14 +1474,39 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     health - v.mob.getHealth()));
                 List<String> problems = new ArrayList<>();
                 if (moved < 0.3) problems.add("knockback");
-                v.maceEnabled = true;
-                addSupplies(v);
-                if (!v.mob.getInventory().contains(Material.WIND_CHARGE)) problems.add("supplies");
+                v.mode = CombatMode.MACE;
+                applyModeFlags(v);
+                configureDefaultTechniques(v);
+                applyGlobalModes();
+                for (Material item : List.of(Material.MACE, Material.ELYTRA, Material.WIND_CHARGE))
+                    if (v.mob.getInventory().contains(item)) problems.add("auto-item " + item);
                 console.sendMessage(problems.isEmpty() ? "Bot selftest OK" : "Bot selftest FAIL " + problems);
                 delete(a);
                 delete(v);
             }, 10L);
         }, 80L);
+    }
+
+    /** Chỉ chạy từ console, dùng trong CI: bắn thử mọi đòn Orbital để bắt lỗi lúc chạy. */
+    void orbitalSelfTest(CommandSender console, OrbitalModule orbital) {
+        World world = getServer().getWorlds().get(0);
+        Location spot = new Location(world, 0.5, world.getHighestBlockYAt(0, 0) + 1, 0.5);
+        Settings one = new Settings(plugin);
+        one.count = 1;
+        summonAt(spot, null, one);
+        Bot caster = null;
+        for (Bot bot : bots.values()) caster = bot;
+        Player mob = caster.mob;
+        caster.passive = true;
+        orbital.nuke(mob, spot);
+        orbital.wither(mob, spot);
+        orbital.dogs(mob, spot);
+        orbital.warden(mob, spot);
+        orbital.pearls(mob, orbital.chunkPlayers(mob));
+        getServer().getScheduler().runTaskLater(plugin, () -> orbital.stab(mob, spot), 180L);
+        getServer().getScheduler().runTaskLater(plugin, () -> orbital.chunk(mob, spot), 190L);
+        getServer().getScheduler().runTaskLater(plugin, () -> console.sendMessage(
+            "Orbital selftest OK, restored=" + orbital.undo() + " skins=" + skins.size()), 320L);
     }
 
     record SettingEntry(String label, String info, Boolean state, Runnable click) {}
@@ -1520,7 +1548,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         list.add(toggle("botLeaveOnDeath", "Rời đi khi chết", "Xóa bot sau khi bị hạ"));
         list.add(toggle("leaveWhenEmpty", "Rời đi khi server trống", "Không còn người chơi thật"));
         for (String mode : List.of("mace", "spear", "cart", "ely")) {
-            list.add(new SettingEntry("Chế độ " + mode.toUpperCase(Locale.ROOT), "Áp dụng cho tất cả bot",
+            list.add(new SettingEntry("Chế độ " + mode.toUpperCase(Locale.ROOT), "Bot chỉ dùng khi đã có đồ (phát bằng kit)",
                 globalModeEnabled(mode), () -> toggleGlobalMode(mode)));
         }
         list.add(new SettingEntry("Nhập vexbot_settings.json", "Đặt file vào plugins/KzdtnBOTpl rồi bấm", null,
@@ -1616,7 +1644,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (bot.elyMaceEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.JUMP_RESET));
             if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
             if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
-            equipModeItems(bot);
             if (bot.kit != null) giveBotKit(bot, bot.kit);
         }
     }
@@ -1628,32 +1655,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
         if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
         if (bot.mode == CombatMode.PEARL) bot.techniques.add(Technique.JUMP_RESET);
-    }
-
-    private void equipModeItems(Bot bot) {
-        Player p = bot.mob;
-        for (Material material : List.of(Material.MACE, Material.ELYTRA, Material.ENDER_PEARL, Material.TNT_MINECART, Material.CROSSBOW, Material.BOW)) p.getInventory().remove(material);
-        Material spearType = bestSpear();
-        if (spearType != null) p.getInventory().remove(spearType);
-        if (bot.maceEnabled || bot.elyMaceEnabled) addIfAvailable(p, "MACE", 1);
-        if (bot.spearEnabled || bot.elySpearEnabled) addBestSpear(p);
-        if (bot.elyEnabled) addIfAvailable(p, "ELYTRA", 1);
-        if (bot.cartEnabled) { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
-        if (bot.mode == CombatMode.PEARL) addIfAvailable(p, "ENDER_PEARL", 8);
-        addSupplies(bot);
-    }
-
-    // Bật nhảy cần cầu gió, bay nhanh cần pháo hoa; dùng hết thì bot đi bộ.
-    private void addSupplies(Bot bot) {
-        if (bot.maceEnabled || bot.elyEnabled) topUp(bot.mob, "WIND_CHARGE", "bot.supplies.wind-charges");
-        if (bot.elyEnabled) topUp(bot.mob, "FIREWORK_ROCKET", "bot.supplies.rockets");
-    }
-
-    private void topUp(Player player, String materialName, String path) {
-        Material material = Material.matchMaterial(materialName);
-        int amount = Math.max(0, Math.min(64, plugin.getConfig().getInt(path, 16)));
-        if (material != null && amount > 0 && !player.getInventory().contains(material))
-            player.getInventory().addItem(new ItemStack(material, amount));
     }
 
     private boolean consume(Player player, Material material) {
@@ -1683,7 +1684,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         configureDefaultTechniques(bot);
         Material sword = findKitSword(bot.mob);
         if (sword != null) bot.sword = sword;
-        addSupplies(bot);
         return true;
     }
 
@@ -1776,23 +1776,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return true;
     }
 
-    private void addIfAvailable(Player player, String materialName, int amount) {
-        Material material = Material.matchMaterial(materialName);
-        if (material != null) player.getInventory().addItem(new ItemStack(material, amount));
-    }
-
-    private Material bestSpear() {
-        for (String name : List.of("NETHERITE_SPEAR", "DIAMOND_SPEAR", "IRON_SPEAR", "COPPER_SPEAR",
-                "GOLDEN_SPEAR", "STONE_SPEAR", "WOODEN_SPEAR")) {
-            Material material = Material.matchMaterial(name);
-            if (material != null) return material;
-        }
+    /** Cây spear bot đang có (loại nào cũng được). */
+    private static Material carriedSpear(Player mob) {
+        for (ItemStack item : mob.getInventory().getStorageContents())
+            if (item != null && item.getType().name().endsWith("_SPEAR")) return item.getType();
         return null;
-    }
-
-    private void addBestSpear(Player player) {
-        Material spear = bestSpear();
-        if (spear != null) player.getInventory().addItem(new ItemStack(spear));
     }
 
     private boolean hasTechnique(Bot bot, Technique technique) { return bot.techniques.contains(technique); }
@@ -1843,8 +1831,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         if (bot.spearEnabled || bot.elySpearEnabled) {
-            Material spear = bestSpear();
-            if (spear != null && mob.getInventory().contains(spear)) {
+            Material spear = carriedSpear(mob);
+            if (spear != null) {
                 boolean useSpear = !hasTechnique(bot, Technique.SPEAR_SWAP) || dist > 3.2;
                 hold(mob, useSpear ? spear : bot.sword);
                 face(bot, enemy);
@@ -1868,15 +1856,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bot.cartEnabled) {
             boolean crossbow = hasTechnique(bot, Technique.CART_CROSSBOW);
             boolean bow = hasTechnique(bot, Technique.CART_BOW);
-            if (dist > 7 && mob.hasLineOfSight(enemy) && bot.cooldown <= 0 && (crossbow || bow)) {
-                boolean useCrossbow = crossbow;
+            boolean loaded = mob.getInventory().contains(Material.ARROW)
+                && (mob.getInventory().contains(Material.CROSSBOW) || mob.getInventory().contains(Material.BOW));
+            if (dist > 7 && loaded && mob.hasLineOfSight(enemy) && bot.cooldown <= 0 && (crossbow || bow)) {
+                boolean useCrossbow = crossbow && mob.getInventory().contains(Material.CROSSBOW);
                 hold(mob, useCrossbow ? Material.CROSSBOW : Material.BOW);
                 Vector aim = enemy.getEyeLocation().toVector().subtract(mob.getEyeLocation().toVector()).normalize();
                 Arrow arrow = mob.launchProjectile(Arrow.class, aim.multiply(useCrossbow ? 3.0 : 2.6));
                 arrow.setDamage(bot.techLevel.ordinal() >= Level.HARD.ordinal() ? 5.0 : 3.0);
                 bot.cooldown = techCooldown(bot, useCrossbow ? 28 : 22); return true;
             }
-            if (bot.cartCooldown <= 0 && dist >= 5 && dist <= 14) {
+            if (bot.cartCooldown <= 0 && dist >= 5 && dist <= 14 && consume(mob, Material.TNT_MINECART)) {
                 spawnTntMinecart(enemy.getLocation(), mob);
                 bot.cartCooldown = techCooldown(bot, 120);
             }
@@ -1969,18 +1959,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 return;
             }
         }
-        // Một số hành vi chiến đấu cũ cần vật phẩm nền (ví dụ kiếm cấu hình).
-        // Chỉ thêm nếu thực sự chưa có, không thay thế vật phẩm khác.
-        Map<Integer, ItemStack> leftovers = mob.getInventory().addItem(new ItemStack(type));
-        if (leftovers.isEmpty()) {
-            for (int slot = 0; slot < 9; slot++) {
-                ItemStack item = mob.getInventory().getItem(slot);
-                if (item != null && item.getType() == type) {
-                    mob.getInventory().setHeldItemSlot(slot);
-                    return;
-                }
-            }
-        }
+        // Không có món đó thì thôi: bot chỉ dùng đồ đã được phát (kit).
     }
 
     private int armorTier(Material material) {
@@ -2491,7 +2470,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     try { level = Level.valueOf(args[3].toUpperCase(Locale.ROOT)); }
                     catch (IllegalArgumentException ex) { sender.sendMessage("Level phải là EASY, NORMAL, HARD hoặc PERFECT."); return true; }
                     setGlobalTechLevel(level);
-                    bot.techniques.clear(); configureDefaultTechniques(bot); equipModeItems(bot);
+                    bot.techniques.clear(); configureDefaultTechniques(bot);
                     sender.sendMessage("Đã đổi " + bot.mob.getName() + " sang " + bot.mode + ". PvPTech toàn server: " + globalTechLevel() + ".");
                 } else return false;
             }
@@ -2640,6 +2619,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             case "selftest" -> {
                 if (!(sender instanceof org.bukkit.command.ConsoleCommandSender)) return false;
                 selfTest(sender);
+            }
+            case "skin" -> {
+                if (args.length == 2 && args[1].equalsIgnoreCase("reload")) {
+                    plugin.reloadConfig();
+                    skins.load(namePool.names());
+                    sender.sendMessage("§aĐang tải lại skin, chờ khoảng một phút.");
+                } else sender.sendMessage("§aĐã tải " + skins.size() + " skin. /kz skin reload để tải lại (danh sách: bot.skins.names trong config.yml).");
             }
             case "reloadkits" -> {
                 Map<String, String> broken = kits.reload();
@@ -2810,7 +2796,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (args.length == 1) {
             options = List.of("help", "team", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
                     "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
-                    "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "givekit", "givekitall", "givekitid",
+                    "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "skin", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);

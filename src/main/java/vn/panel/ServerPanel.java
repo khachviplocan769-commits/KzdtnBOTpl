@@ -234,6 +234,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         getCommand("team").setExecutor(bots);
         getCommand("kz").setExecutor(bots);
         getCommand("kz").setTabCompleter(bots);
+        getCommand("orbital").setExecutor(this);
+        getCommand("orbital").setTabCompleter(this);
         getCommand("kzitem").setExecutor(this);
         getCommand("kzitem").setTabCompleter(this);
         if (getCommand("announce") != null) getCommand("announce").setExecutor(this);
@@ -283,6 +285,44 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (smp != null) smp.disable();
         if (bots != null) bots.disable();
+    }
+
+    private static final List<String> ORBITAL_TYPES =
+        List.of("nuke", "stab", "dogs", "wither", "chunkeater", "stasis", "totem", "warden", "pearl");
+
+    /** /orbital &lt;loại&gt; [x y z] | /orbital give &lt;người&gt; &lt;loại&gt; [x y z], giống plugin của Fairyzz. */
+    private boolean handleOrbital(org.bukkit.command.CommandSender sender, String[] args) {
+        if (args.length == 1 && args[0].equalsIgnoreCase("selftest")
+                && sender instanceof org.bukkit.command.ConsoleCommandSender) {
+            bots.orbitalSelfTest(sender, smp.orbital);
+            return true;
+        }
+        if (!sender.hasPermission("panel.admin")) { sender.sendMessage("§cBạn không có quyền."); return true; }
+        boolean give = args.length > 0 && args[0].equalsIgnoreCase("give");
+        int at = give ? 2 : 0;
+        Player target = give ? (args.length > 1 ? getServer().getPlayerExact(args[1]) : null)
+            : sender instanceof Player p ? p : null;
+        String type = args.length > at ? args[at].toLowerCase(Locale.ROOT) : "";
+        boolean coords = type.equals("stasis") || type.equals("totem");
+        if (target == null || !ORBITAL_TYPES.contains(type) || (args.length != at + 1 && !(coords && args.length == at + 4))) {
+            sender.sendMessage("§e/orbital <" + String.join("|", ORBITAL_TYPES) + "> [x y z] | /orbital give <người> <loại> [x y z]");
+            return true;
+        }
+        if (!on(Feature.ORBITAL)) { sender.sendMessage("§cOrbital đang tắt trong /panel."); return true; }
+        Location spot = target.getLocation();
+        if (args.length == at + 4) {
+            try {
+                spot = new Location(target.getWorld(), Double.parseDouble(args[at + 1]),
+                    Double.parseDouble(args[at + 2]), Double.parseDouble(args[at + 3]));
+            } catch (NumberFormatException ex) { sender.sendMessage("§cTọa độ không hợp lệ."); return true; }
+        }
+        if (type.equals("totem")) target.getInventory().addItem(smp.orbital.totem(spot));
+        else {
+            if (type.equals("stasis")) smp.orbital.setStasis(target, spot);
+            smp.give(target, "cannon_" + (type.equals("dogs") ? "dog" : type.equals("chunkeater") ? "chunk" : type));
+        }
+        sender.sendMessage("§aĐã phát " + type + " cho " + target.getName() + ".");
+        return true;
     }
 
     void giveFormationHorn(Player p) { p.getInventory().addItem(smp.createItem("formation_horn")); }
@@ -420,6 +460,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }
             return handlePanelCommand(sender, args);
         }
+        if (cmd.getName().equalsIgnoreCase("orbital")) return handleOrbital(sender, args);
         if (cmd.getName().equalsIgnoreCase("ability")) {
             if (!(sender instanceof Player player)) { sender.sendMessage("Lệnh này chỉ dùng trong game."); return true; }
             smp.activateTrim(player);
@@ -684,6 +725,14 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 return List.of("cycle").stream().filter(x -> x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
             return List.of();
         }
+        if (command.getName().equalsIgnoreCase("orbital")) {
+            String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
+            List<String> options = args.length == 1 ? new ArrayList<>(ORBITAL_TYPES) : new ArrayList<>();
+            if (args.length == 1) options.add("give");
+            else if (args[0].equalsIgnoreCase("give") && args.length == 2) return null;
+            else if (args[0].equalsIgnoreCase("give") && args.length == 3) options.addAll(ORBITAL_TYPES);
+            return options.stream().filter(x -> x.startsWith(typed)).toList();
+        }
         if (command.getName().equalsIgnoreCase("smp")) {
             if (args.length == 1) return List.of("give", "revive", "infuse", "spark").stream().filter(x -> x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
             if (args.length == 2 && (args[0].equalsIgnoreCase("give") || args[0].equalsIgnoreCase("revive")))
@@ -693,7 +742,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (args.length == 3 && args[0].equalsIgnoreCase("infuse"))
                 return List.of("emerald","ocean","speed","fire","invisibility","thunder","regeneration","frost","feather","haste","strength","heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             if (args.length == 3 && args[0].equalsIgnoreCase("give"))
-                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","cannon_chunk","cannon_stasis","rain_rod","null_rod","minecart_cannon","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
+                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","cannon_chunk","cannon_stasis","cannon_warden","cannon_pearl","rain_rod","null_rod","minecart_cannon","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
                     "glitch_blink","glitch_rewind","glitch_swap","glitch_blue_screen","glitch_dash","glitch_xray","glitch_virus","glitch_phase","glitch_clone","glitch_gravity","glitch_freeze","glitch_bounce","glitch_shock","glitch_invisibility","glitch_heal","glitch_firewall","glitch_pull","glitch_push","glitch_silence","glitch_rift","glitch_time_stop",
                     "infuse_emerald","infuse_ocean","infuse_speed","infuse_fire","infuse_invisibility","infuse_thunder","infuse_regeneration","infuse_frost","infuse_feather","infuse_haste","infuse_strength","infuse_heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();
@@ -766,14 +815,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.ORBITALS) {
             list.add(toggleRow(Feature.ORBITAL));
-            list.add(row("Orbital · TNT: " + smp.orbitalTntCount(), "Chọn 100 / 250 / 500 / 750 / 1.000 TNT.",
-                () -> p.sendMessage(text("Orbital TNT: " + smp.cycleOrbitalTntCount(), ACCENT))));
-            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Số vòng TNT đồng tâm.",
+            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Số vòng của Nuke (1-10, mặc định 10).",
                 () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), ACCENT))));
-            list.add(row("Orbital · TNT mỗi tick: " + smp.orbitalSpawnPerTick(), "Điều chỉnh tốc độ tạo TNT.",
-                () -> p.sendMessage(text("TNT mỗi tick: " + smp.cycleOrbitalSpawnPerTick(), ACCENT))));
-            list.add(row("Đội hình Nuke: " + smp.orbitalPattern("nuke"), "Đổi kiểu Rings / Double Rings / Flower / Original / Even.",
-                () -> p.sendMessage(text("Orbital Nuke: " + smp.cycleOrbitalPattern("nuke"), ACCENT))));
             list.add(row("Hoàn tác hố nổ", "Dựng lại hố của đợt Nuke/Stab gần nhất.", () -> {
                 if (!p.hasPermission("panel.admin")) return;
                 int restored = smp.orbital.undo();
@@ -785,6 +828,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "50 sói mặc giáp, Speed và Strength."));
             list.add(orbitalRow(p, "Chunk Eater", Material.BEDROCK, "cannon_chunk", "Xóa cả chunk trừ bedrock."));
             list.add(orbitalRow(p, "Stasis Rod", Material.ENDER_PEARL, "cannon_stasis", "Ngồi + chuột phải để ghi điểm, thu cần để về."));
+            list.add(orbitalRow(p, "Warden Cannon", Material.SCULK_SHRIEKER, "cannon_warden", "50 Warden từ trên trời."));
+            list.add(orbitalRow(p, "Pearl Puller", Material.ENDER_EYE, "cannon_pearl", "Kéo mọi người trong chunk về chỗ bạn."));
             return list;
         }
         if (v.cat == Cat.HORNS) {

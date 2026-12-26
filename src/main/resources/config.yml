@@ -51,10 +51,10 @@ bot:
   botJoinMessage: false
   botLeaveMessage: false
   leaveWhenEmpty: false
-  # Số cầu gió / pháo hoa phát cho bot dùng mace, elytra
-  supplies:
-    wind-charges: 16
-    rockets: 16
+  # Skin ngẫu nhiên. names: tên tài khoản (copy từ NameMC); để trống thì dùng NamePool.
+  skins:
+    random: true
+    names: []
   # -1 = theo độ khó của bot
   missPercent: -1
   reactionTicks: -1
@@ -67,24 +67,13 @@ structures:
 # Cấu hình kỹ năng Unstable SMP
 unstable:
   orbitals:
-    # Orbital Rings mặc định 500 TNT, có thể chỉnh từ 100 đến 1.000 trong Panel.
-    tnt-count: 500
-    ring-count: 20
-    # Số TNT tạo mỗi tick; giảm giá trị này nếu server yếu.
-    spawn-per-tick: 40
-    # Khoảng cách giữa các vòng (kiểu RINGS), độ cao thả TNT, độ trễ trước khi bắn,
-    # tầm nhắm tối đa và sức nổ (TNT thường là 4).
-    ring-spacing: 1.5
-    height: 50
+    ring-count: 10
+    # Nuke và Stab theo Orbitalstrike-Plugin của Fairyzz. Server yếu thì giảm ring-count.
+    nuke-height: 74
     delay-ticks: 10
-    range: 200
     power: 4.0
-    # Nuke: TNT treo trên tâm rồi bung ra thành hình.
-    animated: true
     wither-ticks: 600
     dog-count: 50
-    patterns:
-      nuke: RINGS
   rods:
     # Rain Rod mặc định tạo mưa trong 10 phút.
     rain-duration-seconds: 600

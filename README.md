@@ -36,8 +36,10 @@ Các nhóm thao tác gồm:
 - Thiết lập độ khó PvPTech dùng chung trong phần cài đặt bot.
 
 - Tạo đội bằng lệnh: `/kz team create do red` (bạn vào đội luôn), `/kz team spawn do 3`, `/kz team war do xanh 5`, `/kz team kill do`. Màu: aqua, gold, purple, green, yellow, red, blue, cyan, white.
+- Bot **không tự được cấp** mace, spear, elytra, đồ cart, cầu gió hay pháo hoa. Muốn bot dùng thì phát kit có món đó; bật mode chỉ cho phép dùng.
+- Bot có skin ngẫu nhiên lấy từ Mojang theo tên tài khoản. Thêm tên (copy từ NameMC) vào `bot.skins.names` rồi `/kz skin reload`.
+- Orbital: `/orbital nuke|stab|dogs|wither|chunkeater|stasis|totem|warden|pearl`, `/orbital give <người> <loại>`. Làm theo [Orbitalstrike-Plugin](https://github.com/xFairyzz/Orbitalstrike-Plugin) của Fairyzz (MIT). Nên đặt `max-tnt-per-tick: 1000` trong `spigot.yml`.
 - Sau khi sửa file trong `Kz_kits/`, dùng **`/kz reloadkits`** để kiểm tra lỗi và phát lại kit cho bot đang dùng.
-- Bot dùng được mace, spear, elytra khi bật mode hoặc khi kit có món đó. Nhảy mace cần cầu gió, bay nhanh cần pháo hoa (`bot.supplies.wind-charges`, `bot.supplies.rockets`, mặc định 16).
 
 Dùng **`/kz help`** để xem cú pháp lệnh trong game.
 

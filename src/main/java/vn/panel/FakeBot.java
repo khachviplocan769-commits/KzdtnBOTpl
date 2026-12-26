@@ -1,6 +1,9 @@
 package vn.panel;
 
+import com.google.common.collect.ImmutableMultimap;
 import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
+import com.mojang.authlib.properties.PropertyMap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -20,7 +23,14 @@ final class FakeBot extends ServerPlayer {
     private BotClientConnection botConnection;
 
     private FakeBot(MinecraftServer server, ServerLevel level, GameProfile profile) {
-        super(server, level, profile, ClientInformation.createDefault());
+        super(server, level, profile, information());
+    }
+
+    // 127 = hiện đủ lớp ngoài của skin (mũ, áo khoác, tay áo, ống quần, áo choàng)
+    private static ClientInformation information() {
+        ClientInformation d = ClientInformation.createDefault();
+        return new ClientInformation(d.language(), d.viewDistance(), d.chatVisibility(), d.chatColors(), 127,
+            d.mainHand(), d.textFilteringEnabled(), d.allowsListing(), d.particleStatus());
     }
 
     // không có máy khách, nên server tự tính di chuyển
@@ -30,10 +40,12 @@ final class FakeBot extends ServerPlayer {
         return player instanceof CraftPlayer craft && craft.getHandle() instanceof FakeBot;
     }
 
-    static FakeBot spawn(String name, Location at, Player skin) {
+    static FakeBot spawn(String name, Location at, Player skin, Property textures) {
         MinecraftServer server = ((CraftServer) org.bukkit.Bukkit.getServer()).getServer();
         ServerLevel level = ((CraftWorld) at.getWorld()).getHandle();
-        GameProfile profile = skin == null ? new GameProfile(UUID.randomUUID(), name)
+        GameProfile profile = textures != null
+                ? new GameProfile(UUID.randomUUID(), name, new PropertyMap(ImmutableMultimap.of("textures", textures)))
+                : skin == null ? new GameProfile(UUID.randomUUID(), name)
                 : new GameProfile(UUID.randomUUID(), name, ((CraftPlayer) skin).getHandle().getGameProfile().properties());
         FakeBot bot = new FakeBot(server, level, profile);
         BotClientConnection connection = new BotClientConnection();
