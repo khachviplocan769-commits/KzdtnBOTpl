@@ -1462,6 +1462,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         getServer().getScheduler().runTaskLater(plugin, () -> {
             double startZ = v.mob.getLocation().getZ(), health = v.mob.getHealth();
             a.mob.attack(v.mob);
+            console.sendMessage("DIAG after attack a=" + a.mob.getLocation().toVector() + " v=" + v.mob.getLocation().toVector()
+                + " vel=" + v.mob.getVelocity() + " push=" + v.push + " hitBy=" + v.hitBy + " ground=" + v.mob.isOnGround());
+            for (int i = 1; i <= 3; i++) getServer().getScheduler().runTaskLater(plugin, () -> console.sendMessage(
+                "DIAG v=" + v.mob.getLocation().toVector() + " vel=" + v.mob.getVelocity() + " ground=" + v.mob.isOnGround()), i);
             getServer().getScheduler().runTaskLater(plugin, () -> {
                 double moved = v.mob.getLocation().getZ() - startZ;
                 console.sendMessage(String.format(Locale.ROOT, "Knockback: moved=%.2f damage=%.2f", moved,
