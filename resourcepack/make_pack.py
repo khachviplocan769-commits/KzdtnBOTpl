@@ -130,7 +130,7 @@ for i, (name, rows) in enumerate(SMALL.items()):
     widths[f"icon.{name}"] = f"{0xE200 + i},{img.getbbox()[2] + 1}"
 font("icon", main); font("sideicon", side)
 
-files["pack.mcmeta"] = json.dumps({"pack": {"pack_format": 75, "min_format": 69, "max_format": 999,
+files["pack.mcmeta"] = json.dumps({"pack": {"pack_format": 64, "supported_formats": [63, 999], "min_format": 63, "max_format": 999,
     "description": "KzdtnBOTpl: giao diện panel"}}, ensure_ascii=False).encode()
 files["CREDITS.txt"] = "Chữ dựng từ font Inter (SIL Open Font License 1.1, rsms.me/inter).\nIcon và nền tự vẽ cho KzdtnBOTpl.\n".encode()
 
