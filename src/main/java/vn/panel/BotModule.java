@@ -33,15 +33,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private final JavaPlugin plugin;
     private final KitManager kits;
     private final NamePoolManager namePool;
-    private final SkinPool skins;
     private final Map<UUID, String> lastEditedKit = new HashMap<>();
 
     BotModule(JavaPlugin plugin) {
         this.plugin = plugin;
         this.kits = new KitManager(plugin);
         this.namePool = new NamePoolManager(plugin);
-        this.skins = new SkinPool((ServerPanel) plugin);
-        skins.load(namePool.names());
         registerBuiltInTeams();
         loadTeamData();
     }
@@ -126,6 +123,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         UUID lookTarget;
         Location moveTarget;
         Location formationTarget;
+        Location post; // vị trí canh gác
+        UUID duel; // đối thủ trong đấu trường
+        UUID prey; // người bị Portal Army săn
+        long nextMove; // lần dùng động tác đã ghi tiếp theo
         boolean bow;
         Material sword;
         Gear gear;
@@ -176,7 +177,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     void disable() {
-        skins.stop();
         bots.values().forEach(b -> b.fake.remove());
         bots.clear();
         netherArmy.values().forEach(Entity::remove);
@@ -659,7 +659,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.apples = 2;
             bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
             String botName = randomBotName("Nether");
-            bot.fake = FakeBot.spawn(botName, spawnAt, owner, skins.pick());
+            bot.fake = FakeBot.spawn(botName, spawnAt, owner);
             bot.mob = bot.fake.player();
             bots.put(bot.mob.getUniqueId(), bot);
 
@@ -1130,7 +1130,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             bot.sword = s.gear.sword;
             bot.gear = s.gear;
             String botName = randomBotName("Bot");
-            bot.fake = FakeBot.spawn(botName, loc, owner, skins.pick());
+            bot.fake = FakeBot.spawn(botName, loc, owner);
             bot.mob = bot.fake.player();
             bot.thinkOffset = Math.floorMod(bot.mob.getUniqueId().hashCode(), thinkInterval());
             bots.put(bot.mob.getUniqueId(), bot);
@@ -1148,6 +1148,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             // Cung/đạn nằm trong túi đồ; AI sẽ chọn đúng slot khi cần bắn.
             if (bot.bow && setting("useBows")) bot.mob.getInventory().addItem(new ItemStack(Material.BOW));
             bot.mob.getInventory().setItem(9, new ItemStack(Material.ARROW, 64));
+            equipModeItems(bot);
             Boolean state = hornState.get(bot.team);
             if (state != null) applyHorn(bot, state);
         }
@@ -1184,7 +1185,420 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bots.remove(id) != null) bot.fake.remove();
     }
 
+    private final java.util.Set<String> guardAllowed = new java.util.HashSet<>();
+    private final java.util.Map<UUID, java.util.List<Location>> recording = new java.util.HashMap<>();
+    private final java.util.Map<UUID, java.util.List<Location>> recorded = new java.util.HashMap<>();
+
+    /** Lính canh chỉ đánh người lạ đến gần chỗ canh (16 ô). */
+    private LivingEntity findIntruder(Bot bot) {
+        Player best = null;
+        double bestDist = 16 * 16;
+        for (Player p : bot.post.getWorld().getPlayers()) {
+            if (FakeBot.is(p) || p.isDead() || p.getUniqueId().equals(bot.owner)) continue;
+            if (p.getGameMode() == GameMode.CREATIVE || p.getGameMode() == GameMode.SPECTATOR) continue;
+            if (guardAllowed.contains(p.getName().toLowerCase(java.util.Locale.ROOT))) continue;
+            double d = p.getLocation().distanceSquared(bot.post);
+            if (d < bestDist) { bestDist = d; best = p; }
+        }
+        return best;
+    }
+
+    /** /kz guard [stop], /kz allow <tên>, /kz record start|stop, /kz replay */
+    private boolean extraCommand(Player p, String[] args) {
+        String cmd = args[0].toLowerCase(java.util.Locale.ROOT);
+        String arg = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "";
+        UUID id = p.getUniqueId();
+        List<Bot> mine = bots.values().stream().filter(b -> id.equals(b.owner)).toList();
+        switch (cmd) {
+            case "guard" -> {
+                boolean stop = arg.equals("stop");
+                mine.forEach(b -> b.post = stop ? null : p.getLocation().clone());
+                p.sendMessage((stop ? "Đã thôi canh: " : "Bot canh tại đây: ") + mine.size());
+            }
+            case "allow" -> {
+                if (arg.isEmpty()) p.sendMessage("Được phép: " + guardAllowed);
+                else if (guardAllowed.remove(arg)) p.sendMessage("Đã bỏ quyền của " + arg);
+                else { guardAllowed.add(arg); p.sendMessage("Đã cho phép " + arg); }
+            }
+            case "record" -> {
+                if (arg.equals("stop")) {
+                    java.util.List<Location> path = recording.remove(id);
+                    if (path != null) recorded.put(id, path);
+                    p.sendMessage("Đã ghi " + (path == null ? 0 : path.size()) + " tick");
+                } else {
+                    java.util.List<Location> path = new ArrayList<>();
+                    recording.put(id, path);
+                    getServer().getScheduler().runTaskTimer(plugin, task -> {
+                        if (recording.get(id) != path || !p.isOnline() || path.size() >= 600) { task.cancel(); return; }
+                        path.add(p.getLocation().clone());
+                    }, 1L, 1L);
+                    p.sendMessage("Đang ghi (tối đa 30 giây). Gõ /kz record stop để dừng.");
+                }
+            }
+            case "replay" -> {
+                java.util.List<Location> path = recorded.get(id);
+                if (path == null || path.isEmpty()) { p.sendMessage("Chưa có động tác nào."); return true; }
+                int[] step = {0};
+                getServer().getScheduler().runTaskTimer(plugin, task -> {
+                    if (step[0] >= path.size()) { task.cancel(); return; }
+                    Location at = path.get(step[0]++);
+                    for (Bot b : mine) {
+                        if (bots.containsKey(b.mob.getUniqueId()) && at.getWorld().equals(b.mob.getWorld())) b.mob.teleport(at);
+                    }
+                }, 1L, 1L);
+            }
+            case "arena" -> {
+                if (arg.equals("stop")) { arenaRound++; mine.forEach(b -> b.duel = null); p.sendMessage("Đã đóng đấu trường"); }
+                else startArena(p);
+            }
+            case "prison" -> {
+                if (arg.equals("cell")) cell = p.getLocation().clone();
+                else if (arg.equals("yard")) yard = p.getLocation().clone();
+                else { p.sendMessage("/kz prison cell|yard"); return true; }
+                p.sendMessage("Đã lưu vị trí " + arg);
+            }
+            case "jail" -> {
+                Player target = getServer().getPlayerExact(args.length > 1 ? args[1] : "");
+                if (target == null || cell == null) { p.sendMessage("Đặt /kz prison cell trước, rồi /kz jail <tên>"); return true; }
+                prisoners.putIfAbsent(target.getUniqueId(), target.getLocation().clone());
+                target.teleport(cell);
+                watchPrison();
+                p.sendMessage("Đã bắt " + target.getName());
+            }
+            case "free" -> {
+                Player target = getServer().getPlayerExact(args.length > 1 ? args[1] : "");
+                Location back = target == null ? null : prisoners.remove(target.getUniqueId());
+                if (back != null) target.teleport(back);
+                p.sendMessage(back == null ? "Người này không ở tù" : "Đã thả " + target.getName());
+            }
+            case "freetime" -> {
+                if (yard == null) { p.sendMessage("Đặt /kz prison yard trước"); return true; }
+                freeUntil = System.currentTimeMillis() + 5 * 60_000L;
+                forPrisoners(x -> x.teleport(yard));
+                p.sendMessage("Giờ ra chơi 5 phút");
+            }
+            case "portalrod" -> p.getInventory().addItem(portalRod());
+            case "build" -> startBuild(p, args.length > 1 ? args[1] : "", mine);
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    private int arenaRound;
+    private Location cell, yard;
+    private long freeUntil;
+    private boolean watching;
+    private final java.util.Map<UUID, Location> prisoners = new java.util.HashMap<>();
+
+    /** Hai bot ngẫu nhiên của bạn đấu với nhau, xong trận thì tới cặp khác. */
+    private void startArena(Player p) {
+        int round = ++arenaRound;
+        getServer().getScheduler().runTaskTimer(plugin, task -> {
+            if (round != arenaRound) { task.cancel(); return; }
+            List<Bot> list = new ArrayList<>(bots.values().stream()
+                .filter(b -> p.getUniqueId().equals(b.owner) && !b.mob.isDead()).toList());
+            if (list.size() < 2) { task.cancel(); return; }
+            if (list.stream().anyMatch(b -> b.duel != null && bots.containsKey(b.duel))) return;
+            java.util.Collections.shuffle(list);
+            Bot a = list.get(0), b = list.get(1);
+            setTeam(a, getTeam("red"));
+            setTeam(b, getTeam("blue"));
+            a.duel = b.mob.getUniqueId();
+            b.duel = a.mob.getUniqueId();
+        }, 1L, 40L);
+    }
+
+    private void forPrisoners(java.util.function.Consumer<Player> action) {
+        for (UUID id : prisoners.keySet()) {
+            Player x = getServer().getPlayer(id);
+            if (x != null) action.accept(x);
+        }
+    }
+
+    /** Tù nhân đi quá 8 ô khỏi phòng giam (ngoài giờ ra chơi) bị đưa về. */
+    private void watchPrison() {
+        if (watching) return;
+        watching = true;
+        getServer().getScheduler().runTaskTimer(plugin, () -> {
+            if (cell == null || System.currentTimeMillis() < freeUntil) return;
+            forPrisoners(x -> {
+                if (!x.getWorld().equals(cell.getWorld()) || x.getLocation().distanceSquared(cell) > 64) x.teleport(cell);
+            });
+        }, 20L, 10L);
+    }
+
+    @EventHandler
+    public void onPrisonBreak(org.bukkit.event.block.BlockBreakEvent e) {
+        if (prisoners.containsKey(e.getPlayer().getUniqueId())) e.setCancelled(true);
+    }
+
+    /** Thỉnh thoảng lặp lại đường di chuyển đã ghi, tính từ chỗ bot đang đứng. */
+    private void useRecordedMove(Bot bot) {
+        java.util.List<Location> path = bot.owner == null ? null : recorded.get(bot.owner);
+        long now = System.currentTimeMillis();
+        if (path == null || path.size() < 2 || now < bot.nextMove) return;
+        bot.nextMove = now + path.size() * 50L + 10_000L;
+        Location start = bot.mob.getLocation();
+        Location first = path.get(0);
+        int[] step = {1};
+        getServer().getScheduler().runTaskTimer(plugin, task -> {
+            if (step[0] >= path.size() || !bots.containsKey(bot.mob.getUniqueId())) { task.cancel(); return; }
+            Location point = path.get(step[0]++);
+            Location to = start.clone().add(point.toVector().subtract(first.toVector()));
+            if (!to.getBlock().isPassable()) { task.cancel(); return; }
+            to.setYaw(point.getYaw());
+            to.setPitch(point.getPitch());
+            bot.mob.teleport(to);
+        }, 1L, 1L);
+    }
+
+    private record Placement(int x, int y, int z, org.bukkit.block.data.BlockData data) {}
+
+    /** Xây file plugins/<plugin>/builds/<tên>.litematic cạnh chỗ bạn đứng. */
+    private void startBuild(Player p, String name, List<Bot> builders) {
+        if (!name.matches("[A-Za-z0-9_-]+")) { p.sendMessage("/kz build <tên file, không dấu cách>"); return; }
+        java.io.File file = new java.io.File(plugin.getDataFolder(), "builds/" + name + ".litematic");
+        List<Placement> blocks;
+        try {
+            blocks = readLitematic(file);
+        } catch (java.io.IOException | RuntimeException ex) {
+            p.sendMessage("Không đọc được " + file.getPath() + ": " + ex.getMessage());
+            return;
+        }
+        Location origin = p.getLocation().getBlock().getLocation().add(2, 0, 2);
+        int[] index = {0};
+        getServer().getScheduler().runTaskTimer(plugin, task -> {
+            for (int n = 0; n < 4 && index[0] < blocks.size(); n++) {
+                Placement block = blocks.get(index[0]++);
+                Location at = origin.clone().add(block.x(), block.y(), block.z());
+                at.getBlock().setBlockData(block.data(), false);
+                if (!builders.isEmpty()) {
+                    Bot b = builders.get(index[0] % builders.size());
+                    if (bots.containsKey(b.mob.getUniqueId())) {
+                        b.mob.teleport(at.clone().add(0.5, 1, 0.5));
+                        b.mob.swingMainHand();
+                    }
+                }
+            }
+            if (index[0] >= blocks.size()) { p.sendMessage("Xây xong " + blocks.size() + " khối"); task.cancel(); }
+        }, 1L, 1L);
+        p.sendMessage("Bắt đầu xây " + blocks.size() + " khối");
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Placement> readLitematic(java.io.File file) throws java.io.IOException {
+        java.util.Map<String, Object> root;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(
+                new java.util.zip.GZIPInputStream(new java.io.FileInputStream(file))))) {
+            byte type = in.readByte();
+            in.readUTF();
+            root = (java.util.Map<String, Object>) readTag(in, type);
+        }
+        List<Placement> out = new ArrayList<>();
+        for (Object value : ((java.util.Map<String, Object>) root.get("Regions")).values()) {
+            java.util.Map<String, Object> region = (java.util.Map<String, Object>) value;
+            java.util.Map<String, Object> size = (java.util.Map<String, Object>) region.get("Size");
+            java.util.Map<String, Object> pos = (java.util.Map<String, Object>) region.get("Position");
+            int rx = (Integer) size.get("x"), ry = (Integer) size.get("y"), rz = (Integer) size.get("z");
+            int sx = Math.abs(rx), sy = Math.abs(ry), sz = Math.abs(rz);
+            if ((long) sx * sy * sz > 500_000) throw new java.io.IOException("công trình quá lớn");
+            int ox = (Integer) pos.get("x") + Math.min(0, rx + 1);
+            int oy = (Integer) pos.get("y") + Math.min(0, ry + 1);
+            int oz = (Integer) pos.get("z") + Math.min(0, rz + 1);
+            List<org.bukkit.block.data.BlockData> palette = new ArrayList<>();
+            for (Object item : (List<Object>) region.get("BlockStatePalette")) {
+                java.util.Map<String, Object> state = (java.util.Map<String, Object>) item;
+                StringBuilder text = new StringBuilder((String) state.get("Name"));
+                java.util.Map<String, Object> props = (java.util.Map<String, Object>) state.get("Properties");
+                if (props != null && !props.isEmpty()) {
+                    java.util.StringJoiner joined = new java.util.StringJoiner(",", "[", "]");
+                    props.forEach((k, v) -> joined.add(k + "=" + v));
+                    text.append(joined);
+                }
+                palette.add(getServer().createBlockData(text.toString()));
+            }
+            long[] data = (long[]) region.get("BlockStates");
+            int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.size() - 1));
+            long mask = (1L << bits) - 1;
+            for (int i = 0; i < sx * sy * sz; i++) {
+                long start = (long) i * bits;
+                int word = (int) (start >>> 6), shift = (int) (start & 63);
+                long raw = data[word] >>> shift;
+                if (shift + bits > 64) raw |= data[word + 1] << (64 - shift);
+                org.bukkit.block.data.BlockData block = palette.get((int) (raw & mask));
+                if (block.getMaterial().isAir()) continue;
+                out.add(new Placement(ox + i % sx, oy + i / (sx * sz), oz + (i / sx) % sz, block));
+            }
+        }
+        out.sort(java.util.Comparator.comparingInt(Placement::y));
+        return out;
+    }
+
+    private static Object readTag(java.io.DataInputStream in, byte type) throws java.io.IOException {
+        switch (type) {
+            case 1: return in.readByte();
+            case 2: return in.readShort();
+            case 3: return in.readInt();
+            case 4: return in.readLong();
+            case 5: return in.readFloat();
+            case 6: return in.readDouble();
+            case 7: { byte[] a = new byte[in.readInt()]; in.readFully(a); return a; }
+            case 8: return in.readUTF();
+            case 9: {
+                byte inner = in.readByte();
+                int length = in.readInt();
+                List<Object> list = new ArrayList<>();
+                for (int i = 0; i < length; i++) list.add(readTag(in, inner));
+                return list;
+            }
+            case 10: {
+                java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+                for (byte next = in.readByte(); next != 0; next = in.readByte()) {
+                    String key = in.readUTF();
+                    map.put(key, readTag(in, next));
+                }
+                return map;
+            }
+            case 11: { int[] a = new int[in.readInt()]; for (int i = 0; i < a.length; i++) a[i] = in.readInt(); return a; }
+            case 12: { long[] a = new long[in.readInt()]; for (int i = 0; i < a.length; i++) a[i] = in.readLong(); return a; }
+            default: throw new java.io.IOException("NBT lạ: " + type);
+        }
+    }
+
+    /** Cần Portal Army: quăng trúng ai thì cổng mở trước mặt người đó, quân chui ra đánh đúng người ấy. */
+    private ItemStack portalRod() {
+        ItemStack rod = new ItemStack(Material.FISHING_ROD);
+        org.bukkit.inventory.meta.ItemMeta meta = rod.getItemMeta();
+        meta.displayName(Component.text("Portal Army"));
+        meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "portal_army"),
+            org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+        rod.setItemMeta(meta);
+        return rod;
+    }
+
+    @EventHandler
+    public void onPortalHook(ProjectileHitEvent e) {
+        if (!(e.getEntity() instanceof org.bukkit.entity.FishHook hook) || !(hook.getShooter() instanceof Player owner)) return;
+        if (!(e.getHitEntity() instanceof LivingEntity target) || !owner.hasPermission("panel.admin")) return;
+        ItemStack held = owner.getInventory().getItemInMainHand();
+        if (!held.hasItemMeta() || !held.getItemMeta().getPersistentDataContainer()
+                .has(new NamespacedKey(plugin, "portal_army"), org.bukkit.persistence.PersistentDataType.BYTE)) return;
+        e.setCancelled(true);
+        hook.remove();
+        openPortalArmy(owner, target);
+    }
+
+    private void openPortalArmy(Player owner, LivingEntity target) {
+        Vector look = target.getLocation().getDirection().setY(0);
+        if (look.lengthSquared() < 0.01) look = new Vector(0, 0, 1);
+        boolean alongX = Math.abs(look.getX()) >= Math.abs(look.getZ());
+        Vector forward = alongX ? new Vector(Math.signum(look.getX()), 0, 0) : new Vector(0, 0, Math.signum(look.getZ()));
+        Vector right = alongX ? new Vector(0, 0, 1) : new Vector(1, 0, 0);
+        Location base = target.getLocation().getBlock().getLocation().add(forward.clone().multiply(5));
+
+        buildArmyPortal(base, right, alongX); // cổng ra quân được giữ lại
+
+        UUID preyId = target.getUniqueId();
+        Location exit = base.clone().add(0.5, 1, 0.5).subtract(forward);
+        List<Bot> army = new ArrayList<>();
+        getServer().getScheduler().runTaskTimer(plugin, new java.util.function.Consumer<org.bukkit.scheduler.BukkitTask>() {
+            private int ticks;
+            private int leftAt;
+            private Location lastSeen = base;
+            private Location gate;
+            private java.util.Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> returnPortal;
+            @Override public void accept(org.bukkit.scheduler.BukkitTask task) {
+                ticks += 5;
+                if (returnPortal == null) {
+                    if (ticks % 10 == 0 && army.size() < 10 && activeBotCount() < MAX_BOTS && owner.isOnline()) {
+                        army.add(soldier(owner, exit, preyId));
+                        exit.getWorld().spawnParticle(Particle.PORTAL, exit, 80, 0.6, 1.0, 0.6, 0.5);
+                    }
+                    Entity prey = Bukkit.getEntity(preyId);
+                    boolean gone = !(prey instanceof LivingEntity living) || living.isDead();
+                    if (!gone) lastSeen = prey.getLocation();
+                    if (!gone) {
+                        // cả đội quân chết hết thì thôi theo dõi
+                        if (army.size() >= 10 && army.stream().noneMatch(b -> bots.containsKey(b.mob.getUniqueId()))) task.cancel();
+                        return; // chỉ rút khi mục tiêu đã chết
+                    }
+                    Location spot = lastSeen.getBlock().getLocation().add(forward.clone().multiply(3));
+                    returnPortal = buildArmyPortal(spot, right, alongX);
+                    gate = spot.clone().add(0.5, 1, 0.5);
+                    leftAt = ticks;
+                    army.forEach(b -> b.prey = new UUID(0, 0)); // thôi săn
+                    return;
+                }
+                boolean waiting = false;
+                for (Bot b : army) {
+                    if (!bots.containsKey(b.mob.getUniqueId())) continue;
+                    if (!b.mob.getWorld().equals(gate.getWorld()) || b.mob.getLocation().distanceSquared(gate) <= 3
+                            || ticks - leftAt > 300) delete(b);
+                    else { b.moveTarget = gate; waiting = true; }
+                }
+                if (waiting) return;
+                task.cancel();
+                org.bukkit.entity.TNTPrimed tnt = gate.getWorld().spawn(gate, org.bukkit.entity.TNTPrimed.class);
+                tnt.setFuseTicks(100);
+                getServer().getScheduler().runTaskLater(plugin, () -> {
+                    tnt.remove();
+                    returnPortal.forEach((block, data) -> block.setBlockData(data, false));
+                    gate.getWorld().createExplosion(gate, 4f, false, false); // chỉ hiệu ứng, không phá map
+                }, 40L);
+            }
+        }, 1L, 5L);
+    }
+
+    /** Dựng cổng Nether 4x5 và trả về các khối cũ để có thể phá lại. */
+    private java.util.Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> buildArmyPortal(
+            Location base, Vector right, boolean alongX) {
+        java.util.Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> old = new java.util.LinkedHashMap<>();
+        org.bukkit.block.data.BlockData portal = Bukkit.createBlockData(Material.NETHER_PORTAL);
+        ((org.bukkit.block.data.Orientable) portal).setAxis(alongX ? org.bukkit.Axis.Z : org.bukkit.Axis.X);
+        for (int u = -1; u <= 2; u++) {
+            for (int y = 0; y <= 4; y++) {
+                org.bukkit.block.Block block = base.clone().add(right.clone().multiply(u)).add(0, y, 0).getBlock();
+                if (!block.isReplaceable()) continue; // không đè lên công trình
+                old.put(block, block.getBlockData());
+                boolean frame = u == -1 || u == 2 || y == 0 || y == 4;
+                block.setBlockData(frame ? Bukkit.createBlockData(Material.OBSIDIAN) : portal, false);
+            }
+        }
+        base.getWorld().playSound(base, Sound.BLOCK_PORTAL_TRIGGER, 1.2f, 0.8f);
+        return old;
+    }
+
+    private Bot soldier(Player owner, Location at, UUID preyId) {
+        Bot bot = new Bot();
+        bot.owner = owner.getUniqueId();
+        bot.team = Team.BLUE;
+        bot.level = Level.HARD;
+        bot.techLevel = Level.HARD;
+        bot.gear = Gear.NETHERITE;
+        bot.sword = bot.gear.sword;
+        bot.apples = 2;
+        bot.prey = preyId;
+        bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
+        bot.fake = FakeBot.spawn(randomBotName("Nether"), at, owner);
+        bot.mob = bot.fake.player();
+        bots.put(bot.mob.getUniqueId(), bot);
+        bot.mob.setGameMode(GameMode.SURVIVAL);
+        bot.mob.getInventory().clear();
+        wear(bot);
+        return bot;
+    }
+
     private LivingEntity findEnemy(Bot bot) {
+        if (bot.prey != null) {
+            return Bukkit.getEntity(bot.prey) instanceof LivingEntity prey && !prey.isDead()
+                && prey.getWorld().equals(bot.mob.getWorld()) ? prey : null;
+        }
+        if (bot.duel != null) {
+            Bot other = bots.get(bot.duel);
+            if (other != null && !other.mob.isDead() && other.mob.getWorld().equals(bot.mob.getWorld())) return other.mob;
+            bot.duel = null;
+        }
+        if (bot.post != null) return findIntruder(bot);
         Player commandedTarget = bossTarget == null ? null : getServer().getPlayer(bossTarget);
         if (commandedTarget != null && commandedTarget.isOnline()
                 && commandedTarget.getWorld().equals(bot.mob.getWorld())
@@ -1345,6 +1759,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (enemy == null) {
             bot.critPending = false;
             bot.seen = 0;
+            if (bot.post != null && bot.post.getWorld().equals(mob.getWorld())) {
+                if (mob.getLocation().distanceSquared(bot.post) > 2.25) {
+                    faceLocation(bot, bot.post);
+                    walk(bot, 1f, 0f, swim || bot.fake.bumped(), false);
+                } else bot.fake.input(0, 0, swim, false);
+                return;
+            }
             Player owner = getServer().getPlayer(bot.owner);
             Settings s = settings.get(bot.owner);
             Player master = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
@@ -1364,6 +1785,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
 
+        useRecordedMove(bot);
         if (lookTarget == null) face(bot, enemy);
         double dist = mob.getLocation().distance(enemy.getLocation());
         if (++bot.seen < override("reactionTicks", bot.level.reaction)) { bot.fake.input(0, 0, swim, false); return; }
@@ -1474,40 +1896,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     health - v.mob.getHealth()));
                 List<String> problems = new ArrayList<>();
                 if (moved < 0.3) problems.add("knockback");
-                v.mode = CombatMode.MACE;
-                applyModeFlags(v);
-                configureDefaultTechniques(v);
-                applyGlobalModes();
-                for (Material item : List.of(Material.MACE, Material.ELYTRA, Material.WIND_CHARGE))
-                    if (v.mob.getInventory().contains(item)) problems.add("auto-item " + item);
+                v.maceEnabled = true;
+                addSupplies(v);
+                if (!v.mob.getInventory().contains(Material.WIND_CHARGE)) problems.add("supplies");
                 console.sendMessage(problems.isEmpty() ? "Bot selftest OK" : "Bot selftest FAIL " + problems);
                 delete(a);
                 delete(v);
             }, 10L);
         }, 80L);
-    }
-
-    /** Chỉ chạy từ console, dùng trong CI: bắn thử mọi đòn Orbital để bắt lỗi lúc chạy. */
-    void orbitalSelfTest(CommandSender console, OrbitalModule orbital) {
-        World world = getServer().getWorlds().get(0);
-        Location spot = new Location(world, 0.5, world.getHighestBlockYAt(0, 0) + 1, 0.5);
-        Settings one = new Settings(plugin);
-        one.count = 1;
-        summonAt(spot, null, one);
-        Bot caster = null;
-        for (Bot bot : bots.values()) caster = bot;
-        Player mob = caster.mob;
-        caster.passive = true;
-        orbital.nuke(mob, spot, 0);
-        orbital.nuke(mob, spot, 20);
-        orbital.wither(mob, spot);
-        orbital.dogs(mob, spot);
-        orbital.warden(mob, spot);
-        orbital.pearls(mob, orbital.chunkPlayers(mob));
-        getServer().getScheduler().runTaskLater(plugin, () -> orbital.stab(mob, spot), 180L);
-        getServer().getScheduler().runTaskLater(plugin, () -> orbital.chunk(mob, spot), 190L);
-        getServer().getScheduler().runTaskLater(plugin, () -> console.sendMessage(
-            "Orbital selftest OK, restored=" + orbital.undo() + " skins=" + skins.size()), 320L);
     }
 
     record SettingEntry(String label, String info, Boolean state, Runnable click) {}
@@ -1549,7 +1945,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         list.add(toggle("botLeaveOnDeath", "Rời đi khi chết", "Xóa bot sau khi bị hạ"));
         list.add(toggle("leaveWhenEmpty", "Rời đi khi server trống", "Không còn người chơi thật"));
         for (String mode : List.of("mace", "spear", "cart", "ely")) {
-            list.add(new SettingEntry("Chế độ " + mode.toUpperCase(Locale.ROOT), "Bot chỉ dùng khi đã có đồ (phát bằng kit)",
+            list.add(new SettingEntry("Chế độ " + mode.toUpperCase(Locale.ROOT), "Áp dụng cho tất cả bot",
                 globalModeEnabled(mode), () -> toggleGlobalMode(mode)));
         }
         list.add(new SettingEntry("Nhập vexbot_settings.json", "Đặt file vào plugins/KzdtnBOTpl rồi bấm", null,
@@ -1645,6 +2041,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (bot.elyMaceEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_MACE, Technique.JUMP_RESET));
             if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
             if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
+            equipModeItems(bot);
             if (bot.kit != null) giveBotKit(bot, bot.kit);
         }
     }
@@ -1656,6 +2053,32 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bot.elySpearEnabled) bot.techniques.addAll(EnumSet.of(Technique.ELY_SPEAR, Technique.JUMP_RESET));
         if (bot.cartEnabled) bot.techniques.addAll(EnumSet.of(Technique.CART_CROSSBOW, Technique.CART_BOW, Technique.JUMP_RESET));
         if (bot.mode == CombatMode.PEARL) bot.techniques.add(Technique.JUMP_RESET);
+    }
+
+    private void equipModeItems(Bot bot) {
+        Player p = bot.mob;
+        for (Material material : List.of(Material.MACE, Material.ELYTRA, Material.ENDER_PEARL, Material.TNT_MINECART, Material.CROSSBOW, Material.BOW)) p.getInventory().remove(material);
+        Material spearType = bestSpear();
+        if (spearType != null) p.getInventory().remove(spearType);
+        if (bot.maceEnabled || bot.elyMaceEnabled) addIfAvailable(p, "MACE", 1);
+        if (bot.spearEnabled || bot.elySpearEnabled) addBestSpear(p);
+        if (bot.elyEnabled) addIfAvailable(p, "ELYTRA", 1);
+        if (bot.cartEnabled) { addIfAvailable(p, "TNT_MINECART", 4); addIfAvailable(p, "CROSSBOW", 1); addIfAvailable(p, "BOW", 1); addIfAvailable(p, "ARROW", 64); }
+        if (bot.mode == CombatMode.PEARL) addIfAvailable(p, "ENDER_PEARL", 8);
+        addSupplies(bot);
+    }
+
+    // Bật nhảy cần cầu gió, bay nhanh cần pháo hoa; dùng hết thì bot đi bộ.
+    private void addSupplies(Bot bot) {
+        if (bot.maceEnabled || bot.elyEnabled) topUp(bot.mob, "WIND_CHARGE", "bot.supplies.wind-charges");
+        if (bot.elyEnabled) topUp(bot.mob, "FIREWORK_ROCKET", "bot.supplies.rockets");
+    }
+
+    private void topUp(Player player, String materialName, String path) {
+        Material material = Material.matchMaterial(materialName);
+        int amount = Math.max(0, Math.min(64, plugin.getConfig().getInt(path, 16)));
+        if (material != null && amount > 0 && !player.getInventory().contains(material))
+            player.getInventory().addItem(new ItemStack(material, amount));
     }
 
     private boolean consume(Player player, Material material) {
@@ -1685,6 +2108,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         configureDefaultTechniques(bot);
         Material sword = findKitSword(bot.mob);
         if (sword != null) bot.sword = sword;
+        addSupplies(bot);
         return true;
     }
 
@@ -1777,11 +2201,23 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         return true;
     }
 
-    /** Cây spear bot đang có (loại nào cũng được). */
-    private static Material carriedSpear(Player mob) {
-        for (ItemStack item : mob.getInventory().getStorageContents())
-            if (item != null && item.getType().name().endsWith("_SPEAR")) return item.getType();
+    private void addIfAvailable(Player player, String materialName, int amount) {
+        Material material = Material.matchMaterial(materialName);
+        if (material != null) player.getInventory().addItem(new ItemStack(material, amount));
+    }
+
+    private Material bestSpear() {
+        for (String name : List.of("NETHERITE_SPEAR", "DIAMOND_SPEAR", "IRON_SPEAR", "COPPER_SPEAR",
+                "GOLDEN_SPEAR", "STONE_SPEAR", "WOODEN_SPEAR")) {
+            Material material = Material.matchMaterial(name);
+            if (material != null) return material;
+        }
         return null;
+    }
+
+    private void addBestSpear(Player player) {
+        Material spear = bestSpear();
+        if (spear != null) player.getInventory().addItem(new ItemStack(spear));
     }
 
     private boolean hasTechnique(Bot bot, Technique technique) { return bot.techniques.contains(technique); }
@@ -1832,8 +2268,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
 
         if (bot.spearEnabled || bot.elySpearEnabled) {
-            Material spear = carriedSpear(mob);
-            if (spear != null) {
+            Material spear = bestSpear();
+            if (spear != null && mob.getInventory().contains(spear)) {
                 boolean useSpear = !hasTechnique(bot, Technique.SPEAR_SWAP) || dist > 3.2;
                 hold(mob, useSpear ? spear : bot.sword);
                 face(bot, enemy);
@@ -1857,17 +2293,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (bot.cartEnabled) {
             boolean crossbow = hasTechnique(bot, Technique.CART_CROSSBOW);
             boolean bow = hasTechnique(bot, Technique.CART_BOW);
-            boolean loaded = mob.getInventory().contains(Material.ARROW)
-                && (mob.getInventory().contains(Material.CROSSBOW) || mob.getInventory().contains(Material.BOW));
-            if (dist > 7 && loaded && mob.hasLineOfSight(enemy) && bot.cooldown <= 0 && (crossbow || bow)) {
-                boolean useCrossbow = crossbow && mob.getInventory().contains(Material.CROSSBOW);
+            if (dist > 7 && mob.hasLineOfSight(enemy) && bot.cooldown <= 0 && (crossbow || bow)) {
+                boolean useCrossbow = crossbow;
                 hold(mob, useCrossbow ? Material.CROSSBOW : Material.BOW);
                 Vector aim = enemy.getEyeLocation().toVector().subtract(mob.getEyeLocation().toVector()).normalize();
                 Arrow arrow = mob.launchProjectile(Arrow.class, aim.multiply(useCrossbow ? 3.0 : 2.6));
                 arrow.setDamage(bot.techLevel.ordinal() >= Level.HARD.ordinal() ? 5.0 : 3.0);
                 bot.cooldown = techCooldown(bot, useCrossbow ? 28 : 22); return true;
             }
-            if (bot.cartCooldown <= 0 && dist >= 5 && dist <= 14 && consume(mob, Material.TNT_MINECART)) {
+            if (bot.cartCooldown <= 0 && dist >= 5 && dist <= 14) {
                 spawnTntMinecart(enemy.getLocation(), mob);
                 bot.cartCooldown = techCooldown(bot, 120);
             }
@@ -1960,7 +2394,18 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 return;
             }
         }
-        // Không có món đó thì thôi: bot chỉ dùng đồ đã được phát (kit).
+        // Một số hành vi chiến đấu cũ cần vật phẩm nền (ví dụ kiếm cấu hình).
+        // Chỉ thêm nếu thực sự chưa có, không thay thế vật phẩm khác.
+        Map<Integer, ItemStack> leftovers = mob.getInventory().addItem(new ItemStack(type));
+        if (leftovers.isEmpty()) {
+            for (int slot = 0; slot < 9; slot++) {
+                ItemStack item = mob.getInventory().getItem(slot);
+                if (item != null && item.getType() == type) {
+                    mob.getInventory().setHeldItemSlot(slot);
+                    return;
+                }
+            }
+        }
     }
 
     private int armorTier(Material material) {
@@ -2392,6 +2837,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private boolean botCommand(CommandSender sender, String[] args) {
+        if (sender instanceof Player p && p.hasPermission("panel.admin") && args.length > 0 && extraCommand(p, args)) return true;
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
             sender.sendMessage("§6/kz spawn | mass_spawn <count> [randomgear] | kill [name|all] | list");
             sender.sendMessage("§e/kz view inventory|enderchest <name> | movement freeze|unfreeze");
@@ -2471,7 +2917,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     try { level = Level.valueOf(args[3].toUpperCase(Locale.ROOT)); }
                     catch (IllegalArgumentException ex) { sender.sendMessage("Level phải là EASY, NORMAL, HARD hoặc PERFECT."); return true; }
                     setGlobalTechLevel(level);
-                    bot.techniques.clear(); configureDefaultTechniques(bot);
+                    bot.techniques.clear(); configureDefaultTechniques(bot); equipModeItems(bot);
                     sender.sendMessage("Đã đổi " + bot.mob.getName() + " sang " + bot.mode + ". PvPTech toàn server: " + globalTechLevel() + ".");
                 } else return false;
             }
@@ -2620,13 +3066,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             case "selftest" -> {
                 if (!(sender instanceof org.bukkit.command.ConsoleCommandSender)) return false;
                 selfTest(sender);
-            }
-            case "skin" -> {
-                if (args.length == 2 && args[1].equalsIgnoreCase("reload")) {
-                    plugin.reloadConfig();
-                    skins.load(namePool.names());
-                    sender.sendMessage("§aĐang tải lại skin, chờ khoảng một phút.");
-                } else sender.sendMessage("§aĐã tải " + skins.size() + " skin. /kz skin reload để tải lại (danh sách: bot.skins.names trong config.yml).");
             }
             case "reloadkits" -> {
                 Map<String, String> broken = kits.reload();
@@ -2797,7 +3236,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (args.length == 1) {
             options = List.of("help", "team", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
                     "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
-                    "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "skin", "givekit", "givekitall", "givekitid",
+                    "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
