@@ -38,6 +38,7 @@ Các nhóm thao tác gồm:
 - Tạo đội bằng lệnh: `/kz team create do red` (bạn vào đội luôn), `/kz team spawn do 3`, `/kz team war do xanh 5`, `/kz team kill do`. Màu: aqua, gold, purple, green, yellow, red, blue, cyan, white.
 - Bot **không tự được cấp** mace, spear, elytra, đồ cart, cầu gió hay pháo hoa. Muốn bot dùng thì phát kit có món đó; bật mode chỉ cho phép dùng.
 - Bot có skin ngẫu nhiên lấy từ Mojang theo tên tài khoản. Thêm tên (copy từ NameMC) vào `bot.skins.names` rồi `/kz skin reload`.
+- Nuke chọn số vòng: `/orbital nuke 30` (1-40), hoặc lấy sẵn trong `/panel` > Orbitals. Từ 30 vòng trở lên rất nặng.
 - Orbital: `/orbital nuke|stab|dogs|wither|chunkeater|stasis|totem|warden|pearl`, `/orbital give <người> <loại>`. Làm theo [Orbitalstrike-Plugin](https://github.com/xFairyzz/Orbitalstrike-Plugin) của Fairyzz (MIT). Nên đặt `max-tnt-per-tick: 1000` trong `spigot.yml`.
 - Sau khi sửa file trong `Kz_kits/`, dùng **`/kz reloadkits`** để kiểm tra lỗi và phát lại kit cho bot đang dùng.
 

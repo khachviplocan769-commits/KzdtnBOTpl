@@ -364,7 +364,8 @@ final class SmpModule implements Listener {
             case "rain_rod" -> "Rain Rod";
             case "null_rod" -> "Null Rod";
             case "minecart_cannon" -> "Minecart Cannon";
-            default -> "SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' ');
+            default -> id.startsWith("cannon_nuke_") ? "Nuke shot · " + id.substring(12) + " vòng"
+                : "SMP: " + id.toUpperCase(Locale.ROOT).replace('_', ' ');
         };
         meta.displayName(Component.text(displayName,
             id.contains("horn") ? NamedTextColor.GOLD : NamedTextColor.LIGHT_PURPLE));
@@ -389,7 +390,7 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog|chunk|stasis|warden|pearl)")
+            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke(_([1-9]|[1-3][0-9]|40))?|stab|wither|dog|chunk|stasis|warden|pearl)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -778,11 +779,11 @@ final class SmpModule implements Listener {
     }
 
     int orbitalRingCount() {
-        return Math.max(1, Math.min(10, plugin.getConfig().getInt("unstable.orbitals.ring-count", 10)));
+        return Math.max(1, Math.min(OrbitalModule.MAX_RINGS, plugin.getConfig().getInt("unstable.orbitals.ring-count", 10)));
     }
 
     int cycleOrbitalRingCount() {
-        int[] values = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        int[] values = {5, 10, 15, 20, 25, 30, 40};
         int current = orbitalRingCount(), index = 0;
         for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
         int next = values[(index + 1) % values.length];
@@ -892,8 +893,9 @@ final class SmpModule implements Listener {
 
     private void useCannon(Player p, String type) {
         Location target = orbital.target(p);
+        if (type.startsWith("nuke_")) { orbital.nuke(p, target, Integer.parseInt(type.substring(5))); return; }
         switch (type.toLowerCase(Locale.ROOT)) {
-            case "nuke" -> orbital.nuke(p, target);
+            case "nuke" -> orbital.nuke(p, target, 0);
             case "stab" -> orbital.stab(p, target);
             case "wither" -> orbital.wither(p, target);
             case "dog" -> orbital.dogs(p, target);

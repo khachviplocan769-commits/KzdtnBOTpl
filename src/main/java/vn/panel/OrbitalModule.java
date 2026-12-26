@@ -31,6 +31,7 @@ final class OrbitalModule implements Listener {
     /** Khối đã mất của từng đợt bắn, đợt mới nhất nằm cuối. */
     private final LinkedHashMap<Integer, Map<Block, BlockData>> craters = new LinkedHashMap<>();
     private int nextStrike;
+    private final Map<Long, Integer> tickets = new HashMap<>();
     private final Map<UUID, Location> stasis = new HashMap<>();
 
     OrbitalModule(ServerPanel plugin) {
@@ -53,14 +54,18 @@ final class OrbitalModule implements Listener {
      * Theo NukeStrike của Fairyzz: TNT hiện lơ lửng trên mục tiêu, sau 1,5 giây bung thành các vòng cách nhau 4 ô
      * (mỗi vòng bỏ ngẫu nhiên 20-35%), rơi xuống và cùng nổ.
      */
-    void nuke(Player player, Location target) {
+    static final int MAX_RINGS = 40;
+
+    /** wanted = 0 thì dùng số vòng trong config. */
+    void nuke(Player player, Location target, int wanted) {
         int strike = newStrike();
-        int rings = Math.max(1, Math.min(10, cfg().getInt("unstable.orbitals.ring-count", 10)));
+        int rings = Math.max(1, Math.min(MAX_RINGS, wanted > 0 ? wanted : cfg().getInt("unstable.orbitals.ring-count", 10)));
         double x0 = target.getBlockX(), z0 = target.getBlockZ();
         Location center = new Location(target.getWorld(), x0 + 0.5,
             target.getBlockY() + cfg().getInt("unstable.orbitals.nuke-height", 74), z0 + 0.5);
         if (!loaded(center)) return;
         beam(target, 50);
+        if (rings > 10) keepTicking(center, rings * 4);
         List<TNTPrimed> all = new ArrayList<>();
         all.add(hovering(center, player, strike)); // quả giữa rơi thẳng
         List<Vector> velocities = new ArrayList<>();
@@ -92,6 +97,29 @@ final class OrbitalModule implements Listener {
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
             for (TNTPrimed tnt : all) if (!tnt.isDead()) tnt.setFuseTicks(1);
         }, 160L);
+    }
+
+    /** Nuke lớn bay xa hơn vùng mô phỏng quanh người chơi: giữ các chunk hoạt động cho tới khi nổ xong. */
+    private void keepTicking(Location center, int radius) {
+        World world = center.getWorld();
+        List<Long> held = new ArrayList<>();
+        int cx = center.getBlockX() >> 4, cz = center.getBlockZ() >> 4, r = (radius >> 4) + 1;
+        for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) {
+            long key = org.bukkit.Chunk.getChunkKey(x, z);
+            held.add(key);
+            int chunkX = x, chunkZ = z;
+            if (tickets.merge(key, 1, Integer::sum) == 1)
+                world.getChunkAtAsync(x, z).thenAccept(chunk -> {
+                    if (tickets.containsKey(key)) world.addPluginChunkTicket(chunkX, chunkZ, plugin);
+                });
+        }
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            for (long key : held)
+                if (tickets.merge(key, -1, Integer::sum) <= 0) {
+                    tickets.remove(key);
+                    world.removePluginChunkTicket((int) key, (int) (key >> 32), plugin);
+                }
+        }, 240L);
     }
 
     private TNTPrimed hovering(Location at, Player source, int strike) {

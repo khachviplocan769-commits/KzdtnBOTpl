@@ -304,12 +304,21 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             : sender instanceof Player p ? p : null;
         String type = args.length > at ? args[at].toLowerCase(Locale.ROOT) : "";
         boolean coords = type.equals("stasis") || type.equals("totem");
-        if (target == null || !ORBITAL_TYPES.contains(type) || (args.length != at + 1 && !(coords && args.length == at + 4))) {
+        int rings = 0;
+        if (type.equals("nuke") && args.length == at + 2) {
+            try { rings = Integer.parseInt(args[at + 1]); } catch (NumberFormatException ignored) { }
+            if (rings < 1 || rings > OrbitalModule.MAX_RINGS) {
+                sender.sendMessage("§cSố vòng từ 1 đến " + OrbitalModule.MAX_RINGS + ".");
+                return true;
+            }
+        }
+        if (target == null || !ORBITAL_TYPES.contains(type) || (args.length != at + 1 && !(coords && args.length == at + 4) && rings == 0)) {
             sender.sendMessage("§e/orbital <" + String.join("|", ORBITAL_TYPES) + "> [x y z] | /orbital give <người> <loại> [x y z]");
             return true;
         }
         if (!on(Feature.ORBITAL)) { sender.sendMessage("§cOrbital đang tắt trong /panel."); return true; }
         Location spot = target.getLocation();
+        if (rings > 0) type = "nuke_" + rings;
         if (args.length == at + 4) {
             try {
                 spot = new Location(target.getWorld(), Double.parseDouble(args[at + 1]),
@@ -731,6 +740,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (args.length == 1) options.add("give");
             else if (args[0].equalsIgnoreCase("give") && args.length == 2) return null;
             else if (args[0].equalsIgnoreCase("give") && args.length == 3) options.addAll(ORBITAL_TYPES);
+            if ((args.length == 2 && args[0].equalsIgnoreCase("nuke")) || (args.length == 4 && args[2].equalsIgnoreCase("nuke")))
+                options.addAll(List.of("5", "10", "15", "20", "30", "40"));
             return options.stream().filter(x -> x.startsWith(typed)).toList();
         }
         if (command.getName().equalsIgnoreCase("smp")) {
@@ -815,7 +826,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         if (v.cat == Cat.ORBITALS) {
             list.add(toggleRow(Feature.ORBITAL));
-            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Số vòng của Nuke (1-10, mặc định 10).",
+            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Cho cần Nuke thường: 5 / 10 / 15 / 20 / 25 / 30 / 40.",
                 () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), ACCENT))));
             list.add(row("Hoàn tác hố nổ", "Dựng lại hố của đợt Nuke/Stab gần nhất.", () -> {
                 if (!p.hasPermission("panel.admin")) return;
@@ -823,6 +834,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 p.sendMessage(text(restored == 0 ? "Không có hố nào để hoàn tác." : "Đã khôi phục " + restored + " khối.", ACCENT));
             }));
             list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke", "Cần câu gọi mưa TNT."));
+            for (int rings : new int[]{20, 30, 40})
+                list.add(orbitalRow(p, "Nuke " + rings + " vòng", Material.TNT, "cannon_nuke_" + rings,
+                    "Bán kính " + rings * 4 + " ô" + (rings > 20 ? ", rất nặng cho server." : ".")));
             list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu khoan thẳng xuống đáy, obsidian chặn."));
             list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Mưa đầu Wither 30 giây, bám người gần nhất."));
             list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "50 sói mặc giáp, Speed và Strength."));

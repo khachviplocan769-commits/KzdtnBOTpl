@@ -67,6 +67,7 @@ structures:
 # Cấu hình kỹ năng Unstable SMP
 unstable:
   orbitals:
+    # Số vòng của cần Nuke thường (1-40). Vòng cách nhau 4 ô.
     ring-count: 10
     # Nuke và Stab theo Orbitalstrike-Plugin của Fairyzz. Server yếu thì giảm ring-count.
     nuke-height: 74

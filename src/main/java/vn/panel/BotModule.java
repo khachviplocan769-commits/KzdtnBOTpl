@@ -1498,7 +1498,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         for (Bot bot : bots.values()) caster = bot;
         Player mob = caster.mob;
         caster.passive = true;
-        orbital.nuke(mob, spot);
+        orbital.nuke(mob, spot, 0);
+        orbital.nuke(mob, spot, 20);
         orbital.wither(mob, spot);
         orbital.dogs(mob, spot);
         orbital.warden(mob, spot);
