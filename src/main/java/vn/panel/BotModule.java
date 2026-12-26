@@ -1234,8 +1234,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             if (mob.isDead()) continue;
             if (bot.boostCooldown > 0) bot.boostCooldown--;
             if (bot.stagger > 0) bot.stagger--;
-            // Không nhận được sự kiện vận tốc thì tự tính lực đẩy lùi.
-            if (bot.push == null && bot.hitBy != null) bot.push = knockbackFrom(bot, bot.hitBy);
+            // Server trả PlayerVelocityEvent không kèm lực ngang khi bot bị chém, nên tự tính lực đẩy lùi.
+            if (bot.hitBy != null && (bot.push == null || Math.hypot(bot.push.getX(), bot.push.getZ()) < 0.05)) {
+                Vector hit = knockbackFrom(bot, bot.hitBy);
+                if (hit != null) bot.push = hit;
+            }
             bot.hitBy = null;
             if (bot.push != null) {
                 launch(bot, bot.push);
@@ -1462,10 +1465,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         getServer().getScheduler().runTaskLater(plugin, () -> {
             double startZ = v.mob.getLocation().getZ(), health = v.mob.getHealth();
             a.mob.attack(v.mob);
-            console.sendMessage("DIAG after attack a=" + a.mob.getLocation().toVector() + " v=" + v.mob.getLocation().toVector()
-                + " vel=" + v.mob.getVelocity() + " push=" + v.push + " hitBy=" + v.hitBy + " ground=" + v.mob.isOnGround());
-            for (int i = 1; i <= 3; i++) getServer().getScheduler().runTaskLater(plugin, () -> console.sendMessage(
-                "DIAG v=" + v.mob.getLocation().toVector() + " vel=" + v.mob.getVelocity() + " ground=" + v.mob.isOnGround()), i);
             getServer().getScheduler().runTaskLater(plugin, () -> {
                 double moved = v.mob.getLocation().getZ() - startZ;
                 console.sendMessage(String.format(Locale.ROOT, "Knockback: moved=%.2f damage=%.2f", moved,
