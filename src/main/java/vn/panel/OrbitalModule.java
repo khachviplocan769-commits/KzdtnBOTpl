@@ -43,22 +43,31 @@ final class OrbitalModule implements Listener {
             : block.getLocation().add(0.5, 1.0, 0.5);
     }
 
-    /** Giống OrbitalRailgun: 600 TNT thả từ 50 ô, bung 10 vòng. Không dùng kiểu và số TNT trong Panel. */
+    /** Theo OrbitalRailgun: TNT thả từ 50 ô. Số vòng (1-10) và TNT mỗi tick chỉnh trong Panel. */
     void nuke(Player player, Location target, List<Vector> offsets, int perTick) {
         int strike = newStrike();
-        beam(target, 50);
-        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            Location top = target.clone().add(0, 50, 0);
-            if (!loaded(top)) return;
-            for (int ring = 0; ring < 10; ring++) {
-                double speed = (2.0 + 1.3 * ring) / 10.0;
-                int count = 24 + 8 * ring;
-                for (int i = 0; i < count; i++) {
-                    double angle = Math.PI * 2.0 * i / count;
-                    spawn(top, player, strike, 80).setVelocity(new Vector(Math.cos(angle) * speed, 0, Math.sin(angle) * speed));
-                }
+        int rings = Math.max(1, Math.min(10, plugin.getConfig().getInt("unstable.orbitals.ring-count", 10)));
+        List<Vector> speeds = new ArrayList<>();
+        for (int ring = 0; ring < rings; ring++) {
+            double speed = (2.0 + 1.3 * ring) / 10.0;
+            int count = 24 + 8 * ring;
+            for (int i = 0; i < count; i++) {
+                double angle = Math.PI * 2.0 * i / count;
+                speeds.add(new Vector(Math.cos(angle) * speed, 0, Math.sin(angle) * speed));
             }
-        }, 20L);
+        }
+        beam(target, 50);
+        Location top = target.clone().add(0, 50, 0);
+        new BukkitRunnable() {
+            private int index;
+            @Override public void run() {
+                if (!loaded(top)) { cancel(); return; }
+                for (int n = 0; index < speeds.size() && n < perTick; n++) {
+                    spawn(top, player, strike, 80).setVelocity(speeds.get(index++));
+                }
+                if (index >= speeds.size()) cancel();
+            }
+        }.runTaskTimer(plugin, 20L, 1L);
     }
 
     /** Vòng đồng tâm: vòng càng ngoài càng nhiều TNT, cộng một quả chính giữa. */

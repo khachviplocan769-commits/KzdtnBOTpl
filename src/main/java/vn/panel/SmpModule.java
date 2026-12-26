@@ -763,7 +763,7 @@ final class SmpModule implements Listener {
     }
 
     int orbitalRingCount() {
-        return Math.max(6, Math.min(40, plugin.getConfig().getInt("unstable.orbitals.ring-count", 20)));
+        return Math.max(1, Math.min(10, plugin.getConfig().getInt("unstable.orbitals.ring-count", 10)));
     }
 
     int cycleOrbitalTntCount() {
@@ -777,7 +777,7 @@ final class SmpModule implements Listener {
     }
 
     int cycleOrbitalRingCount() {
-        int[] values = {6, 10, 20, 30, 40};
+        int[] values = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
         int current = orbitalRingCount(), index = 0;
         for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
         int next = values[(index + 1) % values.length];
@@ -787,11 +787,11 @@ final class SmpModule implements Listener {
     }
 
     int orbitalSpawnPerTick() {
-        return Math.max(1, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
+        return Math.max(10, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.spawn-per-tick", 40)));
     }
 
     int cycleOrbitalSpawnPerTick() {
-        int[] values = {10, 20, 40, 60, 80};
+        int[] values = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100};
         int current = orbitalSpawnPerTick(), index = 0;
         for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
         int next = values[(index + 1) % values.length];
