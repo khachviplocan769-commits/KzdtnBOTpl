@@ -36,42 +36,29 @@ final class OrbitalModule implements Listener {
     }
 
     Location target(Player player) {
-        int range = Math.max(32, Math.min(256, plugin.getConfig().getInt("unstable.orbitals.range", 200)));
+        int range = 500; // tầm ngắm như OrbitalRailgun
         Block block = player.getTargetBlockExact(range);
         return block == null
             ? player.getEyeLocation().add(player.getEyeLocation().getDirection().multiply(32))
             : block.getLocation().add(0.5, 1.0, 0.5);
     }
 
+    /** Giống OrbitalRailgun: 600 TNT thả từ 50 ô, bung 10 vòng. Không dùng kiểu và số TNT trong Panel. */
     void nuke(Player player, Location target, List<Vector> offsets, int perTick) {
         int strike = newStrike();
-        int height = Math.max(10, Math.min(120, plugin.getConfig().getInt("unstable.orbitals.height", 50)));
-        int fuse = fallTicks(height) + 1;
-        beam(target, height);
-        boolean animated = plugin.getConfig().getBoolean("unstable.orbitals.animated", true);
-        // Kiểu animated: TNT treo trên tâm rồi cùng bung ra thành hình, rơi và nổ đồng loạt.
-        int hover = animated ? 30 : 0;
-        double reach = (1 - Math.pow(0.98, fuse)) / 0.02; // quãng ngang đi được trên mỗi đơn vị vận tốc
-        new BukkitRunnable() {
-            private int index;
-            @Override public void run() {
-                for (int spawned = 0; index < offsets.size() && spawned < perTick; spawned++) {
-                    Vector offset = offsets.get(index++);
-                    Location at = target.clone().add(0, height, 0);
-                    if (!animated) at.add(offset);
-                    if (!loaded(at)) continue;
-                    TNTPrimed tnt = spawn(at, player, strike, fuse + hover);
-                    if (!animated) continue;
-                    tnt.setGravity(false);
-                    plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-                        if (!tnt.isValid()) return;
-                        tnt.setGravity(true);
-                        tnt.setVelocity(new Vector(offset.getX() / reach, 0, offset.getZ() / reach));
-                    }, hover);
+        beam(target, 50);
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+            Location top = target.clone().add(0, 50, 0);
+            if (!loaded(top)) return;
+            for (int ring = 0; ring < 10; ring++) {
+                double speed = (2.0 + 1.3 * ring) / 10.0;
+                int count = 24 + 8 * ring;
+                for (int i = 0; i < count; i++) {
+                    double angle = Math.PI * 2.0 * i / count;
+                    spawn(top, player, strike, 80).setVelocity(new Vector(Math.cos(angle) * speed, 0, Math.sin(angle) * speed));
                 }
-                if (index >= offsets.size()) cancel();
             }
-        }.runTaskTimer(plugin, delay(), 1L);
+        }, 20L);
     }
 
     /** Vòng đồng tâm: vòng càng ngoài càng nhiều TNT, cộng một quả chính giữa. */
@@ -90,60 +77,83 @@ final class OrbitalModule implements Listener {
         return offsets;
     }
 
-    /** Xuyên tức thì từ mục tiêu xuống đáy thế giới; obsidian và khối siêu cứng chặn lại. */
+    /** Giống OrbitalRailgun: cột 250 TNT từ mục tiêu xuống dưới, nổ ngay. */
     void stab(Player player, Location target) {
         int strike = newStrike();
         World world = target.getWorld();
         beam(target, 50);
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-            for (int y = target.getBlockY() - 1; y >= world.getMinHeight(); y -= 2) {
-                Location at = new Location(world, target.getBlockX() + 0.5, y, target.getBlockZ() + 0.5);
-                if (!loaded(at) || blocked(at)) break;
-                spawn(at, player, strike, 1).setGravity(false);
+            Random random = new Random();
+            Location start = target.clone().add(0, 1, 0);
+            for (int i = 0; i < 250 && start.getY() - i >= world.getMinHeight(); i++) {
+                Location at = start.clone().add((random.nextDouble() - 0.5) * 0.8, -i, (random.nextDouble() - 0.5) * 0.8);
+                if (!loaded(at)) break;
+                spawn(at, player, strike, 0);
             }
-        }, delay());
+        }, 20L);
     }
 
-    /** Mưa đầu Wither trong 30 giây, bám người gần nhất, không bao giờ nhắm người bắn. */
+    /** Theo Orbitalstrike 1.7.5: mỗi 8 tick thả 15 đầu Wither xanh trong vùng 20x20, bám một mục tiêu. */
     void wither(Player caster, Location target) {
         World world = target.getWorld();
-        int duration = Math.max(20, Math.min(1200, plugin.getConfig().getInt("unstable.orbitals.wither-ticks", 600)));
+        Vector look = caster.getLocation().getDirection().setY(0);
+        Vector along = look.lengthSquared() < 0.01 ? new Vector(0, 0, 1) : look.normalize();
+        Vector side = along.clone().crossProduct(new Vector(0, 1, 0)).normalize();
         Random random = new Random();
         new BukkitRunnable() {
-            private int age;
+            private int elapsed;
+            private Player prey;
+            private Location center = target.clone();
             @Override public void run() {
-                if ((age += 8) > duration) { cancel(); return; }
-                Player prey = nearest(target, caster, 48);
-                Location aim = prey != null ? prey.getLocation() : target;
-                for (int i = 0; i < 3; i++) {
-                    Location from = aim.clone().add(random.nextDouble() * 8 - 4, 28, random.nextDouble() * 8 - 4);
+                if (elapsed >= 600) { cancel(); return; }
+                elapsed += 8;
+                if (prey == null || !trackable(prey, caster, world)) prey = nearest(center, caster, 48);
+                if (prey != null) center = prey.getLocation();
+                for (int i = 0; i < 15; i++) {
+                    Location from = center.clone().add(0, 28, 0)
+                        .add(along.clone().multiply((random.nextDouble() - 0.5) * 20))
+                        .add(side.clone().multiply((random.nextDouble() - 0.5) * 20));
                     if (!loaded(from)) continue;
-                    Vector down = prey == null ? new Vector(0, -1, 0)
+                    Vector aim = prey == null ? new Vector(0, -1, 0)
                         : prey.getLocation().add(0, 1, 0).toVector().subtract(from.toVector()).normalize();
                     org.bukkit.entity.WitherSkull skull = world.spawn(from, org.bukkit.entity.WitherSkull.class);
                     skull.setShooter(caster);
-                    skull.setDirection(down);
-                    skull.setVelocity(down.multiply(1.2));
+                    skull.setCharged(true);
+                    skull.setYield(1f);
+                    skull.setBounce(false);
+                    skull.setInvulnerable(true);
+                    skull.setDirection(aim);
+                    skull.setVelocity(aim.multiply(3));
                 }
             }
         }.runTaskTimer(plugin, delay(), 8L);
     }
 
-    /** Bầy sói đã thuần, mặc giáp, Speed II và Strength II trong 2 phút. */
+    private static boolean trackable(Player p, Player caster, World world) {
+        return p.isOnline() && !p.isDead() && !p.equals(caster) && p.getWorld().equals(world)
+            && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR;
+    }
+
+    /** Theo Orbitalstrike 1.7.5: 50 sói thuần mặc giáp trong bán kính 5 ô, Speed I và Strength II. */
     void dogs(Player caster, Location target) {
         int count = Math.max(1, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.dog-count", 50)));
-        Player prey = nearest(target, caster, 48);
         Random random = new Random();
         for (int i = 0; i < count; i++) {
-            Location at = target.clone().add(random.nextDouble() * 10 - 5, 0.2, random.nextDouble() * 10 - 5);
+            double angle = random.nextDouble() * Math.PI * 2;
+            double radius = random.nextDouble() * 5;
+            Location at = target.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
             if (!loaded(at)) continue;
-            if (!at.getBlock().isPassable()) at = target;
+            while (at.getY() > at.getWorld().getMinHeight() && at.getBlock().getType().isAir()) at.subtract(0, 1, 0);
+            while (at.getY() < at.getWorld().getMaxHeight() && !at.getBlock().isPassable()) at.add(0, 1, 0);
+            if (at.getBlock().isLiquid()) continue;
             org.bukkit.entity.Wolf wolf = at.getWorld().spawn(at, org.bukkit.entity.Wolf.class);
+            wolf.setTamed(true);
             wolf.setOwner(caster);
+            wolf.setSitting(false);
+            wolf.setCollarColor(DyeColor.RED);
             wolf.getEquipment().setItem(org.bukkit.inventory.EquipmentSlot.BODY, new org.bukkit.inventory.ItemStack(Material.WOLF_ARMOR));
-            wolf.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 2400, 1));
+            wolf.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 2400, 0));
             wolf.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.STRENGTH, 2400, 1));
-            if (prey != null) { wolf.setAngry(true); wolf.setTarget(prey); }
         }
     }
 
@@ -200,14 +210,6 @@ final class OrbitalModule implements Listener {
             if (d < distance) { distance = d; best = p; }
         }
         return best;
-    }
-
-    private boolean blocked(Location at) {
-        for (int up = 0; up <= 1; up++) {
-            if (at.getBlockY() + up >= at.getWorld().getMaxHeight()) continue;
-            if (at.getBlock().getRelative(0, up, 0).getType().getBlastResistance() >= 1000f) return true;
-        }
-        return false;
     }
 
     private long delay() {
