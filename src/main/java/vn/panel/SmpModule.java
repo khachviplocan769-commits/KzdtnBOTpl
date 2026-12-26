@@ -356,6 +356,8 @@ final class SmpModule implements Listener {
             case "cannon_stab" -> "Orbital Stab";
             case "cannon_wither" -> "Orbital Wither";
             case "cannon_dog" -> "Orbital Wolf";
+            case "cannon_chunk" -> "Chunk Eater";
+            case "cannon_stasis" -> "Stasis Rod";
             case "rain_rod" -> "Rain Rod";
             case "null_rod" -> "Null Rod";
             case "minecart_cannon" -> "Minecart Cannon";
@@ -382,7 +384,7 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog)")
+            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke|stab|wither|dog|chunk|stasis)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -523,6 +525,11 @@ final class SmpModule implements Listener {
         if (id == null) return;
         Player p = e.getPlayer();
         // Orbital chỉ kích hoạt khi thu cần câu, không phải lúc nhấp chuột nhìn block.
+        if (id.equals("cannon_stasis") && e.getPlayer().isSneaking() && e.getAction().isRightClick() && activeFor(id)) {
+            e.setCancelled(true);
+            orbital.markStasis(e.getPlayer());
+            return;
+        }
         if (id.startsWith("cannon_")) return;
         boolean horn = id.startsWith("nether_horn") || "formation_horn".equals(id);
         if (horn) {
@@ -625,6 +632,7 @@ final class SmpModule implements Listener {
         if (rod == null) return;
         String id = rod.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
         if (id == null || !id.startsWith("cannon_") || !activeFor(id)) return;
+        if (id.equals("cannon_stasis") && !orbital.hasStasis(e.getPlayer())) return;
 
         // Quăng cần (FISHING) không kích hoạt; chỉ thu cần mới bắn Orbital.
         useCannon(player, id.substring(7));
@@ -928,41 +936,15 @@ final class SmpModule implements Listener {
         }
     }
 
-    private void spawnOrbitalWither(Player player, Location target) {
-        World world = target.getWorld();
-        if (world == null) return;
-        Vector forward = target.toVector().subtract(player.getLocation().toVector()).setY(0);
-        if (forward.lengthSquared() < 0.01) forward = player.getLocation().getDirection().setY(0);
-        if (forward.lengthSquared() < 0.01) forward = new Vector(0, 0, 1);
-        forward.normalize();
-        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
-        for (int i = -2; i <= 2; i++) {
-            Location spawn = target.clone().add(right.clone().multiply(i * 1.35)).add(0, 22, 0);
-            if (!world.isChunkLoaded(spawn.getBlockX() >> 4, spawn.getBlockZ() >> 4)) continue;
-            WitherSkull skull = world.spawn(spawn, WitherSkull.class);
-            skull.setShooter(player);
-            skull.setCharged(true);
-            Vector aim = target.clone().add(right.clone().multiply(i * 0.25)).subtract(spawn).toVector().normalize();
-            skull.setVelocity(aim.multiply(1.45));
-        }
-    }
-
     private void useCannon(Player p, String type) {
         Location target = orbital.target(p);
         switch (type.toLowerCase(Locale.ROOT)) {
             case "nuke" -> orbital.nuke(p, target, orbitalOffsets(orbitalPattern("nuke")), orbitalSpawnPerTick());
             case "stab" -> orbital.stab(p, target);
-            case "wither" -> spawnOrbitalWither(p, target);
-            case "dog" -> {
-                Player victim = p.getNearbyEntities(12, 8, 12).stream().filter(Player.class::isInstance)
-                    .map(Player.class::cast).filter(t -> !t.equals(p)).findFirst().orElse(null);
-                for (int i = 0; i < 3; i++) {
-                    Wolf wolf = (Wolf) target.getWorld().spawnEntity(target.clone().add(i - 1, 0, 0), EntityType.WOLF);
-                    wolf.setAngry(true);
-                    if (victim != null) wolf.setTarget(victim);
-                    wolf.setOwner(p);
-                }
-            }
+            case "wither" -> orbital.wither(p, target);
+            case "dog" -> orbital.dogs(p, target);
+            case "chunk" -> orbital.chunk(p, target);
+            case "stasis" -> orbital.recall(p);
             default -> { }
         }
         p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 1, 0), 40, .5, .5, .5, .08);

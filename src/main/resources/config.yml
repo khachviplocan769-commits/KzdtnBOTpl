@@ -81,6 +81,8 @@ unstable:
     power: 4.0
     # Nuke: TNT treo trên tâm rồi bung ra thành hình.
     animated: true
+    wither-ticks: 600
+    dog-count: 50
     patterns:
       nuke: RINGS
   rods:

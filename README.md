@@ -35,6 +35,7 @@ Các nhóm thao tác gồm:
 - Cấu hình hành vi/PvP, bộ trang bị (kit) và tên bot.
 - Thiết lập độ khó PvPTech dùng chung trong phần cài đặt bot.
 
+- Tạo đội bằng lệnh: `/kz team create do red` (bạn vào đội luôn), `/kz team spawn do 3`, `/kz team war do xanh 5`, `/kz team kill do`. Màu: aqua, gold, purple, green, yellow, red, blue, cyan, white.
 - Sau khi sửa file trong `Kz_kits/`, dùng **`/kz reloadkits`** để kiểm tra lỗi và phát lại kit cho bot đang dùng.
 - Bot dùng được mace, spear, elytra khi bật mode hoặc khi kit có món đó. Nhảy mace cần cầu gió, bay nhanh cần pháo hoa (`bot.supplies.wind-charges`, `bot.supplies.rockets`, mặc định 16).
 

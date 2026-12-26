@@ -16,7 +16,10 @@ import org.bukkit.util.Vector;
 
 import java.util.*;
 
-/** Orbital Nuke (mưa TNT nhiều vòng) và Orbital Stab (khoan thẳng xuống), kèm hoàn tác hố nổ. */
+/**
+ * Nuke, Stab, Wither, Dogs, Chunk Eater và Stasis, kèm hoàn tác hố nổ.
+ * Cách vận hành tham khảo Orbitalstrike-Plugin của Fairyzz (giấy phép MIT).
+ */
 final class OrbitalModule implements Listener {
     private static final int HISTORY = 10;
 
@@ -25,6 +28,7 @@ final class OrbitalModule implements Listener {
     /** Khối đã mất của từng đợt bắn, đợt mới nhất nằm cuối. */
     private final LinkedHashMap<Integer, Map<Block, BlockData>> craters = new LinkedHashMap<>();
     private int nextStrike;
+    private final Map<UUID, Location> stasis = new HashMap<>();
 
     OrbitalModule(ServerPanel plugin) {
         this.plugin = plugin;
@@ -98,6 +102,104 @@ final class OrbitalModule implements Listener {
                 spawn(at, player, strike, 1).setGravity(false);
             }
         }, delay());
+    }
+
+    /** Mưa đầu Wither trong 30 giây, bám người gần nhất, không bao giờ nhắm người bắn. */
+    void wither(Player caster, Location target) {
+        World world = target.getWorld();
+        int duration = Math.max(20, Math.min(1200, plugin.getConfig().getInt("unstable.orbitals.wither-ticks", 600)));
+        Random random = new Random();
+        new BukkitRunnable() {
+            private int age;
+            @Override public void run() {
+                if ((age += 8) > duration) { cancel(); return; }
+                Player prey = nearest(target, caster, 48);
+                Location aim = prey != null ? prey.getLocation() : target;
+                for (int i = 0; i < 3; i++) {
+                    Location from = aim.clone().add(random.nextDouble() * 8 - 4, 28, random.nextDouble() * 8 - 4);
+                    if (!loaded(from)) continue;
+                    Vector down = prey == null ? new Vector(0, -1, 0)
+                        : prey.getLocation().add(0, 1, 0).toVector().subtract(from.toVector()).normalize();
+                    org.bukkit.entity.WitherSkull skull = world.spawn(from, org.bukkit.entity.WitherSkull.class);
+                    skull.setShooter(caster);
+                    skull.setDirection(down);
+                    skull.setVelocity(down.multiply(1.2));
+                }
+            }
+        }.runTaskTimer(plugin, delay(), 8L);
+    }
+
+    /** Bầy sói đã thuần, mặc giáp, Speed II và Strength II trong 2 phút. */
+    void dogs(Player caster, Location target) {
+        int count = Math.max(1, Math.min(100, plugin.getConfig().getInt("unstable.orbitals.dog-count", 50)));
+        Player prey = nearest(target, caster, 48);
+        Random random = new Random();
+        for (int i = 0; i < count; i++) {
+            Location at = target.clone().add(random.nextDouble() * 10 - 5, 0.2, random.nextDouble() * 10 - 5);
+            if (!loaded(at)) continue;
+            if (!at.getBlock().isPassable()) at = target;
+            org.bukkit.entity.Wolf wolf = at.getWorld().spawn(at, org.bukkit.entity.Wolf.class);
+            wolf.setOwner(caster);
+            wolf.getEquipment().setItem(org.bukkit.inventory.EquipmentSlot.BODY, new org.bukkit.inventory.ItemStack(Material.WOLF_ARMOR));
+            wolf.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 2400, 1));
+            wolf.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.STRENGTH, 2400, 1));
+            if (prey != null) { wolf.setAngry(true); wolf.setTarget(prey); }
+        }
+    }
+
+    /** Xóa cả chunk đang nhắm (trừ bedrock và khối chứa dữ liệu) sau 5 giây mưa TNT. Hoàn tác được. */
+    void chunk(Player player, Location target) {
+        int strike = newStrike();
+        World world = target.getWorld();
+        int cx = target.getBlockX() >> 4, cz = target.getBlockZ() >> 4;
+        Random random = new Random();
+        for (int i = 0; i < 80; i++) {
+            Location at = new Location(world, (cx << 4) + random.nextDouble() * 16, target.getY() + 35,
+                (cz << 4) + random.nextDouble() * 16);
+            if (loaded(at)) spawn(at, player, strike, 90).setYield(2f);
+        }
+        new BukkitRunnable() {
+            @Override public void run() {
+                Map<Block, BlockData> crater = craters.get(strike);
+                if (crater == null || !world.isChunkLoaded(cx, cz)) return;
+                org.bukkit.Chunk chunk = world.getChunkAt(cx, cz);
+                for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++)
+                    for (int y = world.getMinHeight(); y < world.getMaxHeight(); y++) {
+                        Block block = chunk.getBlock(x, y, z);
+                        Material type = block.getType();
+                        if (type.isAir() || type == Material.BEDROCK || block.getState(false) instanceof TileState) continue;
+                        crater.putIfAbsent(block, block.getBlockData());
+                        block.setType(Material.AIR, false);
+                    }
+            }
+        }.runTaskLater(plugin, 100L);
+    }
+
+    void markStasis(Player player) {
+        stasis.put(player.getUniqueId(), player.getLocation());
+        player.sendMessage(net.kyori.adventure.text.Component.text("Đã ghi điểm Stasis. Quăng cần rồi thu về để quay lại.",
+            net.kyori.adventure.text.format.NamedTextColor.GREEN));
+    }
+
+    boolean hasStasis(Player player) { return stasis.containsKey(player.getUniqueId()); }
+
+    void recall(Player player) {
+        Location at = stasis.remove(player.getUniqueId());
+        if (at == null) return;
+        player.teleport(at);
+        at.getWorld().playSound(at, Sound.ENTITY_PLAYER_TELEPORT, 1f, 1f);
+    }
+
+    private static Player nearest(Location from, Player except, double range) {
+        Player best = null;
+        double distance = range * range;
+        for (Player p : from.getWorld().getPlayers()) {
+            if (p.equals(except) || p.isDead() || p.getGameMode() == GameMode.SPECTATOR
+                    || p.getGameMode() == GameMode.CREATIVE) continue;
+            double d = p.getLocation().distanceSquared(from);
+            if (d < distance) { distance = d; best = p; }
+        }
+        return best;
     }
 
     private boolean blocked(Location at) {

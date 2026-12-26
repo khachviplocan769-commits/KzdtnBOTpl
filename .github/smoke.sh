@@ -44,6 +44,9 @@ say "kz list" 20
 say "kz list" 2
 say "panel selftest" 3
 say "kz kill all" 3
+say "kz selftest" 10
+say "kz team create thunghiem gold" 2
+say "kz reloadkits" 2
 say "stop" 1
 wait "$PID" || true
 
@@ -52,3 +55,4 @@ cat log.txt
 grep -q 'Bot đang hoạt động:' log.txt
 grep -q 'Menu selftest OK' log.txt
 grep -q 'Structure selftest OK' log.txt
+grep -q 'Bot selftest OK' log.txt

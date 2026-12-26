@@ -693,7 +693,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             if (args.length == 3 && args[0].equalsIgnoreCase("infuse"))
                 return List.of("emerald","ocean","speed","fire","invisibility","thunder","regeneration","frost","feather","haste","strength","heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             if (args.length == 3 && args[0].equalsIgnoreCase("give"))
-                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","rain_rod","null_rod","minecart_cannon","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
+                return List.of("cannon_nuke","cannon_stab","cannon_wither","cannon_dog","cannon_chunk","cannon_stasis","rain_rod","null_rod","minecart_cannon","nether_horn","gem_astra","gem_fire","gem_flux","gem_life","gem_puff","gem_speed","gem_strength","gem_wealth",
                     "glitch_blink","glitch_rewind","glitch_swap","glitch_blue_screen","glitch_dash","glitch_xray","glitch_virus","glitch_phase","glitch_clone","glitch_gravity","glitch_freeze","glitch_bounce","glitch_shock","glitch_invisibility","glitch_heal","glitch_firewall","glitch_pull","glitch_push","glitch_silence","glitch_rift","glitch_time_stop",
                     "infuse_emerald","infuse_ocean","infuse_speed","infuse_fire","infuse_invisibility","infuse_thunder","infuse_regeneration","infuse_frost","infuse_feather","infuse_haste","infuse_strength","infuse_heart").stream().filter(x -> x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
             return List.of();
@@ -781,8 +781,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }));
             list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke", "Cần câu gọi mưa TNT."));
             list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu khoan thẳng xuống đáy, obsidian chặn."));
-            list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Bắn Wither Skull."));
-            list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "Triệu hồi bầy sói."));
+            list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Mưa đầu Wither 30 giây, bám người gần nhất."));
+            list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "50 sói mặc giáp, Speed và Strength."));
+            list.add(orbitalRow(p, "Chunk Eater", Material.BEDROCK, "cannon_chunk", "Xóa cả chunk trừ bedrock."));
+            list.add(orbitalRow(p, "Stasis Rod", Material.ENDER_PEARL, "cannon_stasis", "Ngồi + chuột phải để ghi điểm, thu cần để về."));
             return list;
         }
         if (v.cat == Cat.HORNS) {

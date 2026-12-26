@@ -116,6 +116,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         String kit;
         ItemStack stowed; // giáp ngực cất tạm khi đang mặc Elytra
         boolean airborne;
+        boolean passive; // chỉ dùng cho /kz selftest
         int boostCooldown, stagger;
         UUID threat;
         UUID followTarget;
@@ -751,6 +752,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         String name = raw.trim().toLowerCase(Locale.ROOT);
         return name.matches("[a-z0-9_-]{1,24}") ? name : "";
     }
+    private static final Map<String, Integer> COLOR_NAMES = Map.of("aqua", 0, "gold", 1, "purple", 2, "green", 3,
+        "yellow", 4, "red", 5, "blue", 6, "cyan", 7, "white", 8);
+
     private Team createTeamObject(String name) {
         NamedTextColor[] colors = {NamedTextColor.AQUA, NamedTextColor.GOLD, NamedTextColor.LIGHT_PURPLE,
             NamedTextColor.GREEN, NamedTextColor.YELLOW, NamedTextColor.RED, NamedTextColor.BLUE,
@@ -760,7 +764,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Material[] wools = {Material.LIGHT_BLUE_WOOL, Material.ORANGE_WOOL, Material.PURPLE_WOOL,
             Material.LIME_WOOL, Material.YELLOW_WOOL, Material.RED_WOOL, Material.BLUE_WOOL,
             Material.CYAN_WOOL, Material.WHITE_WOOL};
-        int i = Math.floorMod(name.hashCode(), colors.length);
+        String chosen = plugin.getConfig().getString("teams.colors." + name, "");
+        int i = COLOR_NAMES.getOrDefault(chosen, Math.floorMod(name.hashCode(), colors.length));
         return new Team(name, colors[i], dyes[i], wools[i]);
     }
     private Team getTeam(String raw) {
@@ -884,13 +889,59 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             sender.sendMessage("§6Teams: §e" + String.join(", ", teamRegistry.keySet())); return true;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        Player self = sender instanceof Player p ? p : null;
         if (action.equals("create")) {
-            if (args.length != 2) return false;
+            if (args.length < 2 || args.length > 3) return false;
             String key = normalizeTeamName(args[1]);
             if (key.isEmpty()) { sender.sendMessage("§cTên đội không hợp lệ (1-24 ký tự: a-z, 0-9, _ -)."); return true; }
             if (teamRegistry.containsKey(key)) { sender.sendMessage("§cĐội đã tồn tại."); return true; }
-            teamRegistry.put(key, createTeamObject(key)); saveTeamData();
-            sender.sendMessage("§aĐã tạo đội §e" + key); return true;
+            if (args.length == 3) {
+                String color = args[2].toLowerCase(Locale.ROOT);
+                if (!COLOR_NAMES.containsKey(color)) {
+                    sender.sendMessage("§cMàu: " + String.join(", ", new TreeSet<>(COLOR_NAMES.keySet()))); return true;
+                }
+                plugin.getConfig().set("teams.colors." + key, color);
+            }
+            Team created = createTeamObject(key);
+            teamRegistry.put(key, created);
+            if (self != null) pick(self, created);
+            saveTeamData();
+            sender.sendMessage("§aĐã tạo đội §e" + key + (self != null ? "§a và bạn đã vào đội." : ""));
+            sender.sendMessage("§7Gọi bot cho đội: §f/kz team spawn " + key + " 3");
+            return true;
+        }
+        if (action.equals("spawn")) {
+            if (args.length < 2 || args.length > 3 || self == null) return false;
+            Team team = getTeam(args[1]);
+            if (team == null) { sender.sendMessage("§cKhông tìm thấy đội."); return true; }
+            int count = count(args, 2, 3);
+            sender.sendMessage("§aĐã gọi " + spawnTeam(self, team, count, self.getLocation()) + " bot cho đội §e" + team.name);
+            return true;
+        }
+        if (action.equals("war")) {
+            if (args.length < 3 || args.length > 4 || self == null) return false;
+            Team a = getTeam(args[1]), b = getTeam(args[2]);
+            if (a == null || b == null || a == b) { sender.sendMessage("§cCần hai đội khác nhau đã tạo."); return true; }
+            int count = count(args, 3, 5);
+            plugin.getConfig().set("bot.autoTarget", true);
+            plugin.getConfig().set("bot.targetBots", true);
+            plugin.saveConfig();
+            Vector side = self.getLocation().getDirection().setY(0);
+            side = side.lengthSquared() < 0.01 ? new Vector(1, 0, 0) : new Vector(-side.getZ(), 0, side.getX()).normalize();
+            Location front = self.getLocation();
+            int first = spawnTeam(self, a, count, front.clone().add(side.clone().multiply(6)));
+            int second = spawnTeam(self, b, count, front.clone().subtract(side.clone().multiply(6)));
+            sender.sendMessage("§6" + a.name + " (" + first + ") §fđấu §6" + b.name + " (" + second + "). Dừng: /kz kill all");
+            return true;
+        }
+        if (action.equals("kill")) {
+            if (args.length != 2) return false;
+            Team team = getTeam(args[1]);
+            if (team == null) { sender.sendMessage("§cKhông tìm thấy đội."); return true; }
+            List<Bot> members = bots.values().stream().filter(b -> b.team == team).toList();
+            members.forEach(this::delete);
+            sender.sendMessage("§aĐã xóa " + members.size() + " bot của đội " + team.name);
+            return true;
         }
         if (action.equals("delete")) {
             if (args.length != 2) return false;
@@ -929,7 +980,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             if (targets.isEmpty()) { sender.sendMessage("§cKhông tìm thấy người chơi online."); return true; }
             for (Player p : targets) {
-                if (joining) teams.put(p.getUniqueId(), target); else teams.remove(p.getUniqueId());
+                if (joining) pick(p, target); else teams.remove(p.getUniqueId());
                 p.sendMessage(joining ? "§aBạn đã vào đội §e" + target.name : "§7Bạn đã rời đội.");
             }
             saveTeamData(); return true;
@@ -975,8 +1026,30 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Team chosen = getTeam(args[0]);
         if (chosen == null) { sender.sendMessage("§cĐội/lệnh không tồn tại. Dùng /kz team list."); return true; }
         if (!(sender instanceof Player p)) return false;
-        teams.put(p.getUniqueId(), chosen); saveTeamData();
+        pick(p, chosen); saveTeamData();
         p.sendMessage(text("Bạn đã vào đội " + chosen.name, chosen.text)); return true;
+    }
+
+    /** Vào đội và từ giờ bot mình gọi cũng thuộc đội đó. */
+    private void pick(Player player, Team team) {
+        teams.put(player.getUniqueId(), team);
+        settings.computeIfAbsent(player.getUniqueId(), k -> new Settings(plugin)).botTeam = team;
+    }
+
+    private static int count(String[] args, int index, int fallback) {
+        if (args.length <= index) return fallback;
+        try { return Math.max(1, Math.min(50, Integer.parseInt(args[index]))); }
+        catch (NumberFormatException ex) { return fallback; }
+    }
+
+    private int spawnTeam(Player owner, Team team, int count, Location at) {
+        Settings mine = settings.computeIfAbsent(owner.getUniqueId(), k -> new Settings(plugin));
+        Settings one = new Settings(plugin);
+        one.level = mine.level; one.gear = mine.gear; one.mode = mine.mode; one.bow = mine.bow;
+        one.botTeam = team; one.count = count;
+        int before = bots.size();
+        summonAt(at, owner, one);
+        return bots.size() - before;
     }
 
     private Component text(String s, NamedTextColor c) {
@@ -1175,7 +1248,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             boolean ridingGhast = mount != null && mount.isValid() && mount.getPassengers().contains(mob);
             // Quản lý trang bị theo chu kỳ, tránh quét túi đồ mỗi tick.
             if (!ridingGhast && botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
-            if (ridingGhast || movementFrozen) bot.fake.input(0, 0, false, false);
+            if (ridingGhast || movementFrozen || bot.passive) bot.fake.input(0, 0, false, false);
             else if (thinkBudget > 0 && Math.floorMod(botTick + bot.thinkOffset, interval) == 0) {
                 control(bot);
                 thinkBudget--;
@@ -1370,6 +1443,39 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     @EventHandler
     public void onBotPickup(org.bukkit.event.entity.EntityPickupItemEvent e) {
         if (e.getEntity() instanceof Player p && FakeBot.is(p) && !setting("pickupLoot")) e.setCancelled(true);
+    }
+
+    /** Chỉ chạy từ console, dùng trong CI: bot có bị đẩy lùi và được cấp/thu đồ đúng quyền không. */
+    private void selfTest(CommandSender console) {
+        World world = getServer().getWorlds().get(0);
+        Location spot = new Location(world, 0.5, world.getHighestBlockYAt(0, 0) + 1, 0.5, 0f, 0f);
+        Settings red = new Settings(plugin); red.count = 1; red.botTeam = Team.RED;
+        Settings blue = new Settings(plugin); blue.count = 1; blue.botTeam = Team.BLUE;
+        summonAt(spot, null, red);
+        summonAt(spot.clone().add(0, 0, 2), null, blue);
+        Bot attacker = null, victim = null;
+        for (Bot bot : bots.values()) { attacker = victim; victim = bot; }
+        Bot a = attacker, v = victim;
+        a.passive = true; v.passive = true;
+        a.mob.teleport(spot);
+        v.mob.teleport(spot.clone().add(0, 0, 2));
+        getServer().getScheduler().runTaskLater(plugin, () -> {
+            double startZ = v.mob.getLocation().getZ(), health = v.mob.getHealth();
+            a.mob.attack(v.mob);
+            getServer().getScheduler().runTaskLater(plugin, () -> {
+                double moved = v.mob.getLocation().getZ() - startZ;
+                console.sendMessage(String.format(Locale.ROOT, "Knockback: moved=%.2f damage=%.2f", moved,
+                    health - v.mob.getHealth()));
+                List<String> problems = new ArrayList<>();
+                if (moved < 0.3) problems.add("knockback");
+                v.maceEnabled = true;
+                addSupplies(v);
+                if (!v.mob.getInventory().contains(Material.WIND_CHARGE)) problems.add("supplies");
+                console.sendMessage(problems.isEmpty() ? "Bot selftest OK" : "Bot selftest FAIL " + problems);
+                delete(a);
+                delete(v);
+            }, 10L);
+        }, 80L);
     }
 
     record SettingEntry(String label, String info, Boolean state, Runnable click) {}
@@ -2313,6 +2419,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             sender.sendMessage("§e/kz kiticon | givekit list|<kit> [player|bot] | givekitall [kit]");
             sender.sendMessage("§e/kz givekitid <target> <kitId>|<kitId> | givekitallid <kitId> | getkitid [kit] | randomgear <targets>");
             sender.sendMessage("§e/kz boss set <player>|clear|target <player>|stop|protect on|off");
+            sender.sendMessage("§e/kz team create <tên> [màu] | spawn <đội> [số] | war <đội A> <đội B> [số] | kill <đội>");
             sender.sendMessage("§e/kz team split <số phe> | target <đội> <đội|người|none> | gather [đội] | formation <shape|radius|spacing> <giá trị>");
             sender.sendMessage("§e/kz namepool list|add <name>|remove <name>|clear");
             sender.sendMessage("§e/kz modes: bật/tắt mace|spear|cart|ely trong settings chung");
@@ -2527,6 +2634,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 sender.sendMessage("§aKit đang nhận diện: §f" + String.join(", ", imported));
                 sender.sendMessage("§7Dùng /kz getkitid để xem ID và /kz givekitid <ID> để áp dụng.");
             }
+            case "selftest" -> {
+                if (!(sender instanceof org.bukkit.command.ConsoleCommandSender)) return false;
+                selfTest(sender);
+            }
             case "reloadkits" -> {
                 Map<String, String> broken = kits.reload();
                 int reapplied = 0;
@@ -2701,8 +2812,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {
-                case "team" -> args.length == 2 ? new ArrayList<>(List.of("list", "create", "delete", "deleteall", "join", "leave", "split", "target", "gather", "formation")) {{ addAll(teamRegistry.keySet()); }}
-                        : args.length == 3 && args[1].equalsIgnoreCase("delete") ? new ArrayList<>(teamRegistry.keySet())
+                case "team" -> args.length == 2 ? new ArrayList<>(List.of("list", "create", "spawn", "war", "kill", "join", "leave", "delete", "deleteall", "split", "target", "gather", "formation")) {{ addAll(teamRegistry.keySet()); }}
+                        : args.length == 3 && List.of("delete", "spawn", "war", "kill", "target", "gather").contains(args[1].toLowerCase(Locale.ROOT)) ? new ArrayList<>(teamRegistry.keySet())
+                        : args.length == 4 && args[1].equalsIgnoreCase("war") ? new ArrayList<>(teamRegistry.keySet())
                         : args.length == 3 && args[1].equalsIgnoreCase("join") ? new ArrayList<>(teamRegistry.keySet())
                         : Collections.emptyList();
                 case "view" -> args.length == 2 ? List.of("inventory", "enderchest") : botNames();
