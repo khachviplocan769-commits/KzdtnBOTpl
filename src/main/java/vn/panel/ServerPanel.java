@@ -290,6 +290,29 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         List.of("nuke", "stab", "dogs", "wither", "chunkeater", "stasis", "totem", "warden", "pearl");
 
     /** /orbital &lt;loại&gt; [x y z] | /orbital give &lt;người&gt; &lt;loại&gt; [x y z], giống plugin của Fairyzz. */
+    private void setOrbital(String key, String value) {
+        String path = "unstable.orbitals.";
+        if (key.equals("double")) getConfig().set(path + "double-rings", value.equals("on"));
+        else {
+            double number;
+            try { number = Double.parseDouble(value); } catch (NumberFormatException ex) { return; }
+            switch (key) {
+                case "rings" -> getConfig().set(path + "ring-count", (int) Math.max(1, Math.min(40, number)));
+                case "power" -> getConfig().set(path + "nuke-power", Math.max(1, Math.min(10, number)));
+                case "spacing" -> getConfig().set(path + "nuke-spacing", Math.max(1, Math.min(6, number)));
+                default -> { return; }
+            }
+        }
+        saveConfig();
+    }
+
+    private String nextOrbital(String key, String path, int def, int... values) {
+        int current = (int) getConfig().getDouble("unstable.orbitals." + path, def), next = values[0];
+        for (int value : values) if (value > current) { next = value; break; }
+        setOrbital(key, String.valueOf(next));
+        return String.valueOf(next);
+    }
+
     private boolean handleOrbital(org.bukkit.command.CommandSender sender, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("selftest")
                 && sender instanceof org.bukkit.command.ConsoleCommandSender) {
@@ -297,6 +320,15 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return true;
         }
         if (!sender.hasPermission("panel.admin")) { sender.sendMessage("§cBạn không có quyền."); return true; }
+        if (args.length > 0 && args[0].equalsIgnoreCase("set")) {
+            if (args.length == 3) setOrbital(args[1].toLowerCase(Locale.ROOT), args[2].toLowerCase(Locale.ROOT));
+            sender.sendMessage("§eNuke: rings " + getConfig().getInt("unstable.orbitals.ring-count", 10)
+                + ", power " + getConfig().getDouble("unstable.orbitals.nuke-power", 6)
+                + ", spacing " + getConfig().getDouble("unstable.orbitals.nuke-spacing", 4)
+                + ", double " + (getConfig().getBoolean("unstable.orbitals.double-rings") ? "on" : "off"));
+            sender.sendMessage("§7/orbital set rings 1-40 | power 1-10 | spacing 1-6 | double on|off (bán kính = vòng × spacing)");
+            return true;
+        }
         boolean give = args.length > 0 && args[0].equalsIgnoreCase("give");
         int at = give ? 2 : 0;
         Player target = give ? (args.length > 1 ? getServer().getPlayerExact(args[1]) : null)
@@ -736,7 +768,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (command.getName().equalsIgnoreCase("orbital")) {
             String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
             List<String> options = args.length == 1 ? new ArrayList<>(ORBITAL_TYPES) : new ArrayList<>();
-            if (args.length == 1) options.add("give");
+            if (args.length == 1) options.addAll(List.of("give", "set"));
+            else if (args[0].equalsIgnoreCase("set"))
+                options.addAll(args.length == 2 ? List.of("rings", "power", "spacing", "double") : List.of("on", "off"));
             else if (args[0].equalsIgnoreCase("give") && args.length == 2) return null;
             else if (args[0].equalsIgnoreCase("give") && args.length == 3) options.addAll(ORBITAL_TYPES);
             if ((args.length == 2 && args[0].equalsIgnoreCase("nuke")) || (args.length == 4 && args[2].equalsIgnoreCase("nuke")))
@@ -827,6 +861,22 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(toggleRow(Feature.ORBITAL));
             list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Cho cần Nuke thường: 5 / 10 / 15 / 20 / 25 / 30 / 40.",
                 () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), ACCENT))));
+            list.add(row("Orbital · Sức nổ: " + (int) getConfig().getDouble("unstable.orbitals.nuke-power", 6),
+                "Bấm để đổi: 4 / 6 / 8 / 10.", () -> {
+                    if (p.hasPermission("panel.admin"))
+                        p.sendMessage(text("Sức nổ: " + nextOrbital("power", "nuke-power", 6, 4, 6, 8, 10), ACCENT));
+                }));
+            list.add(row("Orbital · Khoảng cách vòng: " + (int) getConfig().getDouble("unstable.orbitals.nuke-spacing", 4),
+                "Càng lớn nuke càng rộng: 2 / 3 / 4 / 5 / 6.", () -> {
+                    if (p.hasPermission("panel.admin"))
+                        p.sendMessage(text("Khoảng cách vòng: " + nextOrbital("spacing", "nuke-spacing", 4, 2, 3, 4, 5, 6), ACCENT));
+                }));
+            list.add(row("Orbital · Vòng đôi: " + (getConfig().getBoolean("unstable.orbitals.double-rings") ? "bật" : "tắt"),
+                "Gấp đôi số vòng trong cùng độ rộng.", () -> {
+                    if (!p.hasPermission("panel.admin")) return;
+                    setOrbital("double", getConfig().getBoolean("unstable.orbitals.double-rings") ? "off" : "on");
+                    p.sendMessage(text("Đã đổi vòng đôi", ACCENT));
+                }));
             list.add(row("Hoàn tác hố nổ", "Dựng lại hố của đợt Nuke/Stab gần nhất.", () -> {
                 if (!p.hasPermission("panel.admin")) return;
                 int restored = smp.orbital.undo();

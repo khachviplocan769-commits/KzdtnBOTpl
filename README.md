@@ -14,6 +14,15 @@ Chạy trên Paper **1.21.7 trở lên** (kể cả 26.x). Bản cũ hơn chưa 
   <img src="https://img.shields.io/badge/License-See%20Repository-lightgrey" alt="License">
 </p>
 
+## Lính canh, động tác, công trình, cổng
+
+- `/kz guard` (bot của bạn canh tại chỗ, `/kz guard stop`), `/kz allow <tên>` cho người được vào.
+- `/kz record <tên>` rồi `/kz record stop`: ghi đi, nhìn, vung tay, ngồi, món cầm tay. Bot dùng lại khi đánh; chỉnh tần suất bằng `/kz moves often|sometimes|rarely|off`. `/kz replay <tên>` để xem.
+- Bỏ file `.litematic` vào `plugins/KzdtnBOTpl/builds/`, gõ `/kz build <tên> slow|normal|fast`; `/kz build stop|undo`.
+- `/kz portalrod` (Portal Army) hoặc `/kz portalrod stasis`; hoặc `/kz portal <người> [army|stasis]`.
+- `/kz arena`, `/kz prison cell|yard`, `/kz jail <tên>`, `/kz free <tên>`, `/kz freetime`.
+- Nuke: `/orbital set power 1-10 | spacing 1-6 | rings 1-40 | double on|off`.
+
 ## ✨ Giới thiệu
 
 **KzdtnBOTpl** là plugin đa chức năng dành cho máy chủ Minecraft Paper. Plugin cung cấp bảng điều khiển trực quan, hệ thống bot dạng người chơi giả, các luật PvP/SMP và nhiều tiện ích quản lý server.

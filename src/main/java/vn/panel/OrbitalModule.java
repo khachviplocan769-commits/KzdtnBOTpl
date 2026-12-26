@@ -65,14 +65,21 @@ final class OrbitalModule implements Listener {
             target.getBlockY() + cfg().getInt("unstable.orbitals.nuke-height", 74), z0 + 0.5);
         if (!loaded(center)) return;
         beam(target, 50);
-        if (rings > 10) keepTicking(center, rings * 4);
+        double spacing = Math.max(1, Math.min(6, cfg().getDouble("unstable.orbitals.nuke-spacing", 4)));
+        float power = (float) Math.max(1, Math.min(10, cfg().getDouble("unstable.orbitals.nuke-power", 6)));
+        double width = rings * spacing;
+        if (cfg().getBoolean("unstable.orbitals.double-rings", false)) { // cùng độ rộng, gấp đôi số vòng
+            rings = Math.min(MAX_RINGS, rings * 2);
+            spacing = width / rings;
+        }
+        if (width > 40) keepTicking(center, (int) Math.ceil(width));
         List<TNTPrimed> all = new ArrayList<>();
         all.add(hovering(center, player, strike)); // quả giữa rơi thẳng
         List<Vector> velocities = new ArrayList<>();
         velocities.add(new Vector(0, 0, 0));
         Random random = new Random();
         for (int ring = 1; ring <= rings; ring++) {
-            double radius = ring * 4.0;
+            double radius = ring * spacing;
             int full = 40 + ring * 2;
             int remove = Math.min((int) (full * (0.20 + random.nextDouble() * 0.15)), full - 10);
             List<Integer> indices = new ArrayList<>();
@@ -86,6 +93,7 @@ final class OrbitalModule implements Listener {
                 velocities.add(new Vector(dx / 30.0, 0, dz / 30.0));
             }
         }
+        for (TNTPrimed tnt : all) tnt.setYield(power);
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
             for (int i = 0; i < all.size(); i++) {
                 TNTPrimed tnt = all.get(i);

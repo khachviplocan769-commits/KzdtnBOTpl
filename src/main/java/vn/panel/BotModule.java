@@ -34,6 +34,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private final KitManager kits;
     private final NamePoolManager namePool;
     private final SkinPool skins;
+    private final MoveBook moves;
     private final Map<UUID, String> lastEditedKit = new HashMap<>();
 
     BotModule(JavaPlugin plugin) {
@@ -42,6 +43,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         this.namePool = new NamePoolManager(plugin);
         this.skins = new SkinPool((ServerPanel) plugin);
         skins.load(namePool.names());
+        this.moves = new MoveBook(plugin);
         registerBuiltInTeams();
         loadTeamData();
     }
@@ -130,6 +132,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         UUID duel; // đối thủ trong đấu trường
         UUID prey; // người bị Portal Army săn
         long nextMove; // lần dùng động tác đã ghi tiếp theo
+        boolean replaying;
         boolean bow;
         Material sword;
         Gear gear;
@@ -176,6 +179,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     void enable() {
         getServer().getPluginManager().registerEvents(this, plugin);
+        getServer().getPluginManager().registerEvents(moves, plugin);
+        new java.io.File(plugin.getDataFolder(), "builds").mkdirs();
         getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
@@ -1189,8 +1194,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private final java.util.Set<String> guardAllowed = new java.util.HashSet<>();
-    private final java.util.Map<UUID, java.util.List<Location>> recording = new java.util.HashMap<>();
-    private final java.util.Map<UUID, java.util.List<Location>> recorded = new java.util.HashMap<>();
 
     /** Lính canh chỉ đánh người lạ đến gần chỗ canh (16 ô). */
     private LivingEntity findIntruder(Bot bot) {
@@ -1224,31 +1227,25 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 else { guardAllowed.add(arg); p.sendMessage("Đã cho phép " + arg); }
             }
             case "record" -> {
-                if (arg.equals("stop")) {
-                    java.util.List<Location> path = recording.remove(id);
-                    if (path != null) recorded.put(id, path);
-                    p.sendMessage("Đã ghi " + (path == null ? 0 : path.size()) + " tick");
-                } else {
-                    java.util.List<Location> path = new ArrayList<>();
-                    recording.put(id, path);
-                    getServer().getScheduler().runTaskTimer(plugin, task -> {
-                        if (recording.get(id) != path || !p.isOnline() || path.size() >= 600) { task.cancel(); return; }
-                        path.add(p.getLocation().clone());
-                    }, 1L, 1L);
-                    p.sendMessage("Đang ghi (tối đa 30 giây). Gõ /kz record stop để dừng.");
-                }
+                if (arg.equals("stop")) p.sendMessage(moves.stop(p));
+                else p.sendMessage(moves.start(p, arg.equals("start") ? (args.length > 2 ? args[2] : "") : arg));
+            }
+            case "moves" -> {
+                if (List.of("often", "sometimes", "rarely", "off").contains(arg)) {
+                    plugin.getConfig().set("bot.moves.frequency", arg);
+                    plugin.saveConfig();
+                    p.sendMessage("Bot dùng động tác: " + arg);
+                } else if (arg.equals("delete") && args.length > 2) {
+                    p.sendMessage(moves.delete(id, args[2].toLowerCase(java.util.Locale.ROOT)) ? "Đã xoá" : "Không có động tác đó");
+                } else p.sendMessage("Động tác: " + moves.names(id) + " | /kz moves often|sometimes|rarely|off|delete <tên>");
             }
             case "replay" -> {
-                java.util.List<Location> path = recorded.get(id);
-                if (path == null || path.isEmpty()) { p.sendMessage("Chưa có động tác nào."); return true; }
-                int[] step = {0};
-                getServer().getScheduler().runTaskTimer(plugin, task -> {
-                    if (step[0] >= path.size()) { task.cancel(); return; }
-                    Location at = path.get(step[0]++);
-                    for (Bot b : mine) {
-                        if (bots.containsKey(b.mob.getUniqueId()) && at.getWorld().equals(b.mob.getWorld())) b.mob.teleport(at);
-                    }
-                }, 1L, 1L);
+                List<String> names = moves.names(id);
+                String name = arg.isEmpty() && !names.isEmpty() ? names.get(names.size() - 1) : arg;
+                List<MoveBook.Frame> frames = moves.get(id, name);
+                if (frames.isEmpty()) { p.sendMessage("Chưa có động tác đó. Đang có: " + names); return true; }
+                mine.forEach(b -> play(b, frames, b.mob.getLocation().getYaw(), null));
+                p.sendMessage(mine.size() + " bot diễn lại '" + name + "'");
             }
             case "arena" -> {
                 if (arg.equals("stop")) { arenaRound++; mine.forEach(b -> b.duel = null); p.sendMessage("Đã đóng đấu trường"); }
@@ -1280,8 +1277,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 forPrisoners(x -> x.teleport(yard));
                 p.sendMessage("Giờ ra chơi 5 phút");
             }
-            case "portalrod" -> p.getInventory().addItem(portalRod());
-            case "build" -> startBuild(p, args.length > 1 ? args[1] : "", mine);
+            case "portalrod" -> p.getInventory().addItem(portalRod(arg.equals("stasis")));
+            case "portal" -> {
+                Player target = getServer().getPlayerExact(args.length > 1 ? args[1] : "");
+                if (target == null) p.sendMessage("/kz portal <người> [army|stasis]");
+                else if (args.length > 2 && args[2].equalsIgnoreCase("stasis")) openStasis(p, target);
+                else openPortalArmy(p, target);
+            }
+            case "build" -> {
+                if (arg.equals("stop")) p.sendMessage(stopBuild() ? "Đã dừng xây" : "Không có công trình đang xây");
+                else if (arg.equals("undo")) p.sendMessage("Đã hoàn tác " + undoBuild() + " khối");
+                else startBuild(p, p.getLocation(), args.length > 1 ? args[1] : "",
+                    args.length > 2 ? args[2].toLowerCase(java.util.Locale.ROOT) : "normal", mine);
+            }
             default -> { return false; }
         }
         return true;
@@ -1335,47 +1343,113 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (prisoners.containsKey(e.getPlayer().getUniqueId())) e.setCancelled(true);
     }
 
-    /** Thỉnh thoảng lặp lại đường di chuyển đã ghi, tính từ chỗ bot đang đứng. */
-    private void useRecordedMove(Bot bot) {
-        java.util.List<Location> path = bot.owner == null ? null : recorded.get(bot.owner);
-        long now = System.currentTimeMillis();
-        if (path == null || path.size() < 2 || now < bot.nextMove) return;
-        bot.nextMove = now + path.size() * 50L + 10_000L;
+    private long moveInterval() {
+        return switch (plugin.getConfig().getString("bot.moves.frequency", "often")) {
+            case "off" -> -1L;
+            case "rarely" -> 25_000L;
+            case "sometimes" -> 10_000L;
+            default -> 3_000L;
+        };
+    }
+
+    /** Thỉnh thoảng dùng một động tác đã ghi trong lúc đánh, xoay về phía đối thủ. */
+    private boolean useRecordedMove(Bot bot, LivingEntity enemy) {
+        long every = moveInterval(), now = System.currentTimeMillis();
+        if (every < 0 || bot.owner == null || now < bot.nextMove
+                || bot.mob.getLocation().distanceSquared(enemy.getLocation()) > 144) return false;
+        List<String> names = moves.names(bot.owner);
+        if (names.isEmpty()) { bot.nextMove = now + 5_000L; return false; }
+        List<MoveBook.Frame> frames = moves.get(bot.owner, names.get(random.nextInt(names.size())));
+        bot.nextMove = now + frames.size() * 50L + every;
+        Vector d = enemy.getLocation().toVector().subtract(bot.mob.getLocation().toVector());
+        play(bot, frames, (float) Math.toDegrees(Math.atan2(-d.getX(), d.getZ())), enemy);
+        return true;
+    }
+
+    private void play(Bot bot, List<MoveBook.Frame> frames, float baseYaw, LivingEntity enemy) {
+        if (bot.replaying) return;
+        bot.replaying = true;
         Location start = bot.mob.getLocation();
-        Location first = path.get(0);
-        int[] step = {1};
+        int[] step = {0};
         getServer().getScheduler().runTaskTimer(plugin, task -> {
-            if (step[0] >= path.size() || !bots.containsKey(bot.mob.getUniqueId())) { task.cancel(); return; }
-            Location point = path.get(step[0]++);
-            Location to = start.clone().add(point.toVector().subtract(first.toVector()));
-            if (!to.getBlock().isPassable()) { task.cancel(); return; }
-            to.setYaw(point.getYaw());
-            to.setPitch(point.getPitch());
+            boolean alive = bots.containsKey(bot.mob.getUniqueId()) && !bot.mob.isDead();
+            MoveBook.Frame frame = alive && step[0] < frames.size() ? frames.get(step[0]++) : null;
+            Location to = frame == null ? null : start.clone()
+                .add(new Vector(frame.x(), frame.y(), frame.z()).rotateAroundY(Math.toRadians(-baseYaw)));
+            if (to == null || !to.getBlock().isPassable()) {
+                bot.replaying = false;
+                if (alive) bot.mob.setSneaking(false);
+                task.cancel();
+                return;
+            }
+            to.setYaw(baseYaw + frame.yaw());
+            to.setPitch(frame.pitch());
             bot.mob.teleport(to);
+            bot.fake.look(to.getYaw(), to.getPitch());
+            bot.mob.setVelocity(new Vector());
+            bot.mob.setFallDistance(0);
+            bot.mob.setSneaking(frame.sneak());
+            hold(bot.mob, frame.held());
+            if (frame.swing()) {
+                bot.mob.swingMainHand();
+                if (enemy != null && !enemy.isDead() && enemy.getWorld().equals(to.getWorld())
+                        && bot.mob.getEyeLocation().distanceSquared(enemy.getEyeLocation()) <= 16
+                        && bot.mob.hasLineOfSight(enemy)) bot.mob.attack(enemy);
+            }
         }, 1L, 1L);
     }
 
     private record Placement(int x, int y, int z, org.bukkit.block.data.BlockData data) {}
 
-    /** Xây file plugins/<plugin>/builds/<tên>.litematic cạnh chỗ bạn đứng. */
-    private void startBuild(Player p, String name, List<Bot> builders) {
-        if (!name.matches("[A-Za-z0-9_-]+")) { p.sendMessage("/kz build <tên file, không dấu cách>"); return; }
+    private org.bukkit.scheduler.BukkitTask building;
+    private final Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> lastBuild = new LinkedHashMap<>();
+
+    private boolean stopBuild() {
+        if (building == null || building.isCancelled()) return false;
+        building.cancel();
+        return true;
+    }
+
+    private int undoBuild() {
+        stopBuild();
+        int restored = lastBuild.size();
+        lastBuild.forEach((block, data) -> block.setBlockData(data, false));
+        lastBuild.clear();
+        return restored;
+    }
+
+    /** Bot xây file .litematic trong thư mục builds/ (hoặc structures/) của plugin, cạnh chỗ bạn đứng. */
+    private void startBuild(CommandSender who, Location near, String name, String speed, List<Bot> builders) {
+        if (building != null && !building.isCancelled()) { who.sendMessage("Đang xây dở, gõ /kz build stop trước."); return; }
+        if (!name.matches("[A-Za-z0-9_-]+")) {
+            String[] files = new java.io.File(plugin.getDataFolder(), "builds").list((dir, f) -> f.endsWith(".litematic"));
+            who.sendMessage("/kz build <tên> [slow|normal|fast] | stop | undo. File đang có: "
+                + (files == null ? "[]" : Arrays.toString(files)));
+            return;
+        }
         java.io.File file = new java.io.File(plugin.getDataFolder(), "builds/" + name + ".litematic");
+        if (!file.isFile()) file = new java.io.File(plugin.getDataFolder(), "structures/" + name + ".litematic");
         List<Placement> blocks;
         try {
             blocks = readLitematic(file);
         } catch (java.io.IOException | RuntimeException ex) {
-            p.sendMessage("Không đọc được " + file.getPath() + ": " + ex.getMessage());
+            who.sendMessage("Không đọc được " + file.getPath() + ": " + ex.getMessage());
             return;
         }
-        Location origin = p.getLocation().getBlock().getLocation().add(2, 0, 2);
+        Location origin = near.getBlock().getLocation().add(2, 0, 2);
+        int perRun = speed.equals("fast") ? 40 : speed.equals("slow") ? 1 : 2;
+        lastBuild.clear();
         int[] index = {0};
-        getServer().getScheduler().runTaskTimer(plugin, task -> {
-            for (int n = 0; n < 4 && index[0] < blocks.size(); n++) {
+        building = getServer().getScheduler().runTaskTimer(plugin, () -> {
+            for (int n = 0; n < perRun && index[0] < blocks.size(); n++) {
                 Placement block = blocks.get(index[0]++);
                 Location at = origin.clone().add(block.x(), block.y(), block.z());
-                at.getBlock().setBlockData(block.data(), false);
-                if (!builders.isEmpty()) {
+                if (at.getY() < at.getWorld().getMinHeight() || at.getY() >= at.getWorld().getMaxHeight()) continue;
+                org.bukkit.block.Block place = at.getBlock();
+                if (place.getState() instanceof org.bukkit.block.TileState) continue; // giữ nguyên rương, bảng...
+                lastBuild.putIfAbsent(place, place.getBlockData());
+                place.setBlockData(block.data(), false);
+                if (!builders.isEmpty() && n % 4 == 0) {
                     Bot b = builders.get(index[0] % builders.size());
                     if (bots.containsKey(b.mob.getUniqueId())) {
                         b.mob.teleport(at.clone().add(0.5, 1, 0.5));
@@ -1383,9 +1457,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     }
                 }
             }
-            if (index[0] >= blocks.size()) { p.sendMessage("Xây xong " + blocks.size() + " khối"); task.cancel(); }
-        }, 1L, 1L);
-        p.sendMessage("Bắt đầu xây " + blocks.size() + " khối");
+            if (index[0] >= blocks.size()) {
+                who.sendMessage("Xây xong " + blocks.size() + " khối");
+                building.cancel();
+            }
+        }, 1L, speed.equals("slow") ? 4L : 1L);
+        who.sendMessage("Bắt đầu xây " + blocks.size() + " khối");
     }
 
     @SuppressWarnings("unchecked")
@@ -1418,7 +1495,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     props.forEach((k, v) -> joined.add(k + "=" + v));
                     text.append(joined);
                 }
-                palette.add(getServer().createBlockData(text.toString()));
+                try { palette.add(getServer().createBlockData(text.toString())); }
+                catch (IllegalArgumentException unknown) { palette.add(Material.AIR.createBlockData()); } // khối của bản khác
             }
             long[] data = (long[]) region.get("BlockStates");
             int bits = Math.max(2, 32 - Integer.numberOfLeadingZeros(palette.size() - 1));
@@ -1468,13 +1546,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
     }
 
-    /** Cần Portal Army: quăng trúng ai thì cổng mở trước mặt người đó, quân chui ra đánh đúng người ấy. */
-    private ItemStack portalRod() {
+    /** Cần Portal: quăng trúng ai thì cổng mở trước mặt người đó (quân chui ra, hoặc chỉ mình bạn). */
+    private ItemStack portalRod(boolean stasis) {
         ItemStack rod = new ItemStack(Material.FISHING_ROD);
         org.bukkit.inventory.meta.ItemMeta meta = rod.getItemMeta();
-        meta.displayName(Component.text("Portal Army"));
+        meta.displayName(Component.text(stasis ? "Portal Stasis" : "Portal Army"));
         meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "portal_army"),
-            org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+            org.bukkit.persistence.PersistentDataType.BYTE, (byte) (stasis ? 2 : 1));
         rod.setItemMeta(meta);
         return rod;
     }
@@ -1484,11 +1562,29 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (!(e.getEntity() instanceof org.bukkit.entity.FishHook hook) || !(hook.getShooter() instanceof Player owner)) return;
         if (!(e.getHitEntity() instanceof LivingEntity target) || !owner.hasPermission("panel.admin")) return;
         ItemStack held = owner.getInventory().getItemInMainHand();
-        if (!held.hasItemMeta() || !held.getItemMeta().getPersistentDataContainer()
-                .has(new NamespacedKey(plugin, "portal_army"), org.bukkit.persistence.PersistentDataType.BYTE)) return;
+        if (!held.hasItemMeta()) return;
+        Byte kind = held.getItemMeta().getPersistentDataContainer()
+            .get(new NamespacedKey(plugin, "portal_army"), org.bukkit.persistence.PersistentDataType.BYTE);
+        if (kind == null) return;
         e.setCancelled(true);
         hook.remove();
-        openPortalArmy(owner, target);
+        if (kind == 2) openStasis(owner, target); else openPortalArmy(owner, target);
+    }
+
+    /** Mở cổng tạm trước mặt mục tiêu và đưa bạn tới đó; cổng biến mất sau 3 giây. */
+    private void openStasis(Player owner, LivingEntity target) {
+        Vector look = target.getLocation().getDirection().setY(0);
+        if (look.lengthSquared() < 0.01) look = new Vector(0, 0, 1);
+        boolean alongX = Math.abs(look.getX()) >= Math.abs(look.getZ());
+        Vector forward = alongX ? new Vector(Math.signum(look.getX()), 0, 0) : new Vector(0, 0, Math.signum(look.getZ()));
+        Vector right = alongX ? new Vector(0, 0, 1) : new Vector(1, 0, 0);
+        Location base = target.getLocation().getBlock().getLocation().add(forward.clone().multiply(4));
+        var old = buildArmyPortal(base, right, alongX);
+        Location exit = base.clone().add(0.5, 0, 0.5).subtract(forward);
+        exit.setDirection(forward.clone().multiply(-1));
+        owner.teleport(exit);
+        getServer().getScheduler().runTaskLater(plugin,
+            () -> old.forEach((block, data) -> block.setBlockData(data, false)), 60L);
     }
 
     private void openPortalArmy(Player owner, LivingEntity target) {
@@ -1513,6 +1609,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             @Override public void accept(org.bukkit.scheduler.BukkitTask task) {
                 ticks += 5;
                 if (returnPortal == null) {
+                    // chủ thoát game hoặc cả đội quân chết hết thì thôi
+                    if ((army.size() >= 10 || ticks > 200 || !owner.isOnline())
+                            && army.stream().noneMatch(b -> bots.containsKey(b.mob.getUniqueId()))) { task.cancel(); return; }
                     if (ticks % 10 == 0 && army.size() < 10 && activeBotCount() < MAX_BOTS && owner.isOnline()) {
                         army.add(soldier(owner, exit, preyId));
                         exit.getWorld().spawnParticle(Particle.PORTAL, exit, 80, 0.6, 1.0, 0.6, 0.5);
@@ -1520,11 +1619,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     Entity prey = Bukkit.getEntity(preyId);
                     boolean gone = !(prey instanceof LivingEntity living) || living.isDead();
                     if (!gone) lastSeen = prey.getLocation();
-                    if (!gone) {
-                        // cả đội quân chết hết thì thôi theo dõi
-                        if (army.size() >= 10 && army.stream().noneMatch(b -> bots.containsKey(b.mob.getUniqueId()))) task.cancel();
-                        return; // chỉ rút khi mục tiêu đã chết
-                    }
+                    if (!gone) return; // chỉ rút khi mục tiêu đã chết
                     Location spot = lastSeen.getBlock().getLocation().add(forward.clone().multiply(3));
                     returnPortal = buildArmyPortal(spot, right, alongX);
                     gate = spot.clone().add(0.5, 1, 0.5);
@@ -1671,7 +1766,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             boolean ridingGhast = mount != null && mount.isValid() && mount.getPassengers().contains(mob);
             // Quản lý trang bị theo chu kỳ, tránh quét túi đồ mỗi tick.
             if (!ridingGhast && botTick % 20 == Math.floorMod(bot.thinkOffset, 20)) manageArmor(bot);
-            if (ridingGhast || movementFrozen || bot.passive) bot.fake.input(0, 0, false, false);
+            if (ridingGhast || movementFrozen || bot.passive || bot.replaying) bot.fake.input(0, 0, false, false);
             else if (thinkBudget > 0 && Math.floorMod(botTick + bot.thinkOffset, interval) == 0) {
                 control(bot);
                 thinkBudget--;
@@ -1788,7 +1883,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             return;
         }
 
-        useRecordedMove(bot);
+        if (useRecordedMove(bot, enemy)) return;
         if (lookTarget == null) face(bot, enemy);
         double dist = mob.getLocation().distance(enemy.getLocation());
         if (++bot.seen < override("reactionTicks", bot.level.reaction)) { bot.fake.input(0, 0, swim, false); return; }
@@ -1933,6 +2028,60 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         getServer().getScheduler().runTaskLater(plugin, () -> orbital.chunk(mob, spot), 190L);
         getServer().getScheduler().runTaskLater(plugin, () -> console.sendMessage(
             "Orbital selftest OK, restored=" + orbital.undo() + " skins=" + skins.size()), 320L);
+    }
+
+    /** Chỉ chạy từ console, dùng trong CI: xây litematic, diễn lại động tác, mở hai loại cổng. */
+    private void extraSelfTest(CommandSender console) {
+        World world = getServer().getWorlds().get(0);
+        Location spot = new Location(world, 0.5, world.getHighestBlockYAt(0, 0) + 1, 0.5);
+        Settings two = new Settings(plugin);
+        two.count = 2;
+        summonAt(spot, null, two);
+        List<Bot> pair = new ArrayList<>(bots.values());
+        Bot a = pair.get(pair.size() - 1), b = pair.get(pair.size() - 2);
+        try {
+            var region = new net.minecraft.nbt.CompoundTag();
+            for (String part : new String[]{"Size", "Position"}) {
+                var xyz = new net.minecraft.nbt.CompoundTag();
+                boolean size = part.equals("Size");
+                xyz.putInt("x", size ? 2 : 0);
+                xyz.putInt("y", size ? 1 : 0);
+                xyz.putInt("z", size ? 1 : 0);
+                region.put(part, xyz);
+            }
+            var palette = new net.minecraft.nbt.ListTag();
+            for (String block : new String[]{"minecraft:air", "minecraft:gold_block"}) {
+                var state = new net.minecraft.nbt.CompoundTag();
+                state.putString("Name", block);
+                palette.add(state);
+            }
+            region.put("BlockStatePalette", palette);
+            region.putLongArray("BlockStates", new long[]{5L});
+            var regions = new net.minecraft.nbt.CompoundTag();
+            regions.put("r", region);
+            var root = new net.minecraft.nbt.CompoundTag();
+            root.put("Regions", regions);
+            net.minecraft.nbt.NbtIo.writeCompressed(root,
+                new java.io.File(plugin.getDataFolder(), "builds/selftest.litematic").toPath());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        Location near = spot.clone().add(0, 20, 0);
+        startBuild(console, near, "selftest", "fast", List.of(a));
+        moves.add(a.owner, "selftest", List.of(
+            new MoveBook.Frame(0, 0, 0, 0f, 0f, false, false, a.sword),
+            new MoveBook.Frame(0, 0, 0.5, 10f, 0f, true, true, a.sword)));
+        play(a, moves.get(a.owner, "selftest"), 0f, b.mob);
+        openStasis(a.mob, b.mob);
+        openPortalArmy(a.mob, b.mob);
+        getServer().getScheduler().runTaskLater(plugin, () -> {
+            org.bukkit.block.Block built = near.getBlock().getLocation().add(2, 0, 2).getBlock();
+            boolean placed = built.getType() == Material.GOLD_BLOCK;
+            int restored = undoBuild();
+            moves.delete(a.owner, "selftest");
+            console.sendMessage(placed && restored == 2 && !a.replaying ? "Extra selftest OK, bots=" + bots.size()
+                : "Extra selftest FAIL placed=" + placed + " restored=" + restored + " replaying=" + a.replaying);
+        }, 100L);
     }
 
     record SettingEntry(String label, String info, Boolean state, Runnable click) {}
@@ -2821,6 +2970,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
             sender.sendMessage("§6/kz spawn | mass_spawn <count> [randomgear] | kill [name|all] | list");
             sender.sendMessage("§e/kz view inventory|enderchest <name> | movement freeze|unfreeze");
+            sender.sendMessage("§e/kz guard [stop] | allow <tên> | arena [stop] | prison cell|yard | jail|free <tên> | freetime");
+            sender.sendMessage("§e/kz record <tên>|stop | moves | replay [tên] | build <tên> [slow|normal|fast]|stop|undo");
+            sender.sendMessage("§e/kz portal <người> [army|stasis] | portalrod [stasis]");
             sender.sendMessage("§e/kz follow <bot> <player|stop> | goto <bot> <x> <y> <z> | look <bot> <player|stop>");
             sender.sendMessage("§e/kz settings list | settings <key> <value> | clear");
             sender.sendMessage("§e/kz createkit|updatekit <name> | deletekit list|<kit> | renamekit <kit> <newName>");
@@ -3054,6 +3206,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     sender.sendMessage("§aĐang tải lại skin, chờ khoảng một phút.");
                 } else sender.sendMessage("§aĐã tải " + skins.size() + " skin. /kz skin reload để tải lại (danh sách: bot.skins.names trong config.yml).");
             }
+            case "extratest" -> {
+                if (!(sender instanceof org.bukkit.command.ConsoleCommandSender)) return false;
+                extraSelfTest(sender);
+            }
             case "reloadkits" -> {
                 Map<String, String> broken = kits.reload();
                 int reapplied = 0;
@@ -3224,7 +3380,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             options = List.of("help", "team", "spawn", "mass_spawn", "kill", "clear", "list", "view", "movement",
                     "follow", "goto", "look", "boss", "settings", "mode", "pvptech", "createkit", "updatekit",
                     "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "skin", "givekit", "givekitall", "givekitid",
-                    "givekitallid", "getkitid", "randomgear", "namepool");
+                    "givekitallid", "getkitid", "randomgear", "namepool",
+                    "guard", "allow", "arena", "prison", "jail", "free", "freetime", "record", "moves", "replay",
+                    "build", "portal", "portalrod");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {
@@ -3245,6 +3403,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 case "settings" -> args.length == 2 ? List.of("list", "count", "team", "level", "gear", "follow", "bow", "autoTarget", "targetPlayers", "targetBots", "targetMobs", "retreat", "attackRange") : List.of("true", "false");
                 case "namepool" -> args.length == 2 ? List.of("list", "add", "remove", "clear") : Collections.emptyList();
                 case "deletekit", "givekit" -> kits.names();
+                case "guard", "arena" -> List.of("stop");
+                case "prison" -> List.of("cell", "yard");
+                case "jail", "free", "allow" -> onlineNamesAndStop();
+                case "record" -> List.of("stop");
+                case "moves" -> List.of("often", "sometimes", "rarely", "off", "delete");
+                case "build" -> args.length == 2 ? List.of("stop", "undo") : List.of("slow", "normal", "fast");
+                case "portal" -> args.length == 2 ? onlineNamesAndStop() : List.of("army", "stasis");
+                case "portalrod" -> List.of("army", "stasis");
                 default -> Collections.emptyList();
             };
         }

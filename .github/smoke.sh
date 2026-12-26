@@ -47,6 +47,10 @@ say "kz kill all" 3
 say "kz selftest" 10
 say "kz team create thunghiem gold" 2
 say "kz reloadkits" 2
+say "kz extratest" 12
+say "kz kill all" 3
+say "orbital set double on" 1
+say "orbital set power 8" 1
 say "forceload add -64 -64 64 64" 5
 say "orbital selftest" 25
 say "stop" 1
@@ -59,3 +63,4 @@ grep -q 'Menu selftest OK' log.txt
 grep -q 'Structure selftest OK' log.txt
 grep -q 'Bot selftest OK' log.txt
 grep -q 'Orbital selftest OK' log.txt
+grep -q 'Extra selftest OK' log.txt
