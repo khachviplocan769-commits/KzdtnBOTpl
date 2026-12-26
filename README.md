@@ -1,5 +1,7 @@
 # ⚔️ KzdtnBOTpl
 
+Chạy trên Paper **1.21.7 trở lên** (kể cả 26.x). Bản cũ hơn chưa có Dialog API mà panel dùng.
+
 <p align="center">
   <strong>Plugin quản lý máy chủ Minecraft Paper</strong><br>
   Menu quản trị • Fake Player Bot • PvP & SMP modes • Công cụ tiện ích

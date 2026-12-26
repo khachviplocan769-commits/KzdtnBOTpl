@@ -1,6 +1,7 @@
 package vn.panel;
 
 import com.google.common.collect.ImmutableMultimap;
+import com.google.common.collect.Multimap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.properties.PropertyMap;
@@ -26,6 +27,35 @@ final class FakeBot extends ServerPlayer {
         super(server, level, profile, information());
     }
 
+    private static Property texturesOf(Player skin) {
+        if (skin != null) for (var property : skin.getPlayerProfile().getProperties())
+            if (property.getName().equals("textures"))
+                return new Property("textures", property.getValue(), property.getSignature());
+        return null;
+    }
+
+    /** authlib đổi từ 1.21.9 (GameProfile thành record), nên dựng bằng reflection để một jar chạy được cả hai. */
+    @SuppressWarnings("unchecked")
+    private static GameProfile profile(String name, Property textures) {
+        UUID id = UUID.randomUUID();
+        if (textures == null) return new GameProfile(id, name);
+        try {
+            try {
+                PropertyMap properties = PropertyMap.class.getConstructor(Multimap.class)
+                    .newInstance(ImmutableMultimap.of("textures", textures));
+                return GameProfile.class.getConstructor(UUID.class, String.class, PropertyMap.class)
+                    .newInstance(id, name, properties);
+            } catch (NoSuchMethodException older) {
+                GameProfile profile = new GameProfile(id, name);
+                ((Multimap<String, Property>) GameProfile.class.getMethod("getProperties").invoke(profile))
+                    .put("textures", textures);
+                return profile;
+            }
+        } catch (ReflectiveOperationException ex) {
+            return new GameProfile(id, name);
+        }
+    }
+
     // 127 = hiện đủ lớp ngoài của skin (mũ, áo khoác, tay áo, ống quần, áo choàng)
     private static ClientInformation information() {
         ClientInformation d = ClientInformation.createDefault();
@@ -43,10 +73,7 @@ final class FakeBot extends ServerPlayer {
     static FakeBot spawn(String name, Location at, Player skin, Property textures) {
         MinecraftServer server = ((CraftServer) org.bukkit.Bukkit.getServer()).getServer();
         ServerLevel level = ((CraftWorld) at.getWorld()).getHandle();
-        GameProfile profile = textures != null
-                ? new GameProfile(UUID.randomUUID(), name, new PropertyMap(ImmutableMultimap.of("textures", textures)))
-                : skin == null ? new GameProfile(UUID.randomUUID(), name)
-                : new GameProfile(UUID.randomUUID(), name, ((CraftPlayer) skin).getHandle().getGameProfile().properties());
+        GameProfile profile = profile(name, textures != null ? textures : texturesOf(skin));
         FakeBot bot = new FakeBot(server, level, profile);
         BotClientConnection connection = new BotClientConnection();
         bot.botConnection = connection;

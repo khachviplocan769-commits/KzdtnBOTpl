@@ -35,7 +35,7 @@ final class PackMenu implements Listener {
     private static final UUID PACK_ID = UUID.fromString("7b0c2f0e-5d0a-4d5e-9a57-6b7a1c3e9f21");
     private static final String PREFIX = "ui/";
     /** File pack nằm trong repo, ghim đúng commit nên SHA-1 luôn khớp. */
-    private static final String DEFAULT_URL = "https://raw.githubusercontent.com/khachviplocan769-commits/KzdtnBOTpl/2346c2c73da102f8b684506391a445a38a1c86aa/resourcepack/KzdtnUI.zip";
+    private static final String DEFAULT_URL = "https://raw.githubusercontent.com/khachviplocan769-commits/KzdtnBOTpl/5b12ba302757285b52c003dc6095cd5816a911f8/resourcepack/KzdtnUI.zip";
 
     private record Session(int id, List<Runnable> actions) { }
 
