@@ -905,7 +905,10 @@ final class SmpModule implements Listener {
             case "stasis" -> orbital.recall(p);
             case "warden" -> orbital.warden(p, target);
             case "drill" -> orbital.drill(p, target);
-            case "soulkeepers" -> plugin.botModule().scenes().soulKeepers(p, target);
+            case "soulkeepers" -> {
+                if (VexMenu.available()) VexMenu.portalArmy(p, target, "soulkeepers", 8);
+                else plugin.botModule().scenes().soulKeepers(p, target);
+            }
             default -> { }
         }
         p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 1, 0), 40, .5, .5, .5, .08);

@@ -475,6 +475,11 @@ final class Scenes implements Listener {
         summon(p, args[1].toLowerCase(Locale.ROOT));
     }
 
+    List<String> members(String kingdom) {
+        List<String> members = plugin.getConfig().getStringList("kingdoms." + kingdom);
+        return members.isEmpty() ? KINGDOMS.getOrDefault(kingdom, List.of()) : members;
+    }
+
     /** Gọi cả vương quốc, người gọi làm thủ lĩnh: bot đi theo và nghe lệnh /kz. */
     int summon(Player leader, String kingdom) {
         Pick pick = picks.computeIfAbsent(leader.getUniqueId(), id -> new Pick());

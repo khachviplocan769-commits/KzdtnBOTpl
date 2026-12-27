@@ -1321,9 +1321,19 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 if (cell == null || !scenes.freeTime(cell, 5 * 60 * 20L)) forPrisoners(x -> x.teleport(yard));
                 p.sendMessage("Giờ ra chơi 5 phút");
             }
-            case "portalrod" -> p.getInventory().addItem(portalRod(arg.equals("stasis")));
-            case "nulltotem" -> p.getInventory().addItem(scenes.nullTotem());
-            case "kingdom" -> scenes.kingdomCommand(p, args);
+            case "portalrod" -> {
+                if (!arg.equals("stasis") && VexMenu.available()) VexMenu.portalRod(p);
+                else p.getInventory().addItem(portalRod(arg.equals("stasis")));
+            }
+            case "nulltotem" -> {
+                if (VexMenu.available()) VexMenu.nullTotem(p);
+                else p.getInventory().addItem(scenes.nullTotem());
+            }
+            case "kingdom" -> {
+                if (VexMenu.available() && scenes.kingdomNames().contains(arg))
+                    VexMenu.kingdom(p, arg, scenes.members(arg), args.length > 2 ? args[2] : null);
+                else scenes.kingdomCommand(p, args);
+            }
             case "ambient" -> {
                 int size = 0;
                 try { size = Integer.parseInt(arg); } catch (NumberFormatException ignored) { }
@@ -1340,6 +1350,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     p.sendMessage(keep ? "Cổng được giữ lại (dỡ: /kz portal clear)" : "Xong việc cổng bị TNT phá");
                 } else if (target == null) p.sendMessage("/kz portal <người> [army|stasis] | keep on|off | clear");
                 else if (args.length > 2 && args[2].equalsIgnoreCase("stasis")) scenes.stasis(p, target);
+                else if (VexMenu.available()) VexMenu.portalArmy(p, target.getLocation(), "null", 10);
                 else scenes.army(p, target);
             }
             case "build" -> {
@@ -1637,7 +1648,9 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (kind == null) return;
         e.setCancelled(true);
         hook.remove();
-        if (kind == 2) scenes.stasis(owner, target); else scenes.army(owner, target);
+        if (kind == 2) scenes.stasis(owner, target);
+        else if (VexMenu.available()) VexMenu.portalArmy(owner, target.getLocation(), "null", 10);
+        else scenes.army(owner, target);
     }
 
     private LivingEntity findEnemy(Bot bot) {

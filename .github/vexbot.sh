@@ -24,7 +24,9 @@ for c in spawn "mass_spawn 2" "mass_spawn 2 randomgear" "movement freeze" "movem
   "teamfollow red red_1234" "teamfollow red stop" "teamgoto red 0 -60 0" "teamgoto red stop" \
   "teamtargets red mode all" "teamtargets red addteam blue" "teamtargets red clearteams" \
   "teamdifficulty red preset expert" "teamplaystyle red balanced" "teamrandomgear red" \
-  "teamdelete red confirm" kill; do
+  "teamdelete red confirm" kill \
+  "teamcreate null" "null config team null" "null nullportalrod" "null totemofnull" \
+  "null portalspawn 0 -60 0 4" "spawn Null_Commander" "teamjoin null Null_Commander" "teamrandomgear null" kill; do
   echo "say >>> vexbot $c" >&3
   say "vexbot $c" 2
 done

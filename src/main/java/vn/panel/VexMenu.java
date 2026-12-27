@@ -27,6 +27,45 @@ final class VexMenu {
         return Bukkit.getPluginManager().isPluginEnabled("VexBot");
     }
 
+    private static void vex(Player p, String command) { p.performCommand("vexbot " + command); }
+
+    private static void later(long ticks, Runnable task) {
+        Bukkit.getScheduler().runTaskLater(org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class), task, ticks);
+    }
+
+    /** VexBot dùng "null team" cho totem, cần cổng và cổng ra quân. */
+    private static void nullTeam(Player p, String team) {
+        vex(p, "teamcreate " + team);
+        vex(p, "null config team " + team);
+    }
+
+    static void portalRod(Player p) {
+        nullTeam(p, "null");
+        vex(p, "null nullportalrod");
+    }
+
+    static void nullTotem(Player p) {
+        nullTeam(p, "null");
+        vex(p, "null totemofnull");
+    }
+
+    /** Mở cổng của VexBot tại chỗ ngắm cho quân chui ra. */
+    static void portalArmy(Player p, org.bukkit.Location at, String team, int count) {
+        nullTeam(p, team);
+        vex(p, "null portalspawn " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ() + " " + count);
+    }
+
+    static void kingdom(Player p, String kingdom, List<String> members, String kit) {
+        vex(p, "teamcreate " + kingdom);
+        vex(p, "teamjoin " + kingdom + " " + p.getName());
+        for (String name : members) vex(p, "spawn " + name);
+        later(40L, () -> {
+            for (String name : members) vex(p, "teamjoin " + kingdom + " " + name);
+            vex(p, kit == null ? "teamrandomgear " + kingdom : "teamgivekit " + kingdom + " " + kit);
+            vex(p, "teamfollow " + kingdom + " " + p.getName());
+        });
+    }
+
     private Pick pick(Player p) {
         return picks.computeIfAbsent(p.getUniqueId(), id -> new Pick());
     }
@@ -48,6 +87,11 @@ final class VexMenu {
         list.add(run(p, "Gọi 5 bot", "mass_spawn 5"));
         list.add(run(p, "Gọi 10 bot đồ ngẫu nhiên", "mass_spawn 10 randomgear"));
         list.add(run(p, "Xoá hết bot", "kill"));
+        list.add(new BotModule.SettingEntry("Cần cổng Portal Army", "Cần cổng null của VexBot", null, () -> portalRod(p)));
+        list.add(new BotModule.SettingEntry("Null Totem", "Totem Of Null của VexBot", null, () -> nullTotem(p)));
+        for (String kingdom : List.of("null", "soulkeepers", "guards"))
+            list.add(new BotModule.SettingEntry("Gọi vương quốc " + kingdom, "Bạn là thủ lĩnh", null,
+                () -> p.performCommand("kz kingdom " + kingdom)));
         list.add(run(p, "Bot đứng yên", "movement freeze"));
         list.add(run(p, "Bot đi tiếp", "movement unfreeze"));
         list.add(cycle("Độ khó", LEVELS, pick.level, v -> pick.level = v));
