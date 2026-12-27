@@ -20,7 +20,7 @@ for c in spawn "mass_spawn 2" "mass_spawn 2 randomgear" "movement freeze" "movem
   "settings targetbots off" "settings targetmobs off" "settings revengemode on" "settings retreat off" \
   "settings usepotions on" "settings equiparmor on" "settings carting on" "settings wander off" \
   "settings ignorecreative on" "settings bunnyhop smart" \
-  "teamcreate red" "teamcreate blue" "teamspawn red red_1234" "teamjoin red red_1234" "teammembers red list" \
+  "teamcreate red" "teamcreate blue" "spawn red_1234" "teamjoin red red_1234" "teammembers red list" \
   "teamfollow red red_1234" "teamfollow red stop" "teamgoto red 0 -60 0" "teamgoto red stop" \
   "teamtargets red mode all" "teamtargets red addteam blue" "teamtargets red clearteams" \
   "teamdifficulty red preset expert" "teamplaystyle red balanced" "teamrandomgear red" \

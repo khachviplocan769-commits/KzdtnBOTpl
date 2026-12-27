@@ -107,8 +107,8 @@ final class VexMenu {
         list.add(cycle("Team đang chọn", TEAMS, team, v -> pick.team = v));
         list.add(run(p, "Tạo team " + team, "teamcreate " + team));
         list.add(run(p, "Tôi vào team " + team, "teamjoin " + team + " " + p.getName()));
-        list.add(new BotModule.SettingEntry("Gọi 1 bot vào team " + team, "/vexbot teamspawn", null, () -> spawn(p, team, 1)));
-        list.add(new BotModule.SettingEntry("Gọi 5 bot vào team " + team, "/vexbot teamspawn", null, () -> spawn(p, team, 5)));
+        list.add(new BotModule.SettingEntry("Gọi 1 bot vào team " + team, "/vexbot spawn + teamjoin", null, () -> spawn(p, team, 1)));
+        list.add(new BotModule.SettingEntry("Gọi 5 bot vào team " + team, "/vexbot spawn + teamjoin", null, () -> spawn(p, team, 5)));
         list.add(run(p, "Danh sách thành viên", "teammembers " + team + " list"));
         list.add(run(p, "Cả team đi theo tôi", "teamfollow " + team + " " + p.getName()));
         list.add(run(p, "Thôi đi theo", "teamfollow " + team + " stop"));
@@ -131,8 +131,13 @@ final class VexMenu {
         return list;
     }
 
+    /** VexBot không có lệnh gọi thẳng vào team theo tên, nên gọi bot rồi 1 giây sau cho vào team. */
     private void spawn(Player p, String team, int count) {
-        for (int i = 0; i < count; i++)
-            p.performCommand("vexbot teamspawn " + team + " " + team + "_" + (1000 + new Random().nextInt(9000)));
+        var plugin = org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class);
+        for (int i = 0; i < count; i++) {
+            String name = team + "_" + (1000 + new Random().nextInt(9000));
+            p.performCommand("vexbot spawn " + name);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> p.performCommand("vexbot teamjoin " + team + " " + name), 20L);
+        }
     }
 }
