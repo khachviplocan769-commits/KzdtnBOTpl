@@ -41,7 +41,7 @@ final class VexMenu {
 
     static void portalRod(Player p) {
         nullTeam(p, "null");
-        vex(p, "null nullportalrod");
+        vex(p, "null nullportalrod 10");
     }
 
     static void nullTotem(Player p) {
