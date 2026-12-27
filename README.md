@@ -14,6 +14,10 @@ Chạy trên Paper **1.21.7 trở lên** (kể cả 26.x). Bản cũ hơn chưa 
   <img src="https://img.shields.io/badge/License-See%20Repository-lightgrey" alt="License">
 </p>
 
+## Dùng chung với VexBot
+
+Cài thêm [VexBot](https://modrinth.com/plugin/vexbot) thì ba tab **Bots**, **Bot Settings**, **Team Bots** trong `/panel` điều khiển bot VexBot (bấm nút = chạy lệnh `/vexbot`). Không cài thì các tab này dùng bot riêng của plugin.
+
 ## Lính canh, động tác, công trình, cổng
 
 - `/kz guard` (bot của bạn canh tại chỗ, `/kz guard stop`), `/kz allow <tên>` cho người được vào.

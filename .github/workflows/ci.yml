@@ -49,6 +49,12 @@ jobs:
           PAPER_VERSION: ${{ matrix.paper-version }}
         run: bash .github/smoke.sh
 
+      - name: VexBot command check
+        if: matrix.paper-version == '1.21.11'
+        env:
+          PAPER_VERSION: ${{ matrix.paper-version }}
+        run: bash .github/vexbot.sh
+
       - name: Upload plugin JAR
         if: matrix.paper-version == '1.21.11'
         uses: actions/upload-artifact@v6

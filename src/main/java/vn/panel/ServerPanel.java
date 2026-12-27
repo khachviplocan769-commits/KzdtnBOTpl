@@ -316,6 +316,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     BotModule botModule() { return bots; }
+    private final VexMenu vex = new VexMenu();
 
     private boolean handleOrbital(org.bukkit.command.CommandSender sender, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("selftest")
@@ -911,6 +912,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             for (String key : List.of("shape","radius","spacing","horn"))
                 list.add(row("Formation · " + key + ": " + bots.formationSetting(key), "Nhấn để chuyển cấu hình.",
                     () -> p.sendMessage(text(key + ": " + bots.cycleFormationSetting(key), ACCENT))));
+            return list;
+        }
+        if (VexMenu.available() && (v.cat == Cat.BOTS || v.cat == Cat.BOT_SETTINGS || v.cat == Cat.BOT_TEAMS)) {
+            var entries = v.cat == Cat.BOTS ? vex.bots(p) : v.cat == Cat.BOT_SETTINGS ? vex.settings(p) : vex.teams(p);
+            for (var e : entries) list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
             return list;
         }
         if (v.cat == Cat.BOT_SETTINGS) {
