@@ -1978,6 +1978,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         orbital.dogs(mob, spot);
         orbital.warden(mob, spot);
         orbital.pearls(mob, orbital.chunkPlayers(mob));
+        orbital.drill(mob, spot.clone().add(30, 0, 30));
         getServer().getScheduler().runTaskLater(plugin, () -> orbital.stab(mob, spot), 180L);
         getServer().getScheduler().runTaskLater(plugin, () -> orbital.chunk(mob, spot), 190L);
         getServer().getScheduler().runTaskLater(plugin, () -> console.sendMessage(
