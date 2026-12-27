@@ -2030,6 +2030,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         play(a, moves.get(a.owner, "selftest"), 0f, b.mob);
         b.passive = true;
         b.mob.setInvulnerable(true);
+        a.nextMove = Long.MAX_VALUE; // không để bot tự dùng lại động tác trong lúc đang kiểm tra
         List<String> fails = new ArrayList<>();
         var later = getServer().getScheduler();
         later.runTaskLater(plugin, () -> {
