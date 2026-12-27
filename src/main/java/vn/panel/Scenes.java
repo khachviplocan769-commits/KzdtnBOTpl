@@ -509,21 +509,21 @@ final class Scenes implements Listener {
     List<BotModule.SettingEntry> kingdomEntries(Player p) {
         Pick pick = picks.computeIfAbsent(p.getUniqueId(), id -> new Pick());
         List<BotModule.SettingEntry> list = new ArrayList<>();
-        list.add(new BotModule.SettingEntry("Vương quốc · Giáp: " + pick.gear.name(), "Bấm để đổi.", () ->
+        list.add(new BotModule.SettingEntry("Vương quốc · Giáp: " + pick.gear.name(), "Bấm để đổi.", null, () ->
             pick.gear = BotModule.Gear.values()[(pick.gear.ordinal() + 1) % BotModule.Gear.values().length]));
-        list.add(new BotModule.SettingEntry("Vương quốc · Độ khó: " + pick.level.name(), "Bấm để đổi.", () ->
+        list.add(new BotModule.SettingEntry("Vương quốc · Độ khó: " + pick.level.name(), "Bấm để đổi.", null, () ->
             pick.level = BotModule.Level.values()[(pick.level.ordinal() + 1) % BotModule.Level.values().length]));
-        list.add(new BotModule.SettingEntry("Vương quốc · Đội: " + pick.team, "Bấm để đổi.", () -> {
+        list.add(new BotModule.SettingEntry("Vương quốc · Đội: " + pick.team, "Bấm để đổi.", null, () -> {
             List<String> teams = List.of("blue", "red", "green", "yellow");
             pick.team = teams.get((teams.indexOf(pick.team) + 1) % teams.size());
         }));
-        list.add(new BotModule.SettingEntry("Vương quốc · Đồ: " + pick.kit, "default, myinv (đồ của bạn), none, hoặc kit.", () -> {
+        list.add(new BotModule.SettingEntry("Vương quốc · Đồ: " + pick.kit, "default, myinv (đồ của bạn), none, hoặc kit.", null, () -> {
             List<String> choices = new ArrayList<>(List.of("default", "myinv", "none"));
             choices.addAll(bots.kitNames());
             pick.kit = choices.get((choices.indexOf(pick.kit) + 1) % choices.size());
         }));
         for (String kingdom : kingdomNames())
-            list.add(new BotModule.SettingEntry("Gọi vương quốc " + kingdom, "Bạn là thủ lĩnh.", () -> summon(p, kingdom)));
+            list.add(new BotModule.SettingEntry("Gọi vương quốc " + kingdom, "Bạn là thủ lĩnh.", null, () -> summon(p, kingdom)));
         return list;
     }
 
