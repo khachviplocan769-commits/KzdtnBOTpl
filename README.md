@@ -20,7 +20,10 @@ Chạy trên Paper **1.21.7 trở lên** (kể cả 26.x). Bản cũ hơn chưa 
 - `/kz record <tên>` rồi `/kz record stop`: ghi đi, nhìn, vung tay, ngồi, món cầm tay. Bot dùng lại khi đánh; chỉnh tần suất bằng `/kz moves often|sometimes|rarely|off`. `/kz replay <tên>` để xem.
 - Bỏ file `.litematic` vào `plugins/KzdtnBOTpl/builds/`, gõ `/kz build <tên> slow|normal|fast`; `/kz build stop|undo`.
 - `/kz portalrod` (Portal Army) hoặc `/kz portalrod stasis`; hoặc `/kz portal <người> [army|stasis]`.
-- `/kz arena`, `/kz prison cell|yard`, `/kz jail <tên>`, `/kz free <tên>`, `/kz freetime`.
+- Portal Army: bạn hiện ra trước mặt mục tiêu, quân ra xong thì TNT phá cổng. `/kz portal keep on` để giữ cổng, `/kz portal clear` để dỡ.
+- `/kz kingdom <null|soulkeepers|guards>` (hoặc nút trong tab Bots), `/kz nulltotem`, `/kz ambient <1-20>`.
+- `/orbital drill`, `/orbital soulkeepers`, `/orbital set pearls 0-1000`.
+- `/kz arena` (có khán giả), `/kz prison cell|yard`, `/kz jail <tên>`, `/kz free <tên>`, `/kz freetime`.
 - Nuke: `/orbital set power 1-10 | spacing 1-6 | rings 1-40 | double on|off`.
 
 ## ✨ Giới thiệu

@@ -35,6 +35,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     private final NamePoolManager namePool;
     private final SkinPool skins;
     private final MoveBook moves;
+    private final Scenes scenes;
     private final Map<UUID, String> lastEditedKit = new HashMap<>();
 
     BotModule(JavaPlugin plugin) {
@@ -44,6 +45,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         this.skins = new SkinPool((ServerPanel) plugin);
         skins.load(namePool.names());
         this.moves = new MoveBook(plugin);
+        this.scenes = new Scenes(plugin, this);
         registerBuiltInTeams();
         loadTeamData();
     }
@@ -133,6 +135,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         UUID prey; // người bị Portal Army săn
         long nextMove; // lần dùng động tác đã ghi tiếp theo
         boolean replaying;
+        boolean npc; // bot của một cảnh (quân cổng, khán giả...), không nhận lệnh
         boolean bow;
         Material sword;
         Gear gear;
@@ -180,12 +183,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     void enable() {
         getServer().getPluginManager().registerEvents(this, plugin);
         getServer().getPluginManager().registerEvents(moves, plugin);
+        scenes.enable();
         new java.io.File(plugin.getDataFolder(), "builds").mkdirs();
         getServer().getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
 
     void disable() {
         skins.stop();
+        scenes.reset();
         bots.values().forEach(b -> b.fake.remove());
         bots.clear();
         netherArmy.values().forEach(Entity::remove);
@@ -195,7 +200,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         netherGhastMounts.clear();
     }
 
-    private int activeBotCount() {
+    int activeBotCount() {
         netherArmy.entrySet().removeIf(entry -> {
             if (entry.getValue().isValid() && !entry.getValue().isDead()) return false;
             netherArmyOwners.remove(entry.getKey());
@@ -750,7 +755,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
     }
 
-    private Team teamOf(Entity e) {
+    Team teamOf(Entity e) {
         Bot bot = bots.get(e.getUniqueId());
         if (bot != null) return bot.team;
         return e instanceof Player ? teams.get(e.getUniqueId()) : null;
@@ -781,7 +786,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int i = COLOR_NAMES.getOrDefault(chosen, Math.floorMod(name.hashCode(), colors.length));
         return new Team(name, colors[i], dyes[i], wools[i]);
     }
-    private Team getTeam(String raw) {
+    Team getTeam(String raw) {
         String key = normalizeTeamName(raw);
         return key.isEmpty() ? null : teamRegistry.get(key);
     }
@@ -812,7 +817,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         int i = all.indexOf(current);
         return all.get((i + 1 + all.size()) % all.size());
     }
-    private void setTeam(Bot bot, Team team) {
+    void setTeam(Bot bot, Team team) {
         bot.team = team;
         bot.formationTarget = null;
         bot.seen = 0;
@@ -1091,7 +1096,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         bots.values().forEach(bot -> bot.techLevel = level);
     }
 
-    private String randomBotName(String fallbackPrefix) {
+    String randomBotName(String fallbackPrefix) {
         Set<String> reserved = new HashSet<>();
         for (Player online : getServer().getOnlinePlayers()) reserved.add(online.getName());
         for (Bot existing : bots.values()) {
@@ -1119,6 +1124,40 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             fallback = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         } while (reserved.stream().anyMatch(fallback::equalsIgnoreCase));
         return fallback;
+    }
+
+    Scenes scenes() { return scenes; }
+    boolean alive(Bot bot) { return bots.containsKey(bot.mob.getUniqueId()) && !bot.mob.isDead(); }
+    Bot botOf(Entity entity) { return bots.get(entity.getUniqueId()); }
+    List<String> kitNames() { return new ArrayList<>(kits.names()); }
+    void follow(Player owner) { settings.computeIfAbsent(owner.getUniqueId(), id -> new Settings(plugin)); }
+
+    /** Một bot có tên, đội và giáp định trước; chưa phát đồ. Trả về null khi đã đủ bot. */
+    Bot spawnNpc(String wanted, Location at, Player owner, Team team, Gear gear) {
+        if (activeBotCount() >= MAX_BOTS) return null;
+        String name = wanted.replaceAll("[^A-Za-z0-9_]", "");
+        if (name.length() > 16) name = name.substring(0, 16);
+        for (int n = 2; name.isEmpty() || taken(name); n++)
+            name = wanted.substring(0, Math.min(wanted.length(), 13)).replaceAll("[^A-Za-z0-9_]", "") + n;
+        Bot bot = new Bot();
+        bot.owner = owner == null ? new UUID(0, 0) : owner.getUniqueId();
+        bot.team = team;
+        bot.level = Level.HARD;
+        bot.techLevel = Level.HARD;
+        bot.gear = gear;
+        bot.sword = gear.sword;
+        bot.thinkOffset = random.nextInt(thinkInterval());
+        bot.fake = FakeBot.spawn(name, at, owner, skins.pick());
+        bot.mob = bot.fake.player();
+        bots.put(bot.mob.getUniqueId(), bot);
+        bot.mob.setGameMode(GameMode.SURVIVAL);
+        bot.mob.getInventory().clear();
+        bot.mob.playerListName(text(name, team.text));
+        return bot;
+    }
+
+    private boolean taken(String name) {
+        return getServer().getOnlinePlayers().stream().anyMatch(p -> p.getName().equalsIgnoreCase(name));
     }
 
     private void summonAt(Location center, Player owner, Settings s) {
@@ -1162,7 +1201,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }
     }
 
-    private void wear(Bot bot) {
+    void wear(Bot bot) {
         var eq = bot.mob.getEquipment();
         eq.setHelmet(new ItemStack(bot.gear.armor("HELMET")));
         eq.setChestplate(new ItemStack(bot.gear.armor("CHESTPLATE")));
@@ -1186,7 +1225,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private double number(String key, double def) { return plugin.getConfig().getDouble("bot." + key, def); }
 
-    private void delete(Bot bot) {
+    void delete(Bot bot) {
         UUID id = bot.mob.getUniqueId();
         Ghast mount = netherGhastMounts.remove(id);
         if (mount != null && mount.isValid()) mount.remove();
@@ -1214,7 +1253,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         String cmd = args[0].toLowerCase(java.util.Locale.ROOT);
         String arg = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "";
         UUID id = p.getUniqueId();
-        List<Bot> mine = bots.values().stream().filter(b -> id.equals(b.owner)).toList();
+        List<Bot> mine = bots.values().stream().filter(b -> id.equals(b.owner) && !b.npc).toList();
         switch (cmd) {
             case "guard" -> {
                 boolean stop = arg.equals("stop");
@@ -1248,8 +1287,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 p.sendMessage(mine.size() + " bot diễn lại '" + name + "'");
             }
             case "arena" -> {
-                if (arg.equals("stop")) { arenaRound++; mine.forEach(b -> b.duel = null); p.sendMessage("Đã đóng đấu trường"); }
-                else startArena(p);
+                if (arg.equals("stop")) {
+                    arenaRound++;
+                    mine.forEach(b -> b.duel = null);
+                    scenes.clearSpectators();
+                    p.sendMessage("Đã đóng đấu trường");
+                } else startArena(p);
             }
             case "prison" -> {
                 if (arg.equals("cell")) cell = p.getLocation().clone();
@@ -1272,17 +1315,32 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 p.sendMessage(back == null ? "Người này không ở tù" : "Đã thả " + target.getName());
             }
             case "freetime" -> {
-                if (yard == null) { p.sendMessage("Đặt /kz prison yard trước"); return true; }
+                if (yard == null && cell == null) { p.sendMessage("Đặt /kz prison yard trước"); return true; }
                 freeUntil = System.currentTimeMillis() + 5 * 60_000L;
-                forPrisoners(x -> x.teleport(yard));
+                // có cửa thì cai ngục tới mở, không có cửa thì đưa thẳng ra sân
+                if (cell == null || !scenes.freeTime(cell, 5 * 60 * 20L)) forPrisoners(x -> x.teleport(yard));
                 p.sendMessage("Giờ ra chơi 5 phút");
             }
             case "portalrod" -> p.getInventory().addItem(portalRod(arg.equals("stasis")));
+            case "nulltotem" -> p.getInventory().addItem(scenes.nullTotem());
+            case "kingdom" -> scenes.kingdomCommand(p, args);
+            case "ambient" -> {
+                int size = 0;
+                try { size = Integer.parseInt(arg); } catch (NumberFormatException ignored) { }
+                scenes.ambient(p, size);
+                p.sendMessage(size > 0 ? "Bot đi lại quanh đây: " + Math.min(20, size) : "Đã tắt (bật: /kz ambient <1-20>)");
+            }
             case "portal" -> {
                 Player target = getServer().getPlayerExact(args.length > 1 ? args[1] : "");
-                if (target == null) p.sendMessage("/kz portal <người> [army|stasis]");
-                else if (args.length > 2 && args[2].equalsIgnoreCase("stasis")) openStasis(p, target);
-                else openPortalArmy(p, target);
+                if (arg.equals("clear")) p.sendMessage("Đã dỡ " + scenes.clearGates() + " cổng");
+                else if (arg.equals("keep")) {
+                    boolean keep = args.length > 2 && args[2].equalsIgnoreCase("on");
+                    plugin.getConfig().set("portal.keep", keep);
+                    plugin.saveConfig();
+                    p.sendMessage(keep ? "Cổng được giữ lại (dỡ: /kz portal clear)" : "Xong việc cổng bị TNT phá");
+                } else if (target == null) p.sendMessage("/kz portal <người> [army|stasis] | keep on|off | clear");
+                else if (args.length > 2 && args[2].equalsIgnoreCase("stasis")) scenes.stasis(p, target);
+                else scenes.army(p, target);
             }
             case "build" -> {
                 if (arg.equals("stop")) p.sendMessage(stopBuild() ? "Đã dừng xây" : "Không có công trình đang xây");
@@ -1304,16 +1362,20 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     /** Hai bot ngẫu nhiên của bạn đấu với nhau, xong trận thì tới cặp khác. */
     private void startArena(Player p) {
         int round = ++arenaRound;
+        Location ring = p.getLocation().clone();
+        scenes.spectators(p, ring);
         getServer().getScheduler().runTaskTimer(plugin, task -> {
             if (round != arenaRound) { task.cancel(); return; }
             List<Bot> list = new ArrayList<>(bots.values().stream()
-                .filter(b -> p.getUniqueId().equals(b.owner) && !b.mob.isDead()).toList());
+                .filter(b -> p.getUniqueId().equals(b.owner) && !b.npc && !b.mob.isDead()).toList());
             if (list.size() < 2) { task.cancel(); return; }
             if (list.stream().anyMatch(b -> b.duel != null && bots.containsKey(b.duel))) return;
             java.util.Collections.shuffle(list);
             Bot a = list.get(0), b = list.get(1);
             setTeam(a, getTeam("red"));
             setTeam(b, getTeam("blue"));
+            a.mob.teleport(ring.clone().add(3, 0, 0));
+            b.mob.teleport(ring.clone().add(-3, 0, 0));
             a.duel = b.mob.getUniqueId();
             b.duel = a.mob.getUniqueId();
         }, 1L, 40L);
@@ -1340,7 +1402,14 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     @EventHandler
     public void onPrisonBreak(org.bukkit.event.block.BlockBreakEvent e) {
-        if (prisoners.containsKey(e.getPlayer().getUniqueId())) e.setCancelled(true);
+        if (!prisoners.containsKey(e.getPlayer().getUniqueId())) return;
+        e.setCancelled(true);
+        if (cell != null && System.currentTimeMillis() >= freeUntil) scenes.alarm(e.getPlayer(), cell);
+    }
+
+    @EventHandler
+    public void onPrisonerRespawn(org.bukkit.event.player.PlayerRespawnEvent e) {
+        if (cell != null && prisoners.containsKey(e.getPlayer().getUniqueId())) e.setRespawnLocation(cell);
     }
 
     private long moveInterval() {
@@ -1568,122 +1637,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         if (kind == null) return;
         e.setCancelled(true);
         hook.remove();
-        if (kind == 2) openStasis(owner, target); else openPortalArmy(owner, target);
-    }
-
-    /** Mở cổng tạm trước mặt mục tiêu và đưa bạn tới đó; cổng biến mất sau 3 giây. */
-    private void openStasis(Player owner, LivingEntity target) {
-        Vector look = target.getLocation().getDirection().setY(0);
-        if (look.lengthSquared() < 0.01) look = new Vector(0, 0, 1);
-        boolean alongX = Math.abs(look.getX()) >= Math.abs(look.getZ());
-        Vector forward = alongX ? new Vector(Math.signum(look.getX()), 0, 0) : new Vector(0, 0, Math.signum(look.getZ()));
-        Vector right = alongX ? new Vector(0, 0, 1) : new Vector(1, 0, 0);
-        Location base = target.getLocation().getBlock().getLocation().add(forward.clone().multiply(4));
-        var old = buildArmyPortal(base, right, alongX);
-        Location exit = base.clone().add(0.5, 0, 0.5).subtract(forward);
-        exit.setDirection(forward.clone().multiply(-1));
-        owner.teleport(exit);
-        getServer().getScheduler().runTaskLater(plugin,
-            () -> old.forEach((block, data) -> block.setBlockData(data, false)), 60L);
-    }
-
-    private void openPortalArmy(Player owner, LivingEntity target) {
-        Vector look = target.getLocation().getDirection().setY(0);
-        if (look.lengthSquared() < 0.01) look = new Vector(0, 0, 1);
-        boolean alongX = Math.abs(look.getX()) >= Math.abs(look.getZ());
-        Vector forward = alongX ? new Vector(Math.signum(look.getX()), 0, 0) : new Vector(0, 0, Math.signum(look.getZ()));
-        Vector right = alongX ? new Vector(0, 0, 1) : new Vector(1, 0, 0);
-        Location base = target.getLocation().getBlock().getLocation().add(forward.clone().multiply(5));
-
-        buildArmyPortal(base, right, alongX); // cổng ra quân được giữ lại
-
-        UUID preyId = target.getUniqueId();
-        Location exit = base.clone().add(0.5, 1, 0.5).subtract(forward);
-        List<Bot> army = new ArrayList<>();
-        getServer().getScheduler().runTaskTimer(plugin, new java.util.function.Consumer<org.bukkit.scheduler.BukkitTask>() {
-            private int ticks;
-            private int leftAt;
-            private Location lastSeen = base;
-            private Location gate;
-            private java.util.Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> returnPortal;
-            @Override public void accept(org.bukkit.scheduler.BukkitTask task) {
-                ticks += 5;
-                if (returnPortal == null) {
-                    // chủ thoát game hoặc cả đội quân chết hết thì thôi
-                    if ((army.size() >= 10 || ticks > 200 || !owner.isOnline())
-                            && army.stream().noneMatch(b -> bots.containsKey(b.mob.getUniqueId()))) { task.cancel(); return; }
-                    if (ticks % 10 == 0 && army.size() < 10 && activeBotCount() < MAX_BOTS && owner.isOnline()) {
-                        army.add(soldier(owner, exit, preyId));
-                        exit.getWorld().spawnParticle(Particle.PORTAL, exit, 80, 0.6, 1.0, 0.6, 0.5);
-                    }
-                    Entity prey = Bukkit.getEntity(preyId);
-                    boolean gone = !(prey instanceof LivingEntity living) || living.isDead();
-                    if (!gone) lastSeen = prey.getLocation();
-                    if (!gone) return; // chỉ rút khi mục tiêu đã chết
-                    Location spot = lastSeen.getBlock().getLocation().add(forward.clone().multiply(3));
-                    returnPortal = buildArmyPortal(spot, right, alongX);
-                    gate = spot.clone().add(0.5, 1, 0.5);
-                    leftAt = ticks;
-                    army.forEach(b -> b.prey = new UUID(0, 0)); // thôi săn
-                    return;
-                }
-                boolean waiting = false;
-                for (Bot b : army) {
-                    if (!bots.containsKey(b.mob.getUniqueId())) continue;
-                    if (!b.mob.getWorld().equals(gate.getWorld()) || b.mob.getLocation().distanceSquared(gate) <= 3
-                            || ticks - leftAt > 300) delete(b);
-                    else { b.moveTarget = gate; waiting = true; }
-                }
-                if (waiting) return;
-                task.cancel();
-                org.bukkit.entity.TNTPrimed tnt = gate.getWorld().spawn(gate, org.bukkit.entity.TNTPrimed.class);
-                tnt.setFuseTicks(100);
-                getServer().getScheduler().runTaskLater(plugin, () -> {
-                    tnt.remove();
-                    returnPortal.forEach((block, data) -> block.setBlockData(data, false));
-                    gate.getWorld().createExplosion(gate, 4f, false, false); // chỉ hiệu ứng, không phá map
-                }, 40L);
-            }
-        }, 1L, 5L);
-    }
-
-    /** Dựng cổng Nether 4x5 và trả về các khối cũ để có thể phá lại. */
-    private java.util.Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> buildArmyPortal(
-            Location base, Vector right, boolean alongX) {
-        java.util.Map<org.bukkit.block.Block, org.bukkit.block.data.BlockData> old = new java.util.LinkedHashMap<>();
-        org.bukkit.block.data.BlockData portal = Bukkit.createBlockData(Material.NETHER_PORTAL);
-        ((org.bukkit.block.data.Orientable) portal).setAxis(alongX ? org.bukkit.Axis.Z : org.bukkit.Axis.X);
-        for (int u = -1; u <= 2; u++) {
-            for (int y = 0; y <= 4; y++) {
-                org.bukkit.block.Block block = base.clone().add(right.clone().multiply(u)).add(0, y, 0).getBlock();
-                if (!block.isReplaceable()) continue; // không đè lên công trình
-                old.put(block, block.getBlockData());
-                boolean frame = u == -1 || u == 2 || y == 0 || y == 4;
-                block.setBlockData(frame ? Bukkit.createBlockData(Material.OBSIDIAN) : portal, false);
-            }
-        }
-        base.getWorld().playSound(base, Sound.BLOCK_PORTAL_TRIGGER, 1.2f, 0.8f);
-        return old;
-    }
-
-    private Bot soldier(Player owner, Location at, UUID preyId) {
-        Bot bot = new Bot();
-        bot.owner = owner.getUniqueId();
-        bot.team = Team.BLUE;
-        bot.level = Level.HARD;
-        bot.techLevel = Level.HARD;
-        bot.gear = Gear.NETHERITE;
-        bot.sword = bot.gear.sword;
-        bot.apples = 2;
-        bot.prey = preyId;
-        bot.thinkOffset = Math.floorMod(UUID.randomUUID().hashCode(), thinkInterval());
-        bot.fake = FakeBot.spawn(randomBotName("Nether"), at, owner, skins.pick());
-        bot.mob = bot.fake.player();
-        bots.put(bot.mob.getUniqueId(), bot);
-        bot.mob.setGameMode(GameMode.SURVIVAL);
-        bot.mob.getInventory().clear();
-        wear(bot);
-        return bot;
+        if (kind == 2) scenes.stasis(owner, target); else scenes.army(owner, target);
     }
 
     private LivingEntity findEnemy(Bot bot) {
@@ -2037,6 +1991,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         Settings two = new Settings(plugin);
         two.count = 2;
         summonAt(spot, null, two);
+        bots.values().forEach(x -> x.passive = false);
         List<Bot> pair = new ArrayList<>(bots.values());
         Bot a = pair.get(pair.size() - 1), b = pair.get(pair.size() - 2);
         try {
@@ -2072,15 +2027,45 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             new MoveBook.Frame(0, 0, 0, 0f, 0f, false, false, a.sword),
             new MoveBook.Frame(0, 0, 0.5, 10f, 0f, true, true, a.sword)));
         play(a, moves.get(a.owner, "selftest"), 0f, b.mob);
-        openStasis(a.mob, b.mob);
-        openPortalArmy(a.mob, b.mob);
-        getServer().getScheduler().runTaskLater(plugin, () -> {
+        b.passive = true;
+        b.mob.setInvulnerable(true);
+        List<String> fails = new ArrayList<>();
+        var later = getServer().getScheduler();
+        later.runTaskLater(plugin, () -> {
             org.bukkit.block.Block built = near.getBlock().getLocation().add(2, 0, 2).getBlock();
-            boolean placed = built.getType() == Material.GOLD_BLOCK;
-            int restored = undoBuild();
+            if (built.getType() != Material.GOLD_BLOCK) fails.add("build");
+            if (undoBuild() != 2) fails.add("undo");
+            if (a.replaying) fails.add("replay");
             moves.delete(a.owner, "selftest");
-            console.sendMessage(placed && restored == 2 && !a.replaying ? "Extra selftest OK, bots=" + bots.size()
-                : "Extra selftest FAIL placed=" + placed + " restored=" + restored + " replaying=" + a.replaying);
+            a.passive = true;
+            List<Bot> army = scenes.army(a.mob, b.mob);
+            org.bukkit.block.Block inside = a.mob.getLocation().add(
+                a.mob.getLocation().getDirection().setY(0).normalize().multiply(-1)).getBlock();
+            later.runTaskLater(plugin, () -> {
+                if (army.size() < 5) fails.add("army=" + army.size());
+                for (Bot soldier : army)
+                    if (!soldier.mob.getInventory().contains(Material.NETHERITE_SWORD)) { fails.add("sword"); break; }
+                if (inside.getType() != Material.NETHER_PORTAL) fails.add("portal=" + inside.getType());
+            }, 80L);
+            later.runTaskLater(plugin, () -> {
+                if (inside.getType() == Material.NETHER_PORTAL) fails.add("portal still open");
+                scenes.stasis(a.mob, b.mob);
+                scenes.soulKeepers(a.mob, spot);
+                a.mob.getInventory().setItemInOffHand(scenes.nullTotem());
+                if (scenes.summon(a.mob, "null") != 6) fails.add("kingdom");
+                scenes.ambient(a.mob, 4);
+                scenes.spectators(a.mob, spot);
+                Location jail = spot.clone().add(20, 0, 20);
+                jail.getBlock().getRelative(1, 0, 0).setType(Material.OAK_TRAPDOOR);
+                if (!scenes.freeTime(jail, 100L)) fails.add("door");
+                scenes.alarm(b.mob, jail);
+            }, 260L);
+            later.runTaskLater(plugin, () -> scenes.strike(a.mob, b.mob), 320L);
+            later.runTaskLater(plugin, () -> {
+                console.sendMessage(fails.isEmpty() ? "Extra selftest OK, bots=" + bots.size()
+                    : "Extra selftest FAIL " + fails);
+                scenes.reset();
+            }, 420L);
         }, 100L);
     }
 
@@ -2239,7 +2224,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     /** Phát kit cho bot; kit có mace, spear hoặc elytra thì bot được quyền dùng ngay. */
-    private boolean giveBotKit(Bot bot, String name) {
+    boolean giveBotKit(Bot bot, String name) {
         if (!kits.give(name, bot.mob.getInventory())) return false;
         bot.kit = name;
         bot.stowed = null;
@@ -2972,7 +2957,8 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             sender.sendMessage("§e/kz view inventory|enderchest <name> | movement freeze|unfreeze");
             sender.sendMessage("§e/kz guard [stop] | allow <tên> | arena [stop] | prison cell|yard | jail|free <tên> | freetime");
             sender.sendMessage("§e/kz record <tên>|stop | moves | replay [tên] | build <tên> [slow|normal|fast]|stop|undo");
-            sender.sendMessage("§e/kz portal <người> [army|stasis] | portalrod [stasis]");
+            sender.sendMessage("§e/kz portal <người> [army|stasis] | keep on|off | clear | portalrod [stasis]");
+            sender.sendMessage("§e/kz kingdom <tên> | nulltotem | ambient <1-20>|0 | /orbital drill|soulkeepers");
             sender.sendMessage("§e/kz follow <bot> <player|stop> | goto <bot> <x> <y> <z> | look <bot> <player|stop>");
             sender.sendMessage("§e/kz settings list | settings <key> <value> | clear");
             sender.sendMessage("§e/kz createkit|updatekit <name> | deletekit list|<kit> | renamekit <kit> <newName>");
@@ -3098,6 +3084,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             case "kill", "clear" -> {
                 if (args[0].equalsIgnoreCase("clear") || args.length == 1 || args[1].equalsIgnoreCase("all")) {
                     int amount = activeBotCount();
+                    scenes.reset();
                     new ArrayList<>(bots.values()).forEach(this::delete);
                     clearNetherArmy(null);
                     sender.sendMessage("Đã xóa " + amount + " bot/quân triệu hồi.");
@@ -3382,7 +3369,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "skin", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool",
                     "guard", "allow", "arena", "prison", "jail", "free", "freetime", "record", "moves", "replay",
-                    "build", "portal", "portalrod");
+                    "build", "portal", "portalrod", "kingdom", "nulltotem", "ambient");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {
@@ -3409,7 +3396,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 case "record" -> List.of("stop");
                 case "moves" -> List.of("often", "sometimes", "rarely", "off", "delete");
                 case "build" -> args.length == 2 ? List.of("stop", "undo") : List.of("slow", "normal", "fast");
-                case "portal" -> args.length == 2 ? onlineNamesAndStop() : List.of("army", "stasis");
+                case "portal" -> args.length == 2 ? java.util.stream.Stream.concat(java.util.stream.Stream.of("keep", "clear"),
+                        onlineNamesAndStop().stream()).toList() : args[1].equalsIgnoreCase("keep") ? List.of("on", "off") : List.of("army", "stasis");
+                case "kingdom" -> args.length == 2 ? scenes.kingdomNames()
+                    : List.of("netherite", "diamond", "iron", "easy", "normal", "hard", "perfect", "red", "blue", "myinv", "none");
                 case "portalrod" -> List.of("army", "stasis");
                 default -> Collections.emptyList();
             };

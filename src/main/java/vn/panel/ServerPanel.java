@@ -287,7 +287,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private static final List<String> ORBITAL_TYPES =
-        List.of("nuke", "stab", "dogs", "wither", "chunkeater", "stasis", "totem", "warden", "pearl");
+        List.of("nuke", "stab", "dogs", "wither", "chunkeater", "stasis", "totem", "warden", "pearl",
+        "drill", "soulkeepers");
 
     /** /orbital &lt;loại&gt; [x y z] | /orbital give &lt;người&gt; &lt;loại&gt; [x y z], giống plugin của Fairyzz. */
     private void setOrbital(String key, String value) {
@@ -300,6 +301,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 case "rings" -> getConfig().set(path + "ring-count", (int) Math.max(1, Math.min(40, number)));
                 case "power" -> getConfig().set(path + "nuke-power", Math.max(1, Math.min(10, number)));
                 case "spacing" -> getConfig().set(path + "nuke-spacing", Math.max(1, Math.min(6, number)));
+                case "pearls" -> getConfig().set(path + "drill-pearls", (int) Math.max(0, Math.min(1000, number)));
                 default -> { return; }
             }
         }
@@ -312,6 +314,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         setOrbital(key, String.valueOf(next));
         return String.valueOf(next);
     }
+
+    BotModule botModule() { return bots; }
 
     private boolean handleOrbital(org.bukkit.command.CommandSender sender, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("selftest")
@@ -326,7 +330,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 + ", power " + getConfig().getDouble("unstable.orbitals.nuke-power", 6)
                 + ", spacing " + getConfig().getDouble("unstable.orbitals.nuke-spacing", 4)
                 + ", double " + (getConfig().getBoolean("unstable.orbitals.double-rings") ? "on" : "off"));
-            sender.sendMessage("§7/orbital set rings 1-40 | power 1-10 | spacing 1-6 | double on|off (bán kính = vòng × spacing)");
+            sender.sendMessage("§7/orbital set rings 1-40 | power 1-10 | spacing 1-6 | double on|off | pearls 0-1000 (bán kính = vòng × spacing)");
             return true;
         }
         boolean give = args.length > 0 && args[0].equalsIgnoreCase("give");
@@ -770,7 +774,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             List<String> options = args.length == 1 ? new ArrayList<>(ORBITAL_TYPES) : new ArrayList<>();
             if (args.length == 1) options.addAll(List.of("give", "set"));
             else if (args[0].equalsIgnoreCase("set"))
-                options.addAll(args.length == 2 ? List.of("rings", "power", "spacing", "double") : List.of("on", "off"));
+                options.addAll(args.length == 2 ? List.of("rings", "power", "spacing", "double", "pearls") : List.of("on", "off"));
             else if (args[0].equalsIgnoreCase("give") && args.length == 2) return null;
             else if (args[0].equalsIgnoreCase("give") && args.length == 3) options.addAll(ORBITAL_TYPES);
             if ((args.length == 2 && args[0].equalsIgnoreCase("nuke")) || (args.length == 4 && args[2].equalsIgnoreCase("nuke")))
@@ -914,7 +918,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
             return list;
         }
-        if (v.cat == Cat.BOTS) { for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
+        if (v.cat == Cat.BOTS) { for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click())); for (var e : bots.scenes().kingdomEntries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
         if (v.cat == Cat.BOT_TEAMS) { for (var e : bots.teamEntries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
         if (v.cat == Cat.STAFF) {
             list.add(row("Tàng hình: " + (vanished.contains(p.getUniqueId()) ? "BẬT" : "TẮT"), "Ẩn bạn khỏi người khác", () -> vanish(p)));

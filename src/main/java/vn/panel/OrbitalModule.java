@@ -154,6 +154,33 @@ final class OrbitalModule implements Listener {
         }
     }
 
+    /** Mưa ngọc Ender rồi khoan TNT thẳng xuống đáy thế giới. Hoàn tác được. */
+    void drill(Player player, Location target) {
+        int strike = newStrike();
+        Location ground = ground(target);
+        World world = ground.getWorld();
+        if (!loaded(ground)) return;
+        beam(target, 50);
+        int pearls = Math.max(0, Math.min(1000, cfg().getInt("unstable.orbitals.drill-pearls", 300)));
+        Random random = new Random();
+        List<org.bukkit.entity.Entity> rain = new ArrayList<>();
+        for (int i = 0; i < pearls; i++) // không có người ném nên không dịch chuyển ai
+            rain.add(world.spawn(ground.clone().add(random.nextDouble() * 10 - 5, 15 + random.nextDouble() * 25,
+                random.nextDouble() * 10 - 5), org.bukkit.entity.EnderPearl.class));
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> rain.forEach(org.bukkit.entity.Entity::remove), 100L);
+        new BukkitRunnable() {
+            private int y = ground.getBlockY() - 1;
+            @Override public void run() {
+                if (y < world.getMinHeight()) { cancel(); return; }
+                for (int[] o : new int[][]{{0, 0}, {2, 0}, {-2, 0}, {0, 2}, {0, -2}}) {
+                    Location at = new Location(world, ground.getX() + o[0], y, ground.getZ() + o[1]);
+                    if (loaded(at)) spawn(at, player, strike, 0);
+                }
+                y -= 3;
+            }
+        }.runTaskTimer(plugin, 40L, 2L);
+    }
+
     private static Location ground(Location start) {
         Location at = start.clone();
         while (at.getY() > at.getWorld().getMinHeight() && at.getBlock().getType().isAir()) at.subtract(0, 1, 0);

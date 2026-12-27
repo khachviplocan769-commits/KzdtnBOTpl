@@ -359,6 +359,8 @@ final class SmpModule implements Listener {
             case "cannon_dog" -> "Dogs";
             case "cannon_warden" -> "Warden Cannon";
             case "cannon_pearl" -> "Pearl Puller";
+            case "cannon_drill" -> "Drill";
+            case "cannon_soulkeepers" -> "Soul Keepers";
             case "cannon_chunk" -> "Chunk Eater";
             case "cannon_stasis" -> "Stasis";
             case "rain_rod" -> "Rain Rod";
@@ -390,7 +392,7 @@ final class SmpModule implements Listener {
             if (count >= plugin.value(ServerPanel.Feature.GLITCH)) return false;
         }
         boolean valid = normalized.equals("formation_horn") || normalized.equals("rain_rod") || normalized.equals("null_rod") || normalized.equals("minecart_cannon")
-            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke(_([1-9]|[1-3][0-9]|40))?|stab|wither|dog|chunk|stasis|warden|pearl)")
+            || normalized.matches("nether_horn(_(mini|sky|war))?") || normalized.matches("cannon_(nuke(_([1-9]|[1-3][0-9]|40))?|stab|wither|dog|chunk|stasis|warden|pearl|drill|soulkeepers)")
             || Arrays.stream(GEMS).anyMatch(x -> normalized.equals("gem_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(GLITCHES).anyMatch(x -> normalized.equals("glitch_" + x.toLowerCase(Locale.ROOT)))
             || Arrays.stream(INFUSIONS).anyMatch(x -> normalized.equals("infuse_" + x.toLowerCase(Locale.ROOT)));
@@ -902,6 +904,8 @@ final class SmpModule implements Listener {
             case "chunk" -> orbital.chunk(p, target);
             case "stasis" -> orbital.recall(p);
             case "warden" -> orbital.warden(p, target);
+            case "drill" -> orbital.drill(p, target);
+            case "soulkeepers" -> plugin.botModule().scenes().soulKeepers(p, target);
             default -> { }
         }
         p.getWorld().spawnParticle(Particle.FLAME, p.getLocation().add(0, 1, 0), 40, .5, .5, .5, .08);

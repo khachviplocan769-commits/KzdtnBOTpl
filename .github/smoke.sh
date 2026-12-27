@@ -47,7 +47,7 @@ say "kz kill all" 3
 say "kz selftest" 10
 say "kz team create thunghiem gold" 2
 say "kz reloadkits" 2
-say "kz extratest" 12
+say "kz extratest" 45
 say "kz kill all" 3
 say "orbital set double on" 1
 say "orbital set power 8" 1
