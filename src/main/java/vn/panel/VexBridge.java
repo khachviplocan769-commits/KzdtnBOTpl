@@ -82,7 +82,21 @@ final class VexBridge {
         var source = sender instanceof Player p
             ? ((CraftPlayer) p).getHandle().createCommandSourceStack()
             : server.createCommandSourceStack();
-        server.getCommands().performPrefixedCommand(source, "vexbot " + line);
+        server.getCommands().performPrefixedCommand(source, modern("vexbot " + line));
+    }
+
+    /**
+     * Kiểu cũ "teamfollow red stop" chỉ được VexBot đổi sang "team red follow stop" khi gõ tay,
+     * nên lệnh do plugin gửi phải tự đổi trước.
+     */
+    private static String modern(String command) {
+        try {
+            Object rewritten = load("vexbot.command.LegacyCommands").getMethod("rewrite", String.class)
+                .invoke(null, command);
+            return rewritten == null ? command : (String) rewritten;
+        } catch (ReflectiveOperationException ex) {
+            return command; // bản VexBot cũ hơn dùng thẳng cú pháp cũ
+        }
     }
 
     private static void command(String line) { run(Bukkit.getConsoleSender(), line); }
