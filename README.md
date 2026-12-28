@@ -16,7 +16,7 @@ Chạy trên Paper **1.21.7 trở lên** (kể cả 26.x). Bản cũ hơn chưa 
 
 ## Dùng chung với VexBot
 
-Cài thêm [VexBot](https://modrinth.com/plugin/vexbot) thì ba tab **Bots**, **Bot Settings**, **Team Bots** trong `/panel` điều khiển bot VexBot (bấm nút = chạy lệnh `/vexbot`). Không cài thì các tab này dùng bot riêng của plugin.
+Cài thêm [VexBot](https://modrinth.com/plugin/vexbot) thì tab **Bots** trong `/panel` điều khiển bot VexBot (bấm nút = chạy lệnh `/vexbot`). Không cài thì tab này dùng bot riêng của plugin. Cài đặt bot và quản lý team thì dùng thẳng lệnh của VexBot.
 Portal Army (`/kz portalrod`), Soul Keepers (`/orbital soulkeepers`), null totem (`/kz nulltotem`) và `/kz kingdom <tên> [kit]` cũng dùng VexBot khi có cài. Tù và (goat horn, kèn tập hợp, Nether Horn, Null Rod) cũng điều khiển bot VexBot.
 
 ## Lính canh, động tác, công trình, cổng

@@ -1,33 +1,26 @@
 package vn.panel;
 
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 
-import java.io.File;
-import java.nio.file.Files;
 import java.util.*;
 
-/** Khi server có cài VexBot: các tab Bots, Bot Settings, Team Bots chỉ gửi lệnh /vexbot thay người bấm. */
+/** Khi server có cài VexBot: tab Bots chỉ gửi lệnh /vexbot thay người bấm. */
 final class VexMenu {
-    private static final List<String> TEAMS = List.of("red", "blue", "green", "yellow");
     private static final List<String> LEVELS = List.of("easy", "medium", "hard", "expert", "perfect");
     private static final List<String> STYLES = List.of("default", "safe", "aggressive", "adaptive", "defensive", "balanced");
-    private static final List<String> MODES = List.of("none", "all", "specific", "teams");
 
     private static final class Pick {
-        String team = "red", enemy = "blue", level = "hard", style = "default", mode = "all";
+        String level = "hard", style = "default";
     }
 
     private static final Map<UUID, Pick> picks = new HashMap<>();
 
-    /** Team dùng cho tù và: team đang ở, nếu không thì team đang chọn trong menu. */
+    /** Team dùng cho tù và: team đang ở, admin chưa vào team nào thì dùng team red. */
     static String hornTeam(Player p) {
         String own = VexBridge.teamOf(p.getName());
         if (own != null) return own;
-        return p.hasPermission("panel.admin") ? picks.computeIfAbsent(p.getUniqueId(), id -> new Pick()).team : null;
+        return p.hasPermission("panel.admin") ? "red" : null;
     }
 
     private static final Set<String> gathered = new HashSet<>();
@@ -120,89 +113,5 @@ final class VexMenu {
         list.add(cycle("Kiểu chơi", STYLES, pick.style, v -> pick.style = v));
         list.add(run(p, "Áp kiểu chơi " + pick.style + " cho mọi bot", "playstyle " + pick.style + " all"));
         return list;
-    }
-
-    List<BotModule.SettingEntry> settings(Player p) {
-        List<BotModule.SettingEntry> list = new ArrayList<>();
-        list.add(run(p, "Mở bảng cài đặt đầy đủ của VexBot", "settings"));
-        JsonObject global = readGlobal();
-        String[][] switches = {
-            {"autoTarget", "autotarget", "Tự tìm mục tiêu"}, {"targetPlayers", "targetplayers", "Đánh người chơi"},
-            {"targetBots", "targetbots", "Đánh bot khác"}, {"targetMobs", "targetmobs", "Đánh quái"},
-            {"revengeMode", "revengemode", "Trả đũa khi bị đánh"}, {"retreat", "retreat", "Lùi lại hồi máu"},
-            {"usePotions", "usepotions", "Dùng thuốc"}, {"equipArmor", "equiparmor", "Tự mặc giáp tốt hơn"},
-            {"useCarting", "carting", "TNT minecart"}, {"wanderWhenIdle", "wander", "Đi dạo khi rảnh"},
-            {"ignoreCreative", "ignorecreative", "Bỏ qua người Creative"}};
-        for (String[] s : switches) {
-            Boolean on = global != null && global.has(s[0]) && global.get(s[0]).isJsonPrimitive()
-                ? global.get(s[0]).getAsBoolean() : null;
-            if (on == null) {
-                list.add(run(p, s[2] + ": bật", "settings " + s[1] + " on"));
-                list.add(run(p, s[2] + ": tắt", "settings " + s[1] + " off"));
-            } else {
-                String command = "settings " + s[1] + (on ? " off" : " on");
-                list.add(new BotModule.SettingEntry(s[2], "/vexbot " + command, on, () -> VexBridge.run(p, command)));
-            }
-        }
-        for (String mode : List.of("off", "on", "smart"))
-            list.add(run(p, "Sprint-jump: " + mode, "settings bunnyhop " + mode));
-        return list;
-    }
-
-    /** VexBot tự lưu cài đặt ra vexbot_settings.json; đọc để hiện đúng bật/tắt. */
-    private static JsonObject readGlobal() {
-        Plugin vex = Bukkit.getPluginManager().getPlugin("VexBot");
-        List<File> places = new ArrayList<>();
-        if (vex != null) places.add(new File(vex.getDataFolder(), "vexbot_settings.json"));
-        places.add(new File("vexbot_settings.json"));
-        places.add(new File("config/vexbot_settings.json"));
-        for (File file : places) {
-            if (!file.isFile()) continue;
-            try {
-                return JsonParser.parseString(Files.readString(file.toPath())).getAsJsonObject().getAsJsonObject("global");
-            } catch (Exception ignored) { } // file đang ghi dở thì hiện hai nút bật/tắt
-        }
-        return null;
-    }
-
-    List<BotModule.SettingEntry> teams(Player p) {
-        Pick pick = pick(p);
-        String team = pick.team;
-        List<BotModule.SettingEntry> list = new ArrayList<>();
-        list.add(cycle("Team đang chọn", TEAMS, team, v -> pick.team = v));
-        list.add(run(p, "Tạo team " + team, "teamcreate " + team));
-        list.add(run(p, "Tôi vào team " + team, "teamjoin " + team + " " + p.getName()));
-        list.add(new BotModule.SettingEntry("Gọi 1 bot vào team " + team, "/vexbot spawn + teamjoin", null, () -> spawn(p, team, 1)));
-        list.add(new BotModule.SettingEntry("Gọi 5 bot vào team " + team, "/vexbot spawn + teamjoin", null, () -> spawn(p, team, 5)));
-        list.add(run(p, "Danh sách thành viên", "teammembers " + team + " list"));
-        list.add(run(p, "Cả team đi theo tôi", "teamfollow " + team + " " + p.getName()));
-        list.add(run(p, "Thôi đi theo", "teamfollow " + team + " stop"));
-        var at = p.getLocation();
-        list.add(run(p, "Cả team tới chỗ tôi đứng",
-            "teamgoto " + team + " " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ()));
-        list.add(run(p, "Dừng di chuyển", "teamgoto " + team + " stop"));
-        list.add(cycle("Chế độ mục tiêu", MODES, pick.mode, v -> pick.mode = v));
-        list.add(run(p, "Áp mục tiêu " + pick.mode, "teamtargets " + team + " mode " + pick.mode));
-        list.add(cycle("Team địch", TEAMS, pick.enemy, v -> pick.enemy = v));
-        list.add(run(p, "Đánh team " + pick.enemy, "teamtargets " + team + " addteam " + pick.enemy));
-        list.add(run(p, "Bỏ hết team địch", "teamtargets " + team + " clearteams"));
-        list.add(cycle("Độ khó team", LEVELS, pick.level, v -> pick.level = v));
-        list.add(run(p, "Áp độ khó " + pick.level, "teamdifficulty " + team + " preset " + pick.level));
-        list.add(cycle("Kiểu chơi team", STYLES, pick.style, v -> pick.style = v));
-        list.add(run(p, "Áp kiểu chơi " + pick.style, "teamplaystyle " + team + " " + pick.style));
-        list.add(run(p, "Phát đồ ngẫu nhiên", "teamrandomgear " + team));
-        list.add(run(p, "Cài đặt riêng của team (VexBot)", "teamsettings " + team));
-        list.add(run(p, "Xoá team " + team, "teamdelete " + team + " confirm"));
-        return list;
-    }
-
-    /** VexBot không có lệnh gọi thẳng vào team theo tên, nên gọi bot rồi 1 giây sau cho vào team. */
-    private void spawn(Player p, String team, int count) {
-        var plugin = org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class);
-        for (int i = 0; i < count; i++) {
-            String name = team + "_" + (1000 + new Random().nextInt(9000));
-            VexBridge.run(p, "spawn " + name);
-            Bukkit.getScheduler().runTaskLater(plugin, () -> VexBridge.run(p, "teamjoin " + team + " " + name), 20L);
-        }
     }
 }

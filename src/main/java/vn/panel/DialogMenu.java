@@ -37,7 +37,7 @@ final class DialogMenu {
     private static final ServerPanel.Cat[] NAV = {
         ServerPanel.Cat.HOME, ServerPanel.Cat.COMBAT, ServerPanel.Cat.ITEMS, ServerPanel.Cat.WORLD,
         ServerPanel.Cat.PLAYERS, ServerPanel.Cat.STAFF, ServerPanel.Cat.PLUGINS,
-        ServerPanel.Cat.BOTS, ServerPanel.Cat.BOT_SETTINGS, ServerPanel.Cat.BOT_TEAMS, ServerPanel.Cat.ORBITALS,
+        ServerPanel.Cat.BOTS, ServerPanel.Cat.ORBITALS,
         ServerPanel.Cat.HORNS,
         ServerPanel.Cat.STRUCTURES
     };
@@ -137,11 +137,7 @@ final class DialogMenu {
     }
 
     private static String iconName(ServerPanel.Cat cat) {
-        return switch (cat) {
-            case BOT_SETTINGS -> "settings";
-            case BOT_TEAMS -> "teams";
-            default -> cat.name().toLowerCase(Locale.ROOT);
-        };
+        return cat.name().toLowerCase(Locale.ROOT);
     }
 
     /** Dựng thử mọi trang; dùng cho kiểm tra tự động. */
@@ -362,8 +358,6 @@ final class DialogMenu {
             case ORBITALS -> icon("items", "item/fishing_rod");
             case HORNS -> icon("items", "item/goat_horn");
             case BOTS -> icon("items", "item/iron_helmet");
-            case BOT_SETTINGS -> icon("items", "item/comparator");
-            case BOT_TEAMS -> icon("items", "item/iron_chestplate");
             case STRUCTURES -> icon("blocks", "block/stone_bricks");
         };
     }

@@ -2107,51 +2107,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     record SettingEntry(String label, String info, Boolean state, Runnable click) {}
 
-    List<SettingEntry> settingEntries(Player p) {
-        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
-        List<SettingEntry> list = new ArrayList<>();
-        list.add(new SettingEntry("Độ khó: " + s.level, "Áp dụng cho bot triệu hồi sau này", null, () -> {
-            s.level = next(s.level); save("level", s.level.name()); }));
-        list.add(new SettingEntry("Số bot: " + s.count, "Số bot mỗi lần triệu hồi (1-10)", null, () -> {
-            s.count = s.count % 10 + 1; save("count", s.count); }));
-        list.add(new SettingEntry("Trang bị: " + s.gear, "Áp dụng cho bot triệu hồi sau này", null, () -> {
-            s.gear = next(s.gear); save("gear", s.gear.name()); }));
-        list.add(toggle("autoTarget", "Tự tìm mục tiêu", "Tắt thì bot chỉ đánh trả"));
-        list.add(toggle("targetPlayers", "Đánh người chơi", "Khi tự tìm mục tiêu"));
-        list.add(toggle("targetBots", "Đánh bot đội khác", "Khi tự tìm mục tiêu"));
-        list.add(toggle("targetMobs", "Đánh quái", "Khi tự tìm mục tiêu"));
-        list.add(toggle("revengeMode", "Trả thù", "Đánh lại kẻ vừa tấn công"));
-        list.add(toggle("ignoreCreative", "Bỏ qua Creative", "Không đánh người ở Creative/Spectator"));
-
-        list.add(toggle("equipArmor", "Mặc giáp", "Áp dụng khi triệu hồi"));
-        list.add(toggle("usePotions", "Dùng thuốc", "Bot được ném thuốc"));
-        list.add(toggle("useBows", "Dùng cung", "Áp dụng khi triệu hồi"));
-        list.add(toggle("strafeInCombo", "Lạng người khi đánh", "Di chuyển ngang trong combat"));
-        boolean hop = "ON".equalsIgnoreCase(plugin.getConfig().getString("bot.bunnyHopMode"));
-        list.add(new SettingEntry("Nhảy bunny hop", "Nhảy liên tục khi đuổi xa", hop, () -> save("bunnyHopMode", hop ? "OFF" : "ON")));
-        list.add(toggle("retreat", "Rút lui khi ít máu", "Chạy khi máu dưới ngưỡng"));
-        list.add(cycle("retreatHealthHearts", "Ngưỡng rút lui (tim)", 2, 3, 4, 5, 6, 8));
-        list.add(cycle("attackRange", "Tầm đánh (block)", 2.5, 3, 3.5, 4));
-        list.add(cycle("missPercent", "Tỉ lệ đánh trượt %", -1, 0, 10, 20, 35, 50));
-
-        list.add(cycle("reactionTicks", "Độ trễ phản xạ (tick)", -1, 0, 2, 5, 10, 20));
-        list.add(cycle("critPercent", "Tỉ lệ đánh chí mạng %", -1, 0, 25, 50, 75, 100));
-        list.add(toggle("wanderWhenIdle", "Đi dạo khi rảnh", "Khi không có địch và không theo ai"));
-        list.add(toggle("pickupLoot", "Nhặt đồ", "Bot nhặt vật phẩm dưới đất"));
-        list.add(toggle("botAdvancements", "Thông báo thành tựu của bot", "Hiện trong chat khi bot đạt thành tựu"));
-        list.add(toggle("botJoinMessage", "Thông báo bot vào server", "Join message của bot"));
-        list.add(toggle("botLeaveMessage", "Thông báo bot rời server", "Leave message của bot"));
-        list.add(toggle("botLeaveOnDeath", "Rời đi khi chết", "Xóa bot sau khi bị hạ"));
-        list.add(toggle("leaveWhenEmpty", "Rời đi khi server trống", "Không còn người chơi thật"));
-        for (String mode : List.of("mace", "spear", "cart", "ely")) {
-            list.add(new SettingEntry("Chế độ " + mode.toUpperCase(Locale.ROOT), "Bot chỉ dùng khi đã có đồ (phát bằng kit)",
-                globalModeEnabled(mode), () -> toggleGlobalMode(mode)));
-        }
-        list.add(new SettingEntry("Nhập vexbot_settings.json", "Đặt file vào plugins/KzdtnBOTpl rồi bấm", null,
-            () -> importSettings(p, s)));
-        return list;
-    }
-
     private SettingEntry toggle(String key, String label, String info) {
         boolean on = setting(key);
         return new SettingEntry(label, info, on, () -> save(key, !on));
@@ -3490,73 +3445,6 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 .filter(x -> x.owner.equals(p.getUniqueId()))
                 .forEach(this::delete)),
             new Entry("Xóa quân Nether của bạn", "Thu hồi đội quân do bạn triệu hồi", () -> clearNetherArmy(p.getUniqueId())));
-    }
-
-    List<Entry> teamEntries(Player p) {
-        Settings s = settings.computeIfAbsent(p.getUniqueId(), k -> new Settings(plugin));
-        Team mine = teamOf(p);
-        Player boss = bossPlayer == null ? null : getServer().getPlayer(bossPlayer);
-        Player target = bossTarget == null ? null : getServer().getPlayer(bossTarget);
-        List<Entry> list = new ArrayList<>(List.of(
-            new Entry("Đội bot: " + s.botTeam, "Đổi đội mặc định cho bot bạn triệu hồi", () -> s.botTeam = nextTeam(s.botTeam)),
-            new Entry("Đội của bạn: " + (mine == null ? "none" : mine.name), "Chuyển sang đội tiếp theo", () -> {
-                teams.put(p.getUniqueId(), nextTeam(mine)); saveTeamData();
-            }),
-            new Entry("Đánh đồng đội: " + (friendlyFire ? "BẬT" : "TẮT"), "Cài đặt chung cho toàn server", () -> friendlyFire = !friendlyFire),
-            new Entry("Boss: " + (boss == null ? "Chưa chọn" : boss.getName()), "Bấm để chọn người chơi online tiếp theo", () -> {
-                List<Player> online = new ArrayList<>(getServer().getOnlinePlayers());
-                if (online.isEmpty()) { bossPlayer = null; bossTarget = null; return; }
-                int current = -1;
-                for (int i = 0; i < online.size(); i++)
-                    if (online.get(i).getUniqueId().equals(bossPlayer)) { current = i; break; }
-                Player chosen = online.get((current + 1) % online.size());
-                bossPlayer = chosen.getUniqueId();
-                bossTarget = null;
-                bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; });
-            }),
-            new Entry("Bảo vệ Boss: " + (protectBoss ? "BẬT" : "TẮT"), "Bot tự phản công người tấn công Boss", () -> protectBoss = !protectBoss),
-            new Entry("Mục tiêu Boss: " + (target == null ? "Không có" : target.getName()), "Bấm để chọn mục tiêu online tiếp theo", () -> {
-                if (bossPlayer == null) return;
-                List<? extends Player> online = getServer().getOnlinePlayers().stream()
-                    .filter(player -> !player.getUniqueId().equals(bossPlayer)).toList();
-                if (online.isEmpty()) { bossTarget = null; return; }
-                int current = -1;
-                for (int i = 0; i < online.size(); i++)
-                    if (online.get(i).getUniqueId().equals(bossTarget)) { current = i; break; }
-                bossTarget = online.get((current + 1) % online.size()).getUniqueId();
-                bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; bot.seen = 0; });
-            }),
-            new Entry("Dừng tấn công", "Hủy mục tiêu Boss, quay lại bảo vệ", () -> {
-                bossTarget = null;
-                bots.values().forEach(bot -> bot.seen = 0);
-            }),
-            new Entry("Bỏ Boss", "Bot trở về AI tự động", () -> {
-                bossPlayer = null; bossTarget = null;
-                bots.values().forEach(bot -> { bot.followTarget = null; bot.moveTarget = null; });
-            })
-        ));
-        List<Entry> tactics = new ArrayList<>();
-        for (int sides = 2; sides <= 4; sides++) {
-            int count = sides;
-            tactics.add(new Entry("Chia " + count + " phe", "Chia đều bot của bạn vào " + count + " đội",
-                () -> p.sendMessage(text(splitTeams(p, count), NamedTextColor.GREEN))));
-        }
-        tactics.add(new Entry("Mục tiêu đội " + s.botTeam + ": " + teamTargetName(s.botTeam), "Chọn đội hoặc người chơi để tấn công",
-            () -> cycleTeamTarget(s.botTeam)));
-        tactics.add(new Entry("Tập hợp / giải tán đội " + s.botTeam, "Bot xếp đội hình quanh bạn, bấm lại để giải tán",
-            () -> gatherTeam(p, s.botTeam)));
-        for (String key : List.of("shape", "radius", "spacing")) {
-            String label = switch (key) { case "shape" -> "Đội hình"; case "radius" -> "Bán kính"; default -> "Khoảng cách"; };
-            tactics.add(new Entry(label + ": " + formationSetting(key), "Bấm để đổi", () -> cycleFormationSetting(key)));
-        }
-        tactics.add(new Entry("Kèn tập hợp: " + formationSetting("horn"), "Đổi giữa Formation Horn và Goat Horn thường",
-            () -> cycleFormationSetting("horn")));
-        tactics.add(new Entry("Lấy kèn tập hợp", "Formation Horn cần bật Horn trong panel", () -> {
-            if (useGoatHornForFormation()) p.getInventory().addItem(new ItemStack(Material.GOAT_HORN));
-            else ((ServerPanel) plugin).giveFormationHorn(p);
-        }));
-        list.addAll(1, tactics);
-        return list;
     }
 
     String teamName(Player p) { Team t = teamOf(p); return t == null ? "none" : t.name; }

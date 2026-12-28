@@ -65,8 +65,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
         BOTS("Bots", "item/player_head"),
-        BOT_SETTINGS("Bot Settings", "item/comparator"),
-        BOT_TEAMS("Team Bots", "item/shield"),
         STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
@@ -914,18 +912,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                     () -> p.sendMessage(text(key + ": " + bots.cycleFormationSetting(key), ACCENT))));
             return list;
         }
-        if (VexMenu.available() && (v.cat == Cat.BOTS || v.cat == Cat.BOT_SETTINGS || v.cat == Cat.BOT_TEAMS)) {
-            var entries = v.cat == Cat.BOTS ? vex.bots(p) : v.cat == Cat.BOT_SETTINGS ? vex.settings(p) : vex.teams(p);
-            for (var e : entries) list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
-            return list;
-        }
-        if (v.cat == Cat.BOT_SETTINGS) {
-            for (var e : bots.settingEntries(p))
-                list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
+        if (VexMenu.available() && v.cat == Cat.BOTS) {
+            for (var e : vex.bots(p)) list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
             return list;
         }
         if (v.cat == Cat.BOTS) { for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click())); for (var e : bots.scenes().kingdomEntries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
-        if (v.cat == Cat.BOT_TEAMS) { for (var e : bots.teamEntries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }
         if (v.cat == Cat.STAFF) {
             list.add(row("Tàng hình: " + (vanished.contains(p.getUniqueId()) ? "BẬT" : "TẮT"), "Ẩn bạn khỏi người khác", () -> vanish(p)));
             list.add(row("Đóng băng người chơi", "Bấm để chọn người chơi", () -> v.pick = "freeze"));
