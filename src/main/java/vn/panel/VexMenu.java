@@ -28,7 +28,8 @@ final class VexMenu {
         String team = teamName(owner);
         if (VexBridge.teamOf(owner) == null) {
             vex(sender, "teamcreate " + team);
-            vex(sender, "teamjoin " + team + " " + owner);
+            // "teamjoin" chỉ nhận bot; người chơi phải thêm bằng addplayer
+            vex(sender, "teamcreate " + team + " addplayer " + owner);
         }
         return team;
     }
