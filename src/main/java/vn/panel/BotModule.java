@@ -482,7 +482,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         final int selectedHorn = Math.max(1, Math.min(3, hornType));
         if (VexMenu.available()) {
             VexMenu.portalArmy(owner, aimedBlock != null ? aimedBlock.clone().add(0, 1, 0) : owner.getLocation(),
-                requestedArmy > 0 ? "null" : "nether", requestedArmy > 0 ? requestedArmy : selectedHorn * 10);
+                requestedArmy > 0 ? requestedArmy : selectedHorn * 10);
             return;
         }
         if (MAX_BOTS - activeBotCount() <= 0) {
@@ -1255,6 +1255,18 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     /** /kz guard [stop], /kz allow <tên>, /kz record start|stop, /kz replay */
+    /** Chỉ cho console/CI: gọi quân qua cổng cho một "chủ" rồi xem quân có chung team với chủ không. */
+    private void vexArmyTest(CommandSender console, String owner) {
+        var at = Bukkit.getWorlds().get(0).getSpawnLocation();
+        String team = VexMenu.portalArmy(console, owner, at, 3);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            int soldiers = VexBridge.teamBots(team).size();
+            boolean member = team.equals(VexBridge.teamOf(owner));
+            console.sendMessage("VexArmy " + (member && soldiers > 0 ? "OK" : "FAIL")
+                + " team=" + team + " owner=" + member + " soldiers=" + soldiers);
+        }, 200L);
+    }
+
     private static boolean wearsChestplate(Player p) {
         var item = p.getInventory().getChestplate();
         return item != null && !item.getType().isAir();
@@ -1352,7 +1364,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             case "kingdom" -> {
                 if (VexMenu.available() && scenes.kingdomNames().contains(arg))
-                    VexMenu.kingdom(p, arg, scenes.members(arg), args.length > 2 ? args[2] : null);
+                    VexMenu.kingdom(p, scenes.members(arg), args.length > 2 ? args[2] : null);
                 else scenes.kingdomCommand(p, args);
             }
             case "ambient" -> {
@@ -1371,7 +1383,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     p.sendMessage(keep ? "Cổng được giữ lại (dỡ: /kz portal clear)" : "Xong việc cổng bị TNT phá");
                 } else if (target == null) p.sendMessage("/kz portal <người> [army|stasis] | keep on|off | clear");
                 else if (args.length > 2 && args[2].equalsIgnoreCase("stasis")) scenes.stasis(p, target);
-                else if (VexMenu.available()) VexMenu.portalArmy(p, target.getLocation(), "null", 10);
+                else if (VexMenu.available()) VexMenu.portalArmy(p, target.getLocation(), 10);
                 else scenes.army(p, target);
             }
             case "build" -> {
@@ -1670,7 +1682,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         e.setCancelled(true);
         hook.remove();
         if (kind == 2) scenes.stasis(owner, target);
-        else if (VexMenu.available()) VexMenu.portalArmy(owner, target.getLocation(), "null", 10);
+        else if (VexMenu.available()) VexMenu.portalArmy(owner, target.getLocation(), 10);
         else scenes.army(owner, target);
     }
 
@@ -2951,6 +2963,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private boolean botCommand(CommandSender sender, String[] args) {
+        if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 1 && args[0].equals("vexarmy")) {
+            vexArmyTest(sender, args[1]);
+            return true;
+        }
         if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 1 && args[0].equals("vextest")) {
             vexTest(sender, args[1]);
             return true;

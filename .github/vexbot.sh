@@ -34,6 +34,7 @@ for c in "vexbot teamcreate green" "vexbot spawn Horn_1" "vexbot spawn Horn_2"; 
 say "vexbot teamjoin green Horn_1" 2
 say "vexbot teamjoin green Horn_2" 2
 say "kz vextest green" 4
+say "kz vexarmy Tester_Chu" 20
 say stop 1
 wait "$PID" || true
 sed -n '/>>> vexbot/,$p' log.txt
@@ -41,3 +42,5 @@ ls plugins plugins/VexBot vexbot_settings.json config/vexbot_settings.json 2>/de
 ! grep -E 'Unknown or incomplete command|Incorrect argument for command' <(sed -n '/>>> vexbot spawn/,$p' log.txt )
 grep -E 'VexBridge|Không đọc được' log.txt
 grep -q 'VexBridge OK' log.txt
+grep -E 'VexArmy' log.txt
+grep -q 'VexArmy OK' log.txt

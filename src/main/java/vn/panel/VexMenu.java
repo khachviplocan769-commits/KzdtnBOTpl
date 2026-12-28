@@ -1,6 +1,7 @@
 package vn.panel;
 
 import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import java.util.*;
@@ -16,11 +17,26 @@ final class VexMenu {
 
     private static final Map<UUID, Pick> picks = new HashMap<>();
 
-    /** Team dùng cho tù và: team đang ở, admin chưa vào team nào thì dùng team red. */
+    /** Team của người chơi: team đang ở, chưa có thì là team riêng mang tên họ. */
+    private static String teamName(String player) {
+        String own = VexBridge.teamOf(player);
+        return own != null ? own : "doi_" + player.toLowerCase(Locale.ROOT);
+    }
+
+    /** Đảm bảo chủ nằm trong team trước khi gọi bot, để bot không đánh chủ. */
+    private static String joinOwner(CommandSender sender, String owner) {
+        String team = teamName(owner);
+        if (VexBridge.teamOf(owner) == null) {
+            vex(sender, "teamcreate " + team);
+            vex(sender, "teamjoin " + team + " " + owner);
+        }
+        return team;
+    }
+
     static String hornTeam(Player p) {
         String own = VexBridge.teamOf(p.getName());
         if (own != null) return own;
-        return p.hasPermission("panel.admin") ? "red" : null;
+        return p.hasPermission("panel.admin") ? teamName(p.getName()) : null;
     }
 
     private static final Set<String> gathered = new HashSet<>();
@@ -41,42 +57,47 @@ final class VexMenu {
         return Bukkit.getPluginManager().isPluginEnabled("VexBot");
     }
 
-    private static void vex(Player p, String command) { VexBridge.run(p, command); }
+    private static void vex(CommandSender sender, String command) { VexBridge.run(sender, command); }
 
     private static void later(long ticks, Runnable task) {
         Bukkit.getScheduler().runTaskLater(org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class), task, ticks);
     }
 
-    /** VexBot dùng "null team" cho totem, cần cổng và cổng ra quân. */
-    private static void nullTeam(Player p, String team) {
-        vex(p, "teamcreate " + team);
-        vex(p, "null config team " + team);
+    /** Quân null (cổng, totem, cần cổng) của VexBot vào "null config team", nên đặt nó là team của chủ. */
+    static String nullTeam(CommandSender sender, String owner) {
+        String team = joinOwner(sender, owner);
+        vex(sender, "null config team " + team);
+        return team;
     }
 
     static void portalRod(Player p) {
-        nullTeam(p, "null");
+        nullTeam(p, p.getName());
         vex(p, "null nullportalrod 10");
     }
 
     static void nullTotem(Player p) {
-        nullTeam(p, "null");
+        nullTeam(p, p.getName());
         vex(p, "null totemofnull");
     }
 
     /** Mở cổng của VexBot tại chỗ ngắm cho quân chui ra. */
-    static void portalArmy(Player p, org.bukkit.Location at, String team, int count) {
-        nullTeam(p, team);
-        vex(p, "null portalspawn " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ() + " " + count);
+    static void portalArmy(Player p, org.bukkit.Location at, int count) {
+        portalArmy(p, p.getName(), at, count);
     }
 
-    static void kingdom(Player p, String kingdom, List<String> members, String kit) {
-        vex(p, "teamcreate " + kingdom);
-        vex(p, "teamjoin " + kingdom + " " + p.getName());
+    static String portalArmy(CommandSender sender, String owner, org.bukkit.Location at, int count) {
+        String team = nullTeam(sender, owner);
+        vex(sender, "null portalspawn " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ() + " " + count);
+        return team;
+    }
+
+    static void kingdom(Player p, List<String> members, String kit) {
+        String team = joinOwner(p, p.getName());
         for (String name : members) vex(p, "spawn " + name);
         later(40L, () -> {
-            for (String name : members) vex(p, "teamjoin " + kingdom + " " + name);
-            vex(p, kit == null ? "teamrandomgear " + kingdom : "teamgivekit " + kingdom + " " + kit);
-            vex(p, "teamfollow " + kingdom + " " + p.getName());
+            for (String name : members) vex(p, "teamjoin " + team + " " + name);
+            vex(p, kit == null ? "teamrandomgear " + team : "teamgivekit " + team + " " + kit);
+            vex(p, "teamfollow " + team + " " + p.getName());
         });
     }
 
