@@ -266,6 +266,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     void gatherTeam(Player caller) {
+        if (VexMenu.available()) { VexMenu.gather(caller); return; }
         Team team = teamOf(caller);
         if (team == null) team = settings.computeIfAbsent(caller.getUniqueId(), ignored -> new Settings(plugin)).botTeam;
         gatherTeam(caller, team);
@@ -479,6 +480,11 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
 
     private void summonNetherArmy(Player owner, int hornType, Location aimedBlock, int requestedArmy) {
         final int selectedHorn = Math.max(1, Math.min(3, hornType));
+        if (VexMenu.available()) {
+            VexMenu.portalArmy(owner, aimedBlock != null ? aimedBlock.clone().add(0, 1, 0) : owner.getLocation(),
+                requestedArmy > 0 ? "null" : "nether", requestedArmy > 0 ? requestedArmy : selectedHorn * 10);
+            return;
+        }
         if (MAX_BOTS - activeBotCount() <= 0) {
             owner.sendMessage("§cĐã đạt giới hạn 200 bot toàn server. Không thể gọi thêm quân Nether.");
             return;
@@ -1249,6 +1255,13 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     /** /kz guard [stop], /kz allow <tên>, /kz record start|stop, /kz replay */
+    /** Chỉ cho console/CI: thử tù và trên một team VexBot. */
+    private void vexTest(CommandSender console, String team) {
+        int off = VexBridge.horn(team), on = VexBridge.horn(team);
+        boolean dressed = VexBridge.teamBots(team).stream().allMatch(x -> x.getInventory().getChestplate() != null);
+        console.sendMessage("VexBridge " + (off > 0 && on == off && dressed ? "OK" : "FAIL") + " bots=" + off + "/" + on);
+    }
+
     private boolean extraCommand(Player p, String[] args) {
         String cmd = args[0].toLowerCase(java.util.Locale.ROOT);
         String arg = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "";
@@ -2855,6 +2868,15 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             gatherTeam(p);
             return;
         }
+        if (VexMenu.available()) {
+            String vexTeam = VexMenu.hornTeam(p);
+            if (vexTeam == null) return;
+            int changed = VexBridge.horn(vexTeam);
+            p.sendActionBar(text(changed == 0 ? "Team VexBot " + vexTeam + " chưa có bot"
+                : "Team " + vexTeam + ": " + changed + " bot " + (VexBridge.armored(vexTeam) ? "mặc giáp" : "tàng hình"),
+                NamedTextColor.GOLD));
+            return;
+        }
         Team team = teamOf(p);
         if (team == null) {
             if (!p.hasPermission("panel.admin")) return; // kèn thường của người chưa vào đội
@@ -2966,6 +2988,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private boolean botCommand(CommandSender sender, String[] args) {
+        if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 1 && args[0].equals("vextest")) {
+            vexTest(sender, args[1]);
+            return true;
+        }
         if (sender instanceof Player p && p.hasPermission("panel.admin") && args.length > 0 && extraCommand(p, args)) return true;
         if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
             sender.sendMessage("§6/kz spawn | mass_spawn <count> [randomgear] | kill [name|all] | list");

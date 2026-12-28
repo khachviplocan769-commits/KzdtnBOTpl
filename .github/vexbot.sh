@@ -30,8 +30,14 @@ for c in spawn "mass_spawn 2" "mass_spawn 2 randomgear" "movement freeze" "movem
   echo "say >>> vexbot $c" >&3
   say "vexbot $c" 2
 done
+for c in "vexbot teamcreate green" "vexbot spawn Horn_1" "vexbot spawn Horn_2"; do say "$c" 3; done
+say "vexbot teamjoin green Horn_1" 2
+say "vexbot teamjoin green Horn_2" 2
+say "kz vextest green" 4
 say stop 1
 wait "$PID" || true
 sed -n '/>>> vexbot/,$p' log.txt
 ls plugins plugins/VexBot vexbot_settings.json config/vexbot_settings.json 2>/dev/null || true
 ! grep -E 'Unknown or incomplete command|Incorrect argument for command' <(sed -n '/>>> vexbot spawn/,$p' log.txt )
+grep -E 'VexBridge|Không đọc được' log.txt
+grep -q 'VexBridge OK' log.txt

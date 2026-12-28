@@ -21,7 +21,28 @@ final class VexMenu {
         String team = "red", enemy = "blue", level = "hard", style = "default", mode = "all";
     }
 
-    private final Map<UUID, Pick> picks = new HashMap<>();
+    private static final Map<UUID, Pick> picks = new HashMap<>();
+
+    /** Team dùng cho tù và: team đang ở, nếu không thì team đang chọn trong menu. */
+    static String hornTeam(Player p) {
+        String own = VexBridge.teamOf(p.getName());
+        if (own != null) return own;
+        return p.hasPermission("panel.admin") ? picks.computeIfAbsent(p.getUniqueId(), id -> new Pick()).team : null;
+    }
+
+    private static final Set<String> gathered = new HashSet<>();
+
+    /** Kèn tập hợp: lần đầu gọi cả team tới chỗ bạn, lần nữa thì giải tán. */
+    static void gather(Player p) {
+        String team = hornTeam(p);
+        if (team == null) return;
+        var at = p.getLocation();
+        if (gathered.remove(team)) vex(p, "teamgoto " + team + " stop");
+        else {
+            gathered.add(team);
+            vex(p, "teamgoto " + team + " " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ());
+        }
+    }
 
     static boolean available() {
         return Bukkit.getPluginManager().isPluginEnabled("VexBot");
@@ -66,7 +87,7 @@ final class VexMenu {
         });
     }
 
-    private Pick pick(Player p) {
+    private static Pick pick(Player p) {
         return picks.computeIfAbsent(p.getUniqueId(), id -> new Pick());
     }
 
