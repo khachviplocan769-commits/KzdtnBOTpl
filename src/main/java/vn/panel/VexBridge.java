@@ -51,6 +51,16 @@ final class VexBridge {
         return null;
     }
 
+    /** Thêm người chơi vào team VexBot (lệnh teamjoin của VexBot chỉ nhận bot). */
+    static void addPlayer(String team, String player) {
+        try {
+            load("vexbot.team.TeamManager").getMethod("addPlayerToTeam", String.class, String.class)
+                .invoke(null, team, player);
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+        }
+    }
+
     static List<Player> teamBots(String name) {
         List<Player> found = new ArrayList<>();
         try {
