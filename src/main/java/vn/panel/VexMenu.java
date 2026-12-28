@@ -48,7 +48,7 @@ final class VexMenu {
         return Bukkit.getPluginManager().isPluginEnabled("VexBot");
     }
 
-    private static void vex(Player p, String command) { p.performCommand("vexbot " + command); }
+    private static void vex(Player p, String command) { VexBridge.run(p, command); }
 
     private static void later(long ticks, Runnable task) {
         Bukkit.getScheduler().runTaskLater(org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class), task, ticks);
@@ -92,7 +92,7 @@ final class VexMenu {
     }
 
     private static BotModule.SettingEntry run(Player p, String label, String command) {
-        return new BotModule.SettingEntry(label, "/vexbot " + command, null, () -> p.performCommand("vexbot " + command));
+        return new BotModule.SettingEntry(label, "/vexbot " + command, null, () -> VexBridge.run(p, command));
     }
 
     private static BotModule.SettingEntry cycle(String label, List<String> values, String current,
@@ -141,7 +141,7 @@ final class VexMenu {
                 list.add(run(p, s[2] + ": tắt", "settings " + s[1] + " off"));
             } else {
                 String command = "settings " + s[1] + (on ? " off" : " on");
-                list.add(new BotModule.SettingEntry(s[2], "/vexbot " + command, on, () -> p.performCommand("vexbot " + command)));
+                list.add(new BotModule.SettingEntry(s[2], "/vexbot " + command, on, () -> VexBridge.run(p, command)));
             }
         }
         for (String mode : List.of("off", "on", "smart"))
@@ -201,8 +201,8 @@ final class VexMenu {
         var plugin = org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class);
         for (int i = 0; i < count; i++) {
             String name = team + "_" + (1000 + new Random().nextInt(9000));
-            p.performCommand("vexbot spawn " + name);
-            Bukkit.getScheduler().runTaskLater(plugin, () -> p.performCommand("vexbot teamjoin " + team + " " + name), 20L);
+            VexBridge.run(p, "spawn " + name);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> VexBridge.run(p, "teamjoin " + team + " " + name), 20L);
         }
     }
 }

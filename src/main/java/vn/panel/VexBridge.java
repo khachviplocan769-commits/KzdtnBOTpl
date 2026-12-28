@@ -1,6 +1,9 @@
 package vn.panel;
 
 import org.bukkit.*;
+import org.bukkit.command.CommandSender;
+import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
@@ -70,9 +73,19 @@ final class VexBridge {
         JavaPlugin.getProvidingPlugin(VexBridge.class).getLogger().warning("Không đọc được VexBot: " + ex);
     }
 
-    private static void command(String line) {
-        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "vexbot " + line);
+    /**
+     * Gửi lệnh VexBot qua bộ lệnh của server, giống như gõ tay.
+     * Bukkit dispatchCommand/performCommand báo "Incorrect argument" với một số lệnh của VexBot.
+     */
+    static void run(CommandSender sender, String line) {
+        var server = ((CraftServer) Bukkit.getServer()).getServer();
+        var source = sender instanceof Player p
+            ? ((CraftPlayer) p).getHandle().createCommandSourceStack()
+            : server.createCommandSourceStack();
+        server.getCommands().performPrefixedCommand(source, "vexbot " + line);
     }
+
+    private static void command(String line) { run(Bukkit.getConsoleSender(), line); }
 
     /** Lần 1: mặc giáp và nhận buff. Lần 2: cởi giáp, tàng hình và thôi đánh. */
     static int horn(String team) {

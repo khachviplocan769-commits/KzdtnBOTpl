@@ -1257,9 +1257,12 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     /** /kz guard [stop], /kz allow <tên>, /kz record start|stop, /kz replay */
     /** Chỉ cho console/CI: thử tù và trên một team VexBot. */
     private void vexTest(CommandSender console, String team) {
-        int off = VexBridge.horn(team), on = VexBridge.horn(team);
+        int first = VexBridge.horn(team);
         boolean dressed = VexBridge.teamBots(team).stream().allMatch(x -> x.getInventory().getChestplate() != null);
-        console.sendMessage("VexBridge " + (off > 0 && on == off && dressed ? "OK" : "FAIL") + " bots=" + off + "/" + on);
+        int second = VexBridge.horn(team);
+        boolean hidden = VexBridge.teamBots(team).stream().allMatch(x -> x.getInventory().getChestplate() == null);
+        console.sendMessage("VexBridge " + (first > 0 && first == second && dressed && hidden ? "OK" : "FAIL")
+            + " bots=" + first + "/" + second + " dressed=" + dressed + " hidden=" + hidden);
     }
 
     private boolean extraCommand(Player p, String[] args) {
