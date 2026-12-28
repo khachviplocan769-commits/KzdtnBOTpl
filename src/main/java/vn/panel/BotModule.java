@@ -1726,6 +1726,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             if (e instanceof Player p && setting("ignoreCreative") && (p.getGameMode() == GameMode.CREATIVE
                     || p.getGameMode() == GameMode.SPECTATOR)) continue;
+            if (e.getWorld() != bot.mob.getWorld()) continue;
             double d = e.getLocation().distanceSquared(bot.mob.getLocation());
             if (d < bestDist) { bestDist = d; best = e; }
         }
