@@ -1255,12 +1255,17 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     /** /kz guard [stop], /kz allow <tên>, /kz record start|stop, /kz replay */
+    private static boolean wearsChestplate(Player p) {
+        var item = p.getInventory().getChestplate();
+        return item != null && !item.getType().isAir();
+    }
+
     /** Chỉ cho console/CI: thử tù và trên một team VexBot. */
     private void vexTest(CommandSender console, String team) {
         int first = VexBridge.horn(team);
-        boolean dressed = VexBridge.teamBots(team).stream().allMatch(x -> x.getInventory().getChestplate() != null);
+        boolean dressed = VexBridge.teamBots(team).stream().allMatch(x -> wearsChestplate(x));
         int second = VexBridge.horn(team);
-        boolean hidden = VexBridge.teamBots(team).stream().allMatch(x -> x.getInventory().getChestplate() == null);
+        boolean hidden = VexBridge.teamBots(team).stream().noneMatch(x -> wearsChestplate(x));
         console.sendMessage("VexBridge " + (first > 0 && first == second && dressed && hidden ? "OK" : "FAIL")
             + " bots=" + first + "/" + second + " dressed=" + dressed + " hidden=" + hidden);
     }
