@@ -3,6 +3,7 @@ package vn.panel;
 import org.bukkit.*;
 import org.bukkit.command.CommandSender;
 import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -59,6 +60,66 @@ final class VexBridge {
         } catch (ReflectiveOperationException ex) {
             warn(ex);
         }
+    }
+
+    static void removePlayer(String team, String player) {
+        try {
+            load("vexbot.team.TeamManager").getMethod("removePlayerFromTeam", String.class, String.class)
+                .invoke(null, team, player);
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+        }
+    }
+
+    static void addBot(String team, String bot) {
+        try {
+            load("vexbot.team.TeamManager").getMethod("addBotsToTeam", String.class, Collection.class)
+                .invoke(null, team, List.of(bot));
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+        }
+    }
+
+    static void deleteTeam(String team) {
+        try {
+            load("vexbot.team.TeamManager").getMethod("delete", String.class).invoke(null, team);
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+        }
+    }
+
+    private static Object api(String method, String name) throws ReflectiveOperationException {
+        Object server = ((CraftServer) Bukkit.getServer()).getServer();
+        var found = Arrays.stream(load("vexbot.api.VexBotApi").getMethods())
+            .filter(m -> m.getName().equals(method)).findFirst().orElseThrow(NoSuchMethodException::new);
+        return found.invoke(null, server, name);
+    }
+
+    /** Bot VexBot theo tên, hoặc null nếu chưa ra hay đã mất. */
+    static Player bot(String name) {
+        try {
+            Object handle = api("resolveBot", name);
+            return handle == null ? null : (Player) handle.getClass().getMethod("getBukkitEntity").invoke(handle);
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+            return null;
+        }
+    }
+
+    static void despawn(String name) {
+        try {
+            if (bot(name) != null) api("despawnBot", name);
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+        }
+    }
+
+    /** Chạy lệnh VexBot dưới quyền server, trong một thế giới nhất định. */
+    static void runIn(World world, String line, boolean quiet) {
+        var server = ((CraftServer) Bukkit.getServer()).getServer();
+        var source = server.createCommandSourceStack().withLevel(((CraftWorld) world).getHandle());
+        if (quiet) source = source.withSuppressedOutput();
+        server.getCommands().performPrefixedCommand(source, modern("vexbot " + line));
     }
 
     static List<Player> teamBots(String name) {

@@ -65,6 +65,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     enum Cat {
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
         BOTS("Bots", "item/player_head"),
+        SIMULATOR("Trận mô phỏng", "item/iron_sword"),
         STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
@@ -258,6 +259,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         saveConfig();
         smp = new SmpModule(this, bots);
         structures = new StructureModule(this);
+        simulator = new Simulator(this);
+        getServer().getPluginManager().registerEvents(simulator, this);
         getServer().getPluginManager().registerEvents(menu.pack, this);
         smp.registerTrimRecipes();
         getServer().getPluginManager().registerEvents(smp, this);
@@ -280,6 +283,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 getConfig().set("playerData.doubleEnder." + id, Arrays.asList(inv.getContents())));
             saveConfig();
         }
+        if (simulator != null) simulator.disable();
         if (smp != null) smp.disable();
         if (bots != null) bots.disable();
     }
@@ -315,6 +319,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     BotModule botModule() { return bots; }
     private final VexMenu vex = new VexMenu();
+    private Simulator simulator;
+
+    Simulator simulator() { return simulator; }
 
     private boolean handleOrbital(org.bukkit.command.CommandSender sender, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("selftest")
@@ -910,6 +917,10 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             for (String key : List.of("shape","radius","spacing","horn"))
                 list.add(row("Formation · " + key + ": " + bots.formationSetting(key), "Nhấn để chuyển cấu hình.",
                     () -> p.sendMessage(text(key + ": " + bots.cycleFormationSetting(key), ACCENT))));
+            return list;
+        }
+        if (v.cat == Cat.SIMULATOR) {
+            for (var e : simulator.entries(p)) list.add(row(e.label(), e.info(), e.click()));
             return list;
         }
         if (VexMenu.available() && v.cat == Cat.BOTS) {
@@ -1958,7 +1969,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             saveConfig();
         }
         Long until = tagged.remove(p.getUniqueId());
-        if (!FakeBot.is(p) && on(Feature.COMBAT_LOG) && until != null && until > System.currentTimeMillis()
+        if (!FakeBot.is(p) && !Simulator.involved(p) && on(Feature.COMBAT_LOG) && until != null && until > System.currentTimeMillis()
                 && e.getReason() == PlayerQuitEvent.QuitReason.DISCONNECTED) {
             p.setHealth(0);
         }
@@ -2029,6 +2040,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onDeath(PlayerDeathEvent e) {
         Player p = e.getPlayer();
+        if (Simulator.involved(p)) { tagged.remove(p.getUniqueId()); return; }
         Location death = p.getLocation().clone();
         if (on(Feature.BACK)) backLocations.put(p.getUniqueId(), death);
         if (on(Feature.DEATH_CHEST) && !on(Feature.KEEP_INV) && !e.getDrops().isEmpty()) {

@@ -21,6 +21,15 @@ Cài thêm [VexBot](https://modrinth.com/plugin/vexbot) thì tab **Bots** trong 
 Quân gọi bằng cần cổng, Soul Keepers, Portal Army, Nether Horn, Null Rod, null totem và vương quốc tự vào team của bạn (chưa có team thì plugin tạo `doi_<tên bạn>`), nên không đánh bạn.
 Portal Army (`/kz portalrod`), Soul Keepers (`/orbital soulkeepers`), null totem (`/kz nulltotem`) và `/kz kingdom <tên> [kit]` cũng dùng VexBot khi có cài. Tù và (goat horn, kèn tập hợp, Nether Horn, Null Rod) cũng điều khiển bot VexBot.
 
+## Trận mô phỏng (cần VexBot)
+
+Mở `/panel` > **Trận mô phỏng**, hoặc gõ `/kz sim <tap_kich|thu_thanh|dai_chien|san_trum> [a|b|xem]`, dừng bằng `/kz sim stop`.
+
+- Hai đội bot VexBot đánh nhau, có thủ lĩnh và viện binh; bạn chơi thủ lĩnh một phe hoặc đứng xem.
+- Đồ, máu, vị trí của bạn được lưu ra file trước trận và trả lại khi hết trận (kể cả khi thoát game giữa chừng).
+- Đứng ở bãi đất bằng, rộng: phe địch xuất hiện cách 30 block phía trước mặt. Bot có thể làm thay đổi địa hình.
+- Sửa trận, quân số, đồ trong `plugins/KzdtnBOTpl/simulators.yml`, rồi `/kz sim reload`.
+
 ## Lính canh, động tác, công trình, cổng
 
 - `/kz guard` (bot của bạn canh tại chỗ, `/kz guard stop`), `/kz allow <tên>` cho người được vào.

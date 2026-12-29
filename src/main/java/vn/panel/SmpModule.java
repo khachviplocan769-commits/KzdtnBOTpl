@@ -291,6 +291,7 @@ final class SmpModule implements Listener {
     public void onDeath(PlayerDeathEvent e) {
         Player victim = e.getPlayer();
         if (FakeBot.is(victim)) return; // hạ bot không được cộng tim/cấp/sức mạnh
+        if (Simulator.involved(victim)) return; // chết trong trận mô phỏng không tính
         Player killer = FakeBot.is(victim.getKiller()) ? null : victim.getKiller();
         UUID v = victim.getUniqueId();
         int strengthStep = plugin.on(ServerPanel.Feature.STRENGTH) ? plugin.value(ServerPanel.Feature.STRENGTH) : 0;

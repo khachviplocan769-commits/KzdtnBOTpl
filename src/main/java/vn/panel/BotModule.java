@@ -1268,6 +1268,52 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         }, 200L);
     }
 
+    /**
+     * Chỉ cho console/CI: chạy một trận thật. Một bot VexBot đóng vai "người chơi" để thử phát đồ và trả đồ,
+     * sau đó một trận chỉ đứng xem để xem hai phe có đánh nhau không.
+     */
+    private void simTest(CommandSender console) {
+        Simulator sim = ((ServerPanel) plugin).simulator();
+        VexBridge.run(console, "spawn Nguoi_Thu");
+        later(60L, () -> {
+            Player tester = VexBridge.bot("Nguoi_Thu");
+            if (tester == null) { console.sendMessage("SimPlayer FAIL no bot"); return; }
+            tester.getInventory().clear();
+            tester.getInventory().addItem(new org.bukkit.inventory.ItemStack(Material.DIRT, 7));
+            boolean started = sim.start(console, tester, "tap_kich", 0);
+            boolean geared = tester.getInventory().contains(Material.NETHERITE_SWORD);
+            later(100L, () -> {
+                String during = sim.status();
+                sim.stop(console);
+                boolean back = tester.getInventory().contains(Material.DIRT, 7)
+                    && !tester.getInventory().contains(Material.NETHERITE_SWORD);
+                console.sendMessage("SimPlayer " + (started && geared && back ? "OK" : "FAIL")
+                    + " started=" + started + " geared=" + geared + " restored=" + back + " " + during);
+                VexBridge.despawn("Nguoi_Thu");
+                later(60L, () -> simFight(console, sim));
+            });
+        });
+    }
+
+    private void simFight(CommandSender console, Simulator sim) {
+        boolean started = sim.start(console, null, "tap_kich", -1);
+        List<String> names = sim.botNames();
+        later(80L * 20, () -> {
+            sim.stop(console);
+            String status = sim.lastStatus();
+            later(40L, () -> {
+                long left = names.stream().filter(n -> VexBridge.bot(n) != null).count();
+                boolean fought = !status.contains("deaths=0/0") && !status.equals("none");
+                console.sendMessage("SimFight " + (started && fought && left == 0 ? "OK" : "FAIL")
+                    + " " + status + " left=" + left);
+            });
+        });
+    }
+
+    private void later(long ticks, Runnable task) {
+        Bukkit.getScheduler().runTaskLater(plugin, task, ticks);
+    }
+
     private static boolean wearsChestplate(Player p) {
         var item = p.getInventory().getChestplate();
         return item != null && !item.getType().isAir();
@@ -1359,6 +1405,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                 if (!arg.equals("stasis") && VexMenu.available()) VexMenu.portalRod(p);
                 else p.getInventory().addItem(portalRod(arg.equals("stasis")));
             }
+            case "sim" -> ((ServerPanel) plugin).simulator().command(p, args);
             case "nulltotem" -> {
                 if (VexMenu.available()) VexMenu.nullTotem(p);
                 else p.getInventory().addItem(scenes.nullTotem());
@@ -2965,6 +3012,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private boolean botCommand(CommandSender sender, String[] args) {
+        if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 0 && args[0].equals("simtest")) {
+            simTest(sender);
+            return true;
+        }
         if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 1 && args[0].equals("vexarmy")) {
             vexArmyTest(sender, args[1]);
             return true;
@@ -3391,7 +3442,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
                     "deletekit", "renamekit", "kiticon", "importkits", "reloadkits", "skin", "givekit", "givekitall", "givekitid",
                     "givekitallid", "getkitid", "randomgear", "namepool",
                     "guard", "allow", "arena", "prison", "jail", "free", "freetime", "record", "moves", "replay",
-                    "build", "portal", "portalrod", "kingdom", "nulltotem", "ambient");
+                    "build", "portal", "portalrod", "kingdom", "nulltotem", "ambient", "sim");
         } else {
             String sub = args[0].toLowerCase(Locale.ROOT);
             options = switch (sub) {

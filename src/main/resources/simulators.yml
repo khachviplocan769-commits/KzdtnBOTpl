@@ -1,0 +1,90 @@
+# Trận mô phỏng. Sửa xong gõ /kz sim reload.
+# mode: eliminate = diệt sạch phe kia; defend = phe "defender" cầm cự hết "time" giây là thắng.
+# Tên bot tối đa 16 ký tự, chỉ gồm chữ không dấu, số và _ ; không trùng nhau trong một trận.
+# Thủ lĩnh đầu tiên của phe bạn chọn chính là bạn.
+
+kits:
+  soldier:
+    armor: [IRON_HELMET, IRON_CHESTPLATE, IRON_LEGGINGS, IRON_BOOTS]
+    offhand: SHIELD
+    items: [IRON_SWORD, IRON_AXE, "COOKED_BEEF 16"]
+  leader:
+    armor: [NETHERITE_HELMET, NETHERITE_CHESTPLATE, NETHERITE_LEGGINGS, NETHERITE_BOOTS]
+    protection: 2
+    sharpness: 2
+    offhand: TOTEM_OF_UNDYING
+    items: [NETHERITE_SWORD, NETHERITE_AXE, "GOLDEN_APPLE 16", SHIELD]
+  boss:
+    armor: [NETHERITE_HELMET, NETHERITE_CHESTPLATE, NETHERITE_LEGGINGS, NETHERITE_BOOTS]
+    protection: 4
+    sharpness: 4
+    health: 60
+    offhand: TOTEM_OF_UNDYING
+    items: [NETHERITE_SWORD, NETHERITE_AXE, MACE, "GOLDEN_APPLE 32", SHIELD]
+  player:
+    armor: [NETHERITE_HELMET, NETHERITE_CHESTPLATE, NETHERITE_LEGGINGS, NETHERITE_BOOTS]
+    protection: 3
+    sharpness: 3
+    offhand: TOTEM_OF_UNDYING
+    items: [NETHERITE_SWORD, NETHERITE_AXE, MACE, "GOLDEN_APPLE 32", "ENDER_PEARL 16", "WIND_CHARGE 64", SHIELD, TOTEM_OF_UNDYING, TOTEM_OF_UNDYING]
+
+scenarios:
+  tap_kich:
+    name: "Tập kích tiền đồn"
+    mode: eliminate
+    time: 300
+    a:
+      name: "Phe Rồng"
+      leaders: {Long_Vuong: leader}
+      soldiers: 4
+      reinforcements:
+        - {after: 45, soldiers: 3}
+    b:
+      name: "Phe Hổ"
+      leaders: {Ho_Tuong: leader}
+      soldiers: 7
+  thu_thanh:
+    name: "Thủ thành đến phút cuối"
+    mode: defend
+    defender: a
+    time: 180
+    a:
+      name: "Quân giữ thành"
+      leaders: {Thanh_Chu: leader, Pho_Tuong: leader}
+      soldiers: 6
+    b:
+      name: "Quân công thành"
+      leaders: {Hac_Tuong: leader}
+      soldiers: 6
+      reinforcements:
+        - {after: 40, soldiers: 4}
+        - {after: 80, soldiers: 5}
+        - {after: 130, soldiers: 6}
+  dai_chien:
+    name: "Đại chiến bốn thủ lĩnh"
+    mode: eliminate
+    time: 600
+    a:
+      name: "Liên minh Băng"
+      leaders: {Bang_De: leader, Tuyet_Nu: leader, Phong_Ky: leader, Thuy_Quan: leader}
+      soldiers: 8
+      reinforcements:
+        - {after: 90, soldiers: 5}
+    b:
+      name: "Liên minh Lửa"
+      leaders: {Hoa_De: leader, Diem_Nu: leader, Loi_Ky: leader, Tho_Quan: leader}
+      soldiers: 8
+      reinforcements:
+        - {after: 90, soldiers: 5}
+  san_trum:
+    name: "Săn trùm"
+    mode: eliminate
+    time: 420
+    a:
+      name: "Đội thợ săn"
+      leaders: {Tho_San: leader, Cung_Thu: leader}
+      soldiers: 6
+    b:
+      name: "Trùm và cận vệ"
+      leaders: {Ma_Vuong: boss}
+      soldiers: 4
