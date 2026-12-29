@@ -1,6 +1,8 @@
 package vn.panel;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -91,14 +93,148 @@ final class VexMenu {
         return team;
     }
 
-    static void kingdom(Player p, List<String> members, String kit) {
-        String team = joinOwner(p, p.getName());
-        for (String name : members) vex(p, "spawn " + name);
-        later(40L, () -> {
-            for (String name : members) vex(p, "teamjoin " + team + " " + name);
-            vex(p, kit == null ? "teamrandomgear " + team : "teamgivekit " + team + " " + kit);
-            vex(p, "teamfollow " + team + " " + p.getName());
-        });
+    static final List<String> ARMORS = List.of("netherite", "diamond", "iron");
+    static final List<String> GEARS = List.of("vương quốc", "túi đồ thủ lĩnh", "ngẫu nhiên", "không đồ");
+    private static final List<String> COLOURS = List.of("đội thủ lĩnh", "red", "blue", "green", "yellow");
+
+    /** Lựa chọn khi gọi vương quốc. gear khác bốn giá trị trong GEARS thì là tên kit VexBot. */
+    static final class Muster {
+        String armor = "netherite", level = "hard", team = "đội thủ lĩnh", gear = "vương quốc";
+        UUID leader;
+        final Set<String> stay = new HashSet<>();
+    }
+
+    private static final Map<UUID, Muster> musters = new HashMap<>();
+
+    private static Muster muster(Player p) {
+        return musters.computeIfAbsent(p.getUniqueId(), id -> new Muster());
+    }
+
+    /** /kz kingdom <tên> [netherite|diamond|iron] [độ khó] [đội] [myinv|none|tên kit] */
+    static void kingdomCommand(Player p, List<String> members, String[] args) {
+        Muster m = muster(p);
+        for (int i = 2; i < args.length; i++) {
+            String word = args[i].toLowerCase(Locale.ROOT);
+            if (ARMORS.contains(word)) m.armor = word;
+            else if (word.equals("normal")) m.level = "medium";
+            else if (LEVELS.contains(word)) m.level = word;
+            else if (COLOURS.contains(word)) m.team = word;
+            else if (word.equals("myinv")) m.gear = GEARS.get(1);
+            else if (word.equals("none")) m.gear = GEARS.get(3);
+            else if (word.equals("default")) m.gear = GEARS.get(0);
+            else m.gear = args[i];
+        }
+        summon(p, p, members, m);
+    }
+
+    CastScreen kingdomScreen(Player p, ServerPanel.View view, String kingdom, List<String> members) {
+        Muster m = muster(p);
+        Player chosen = m.leader == null ? null : Bukkit.getPlayer(m.leader);
+        Player leader = chosen == null ? p : chosen;
+        List<CastScreen.Entry> entries = new ArrayList<>();
+        for (String name : members)
+            entries.add(new CastScreen.Entry(name, name, m.stay.contains(name) ? "ở nhà" : "", () -> {
+                if (!m.stay.remove(name)) m.stay.add(name);
+            }));
+        CastScreen.Entry head = new CastScreen.Entry(leader.getName(), "Thủ lĩnh", leader == p ? "Bạn" : leader.getName(),
+            () -> view.screen = () -> leaderScreen(p, view, kingdom, members));
+        List<CastScreen.Option> options = List.of(
+            option("Đồ: " + m.gear, "Bộ đồ quân mang", () -> m.gear = next(GEARS, m.gear)),
+            option("Giáp: " + m.armor, "Dùng khi đồ là 'vương quốc'", () -> m.armor = next(ARMORS, m.armor)),
+            option("Độ khó: " + m.level, "Áp cho cả đội", () -> m.level = next(LEVELS, m.level)),
+            option("Đội: " + m.team, "Đội quân sẽ vào", () -> m.team = next(COLOURS, m.team)),
+            new CastScreen.Option("▶ Gọi vương quốc", "Gọi " + (members.size() - m.stay.size()) + " bot", true,
+                () -> summon(p, leader, members, m)));
+        return new CastScreen("Vương quốc " + kingdom, "Bấm vào tên để cho ở nhà. Bấm Thủ lĩnh để giao cho người khác.",
+            List.of(new CastScreen.Group("Người dẫn đầu", List.of(head)), new CastScreen.Group("Quân", entries)),
+            options, () -> view.screen = null);
+    }
+
+    private CastScreen leaderScreen(Player p, ServerPanel.View view, String kingdom, List<String> members) {
+        Runnable back = () -> {
+            view.find = "";
+            view.screen = () -> kingdomScreen(p, view, kingdom, members);
+        };
+        List<CastScreen.Entry> entries = new ArrayList<>();
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            if (FakeBot.is(other) || (available() && VexBridge.bot(other.getName()) != null)) continue;
+            entries.add(new CastScreen.Entry(other.getName(), other.getName(), "", () -> {
+                muster(p).leader = other.getUniqueId();
+                back.run();
+            }));
+        }
+        return new CastScreen("Ai làm thủ lĩnh?", "Quân đi theo và không đánh người này.",
+            List.of(new CastScreen.Group("Người chơi đang online", entries)), List.of(), back);
+    }
+
+    private static CastScreen.Option option(String label, String tooltip, Runnable click) {
+        return new CastScreen.Option(label, tooltip, false, click);
+    }
+
+    private static String next(List<String> values, String current) {
+        return values.get((values.indexOf(current) + 1) % values.size());
+    }
+
+    /** Gọi quân cạnh thủ lĩnh, chờ bot ra rồi cho vào đội và phát đồ. */
+    static String summon(CommandSender sender, Player leader, List<String> members, Muster m) {
+        String old = VexBridge.teamOf(leader.getName());
+        String team;
+        if (m.team.equals(COLOURS.get(0))) team = joinOwner(sender, leader.getName());
+        else {
+            team = m.team;
+            if (!team.equals(old)) {
+                if (old != null) VexBridge.removePlayer(old, leader.getName());
+                vex(sender, "teamcreate " + team);
+                VexBridge.addPlayer(team, leader.getName());
+            }
+        }
+        List<String> waiting = new ArrayList<>(members);
+        waiting.removeIf(m.stay::contains);
+        var at = leader.getLocation();
+        int place = 0;
+        for (String name : waiting) {
+            VexBridge.runIn(at.getWorld(), String.format(Locale.US, "spawn %s %.1f %d %.1f", name,
+                at.getX() + (place % 5 - 2), at.getBlockY(), at.getZ() + 2 + place / 5), sender instanceof Player);
+            place++;
+        }
+        String armor = m.armor, gear = m.gear, level = m.level;
+        int[] tries = {0};
+        Bukkit.getScheduler().runTaskTimer(org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class), task -> {
+            for (Iterator<String> it = waiting.iterator(); it.hasNext(); ) {
+                String name = it.next();
+                Player bot = VexBridge.bot(name);
+                if (bot == null) continue;
+                VexBridge.addBot(team, name);
+                equip(sender, bot, leader, gear, armor);
+                it.remove();
+            }
+            if (!waiting.isEmpty() && ++tries[0] < 30) return;
+            task.cancel();
+            vex(sender, "teamdifficulty " + team + " preset " + level);
+            vex(sender, "teamfollow " + team + " " + leader.getName());
+        }, 20L, 10L);
+        return team;
+    }
+
+    private static void equip(CommandSender sender, Player bot, Player leader, String gear, String armor) {
+        var inventory = bot.getInventory();
+        if (gear.equals(GEARS.get(0))) {
+            String prefix = armor.toUpperCase(Locale.ROOT) + "_";
+            inventory.clear();
+            inventory.setHelmet(new ItemStack(Material.valueOf(prefix + "HELMET")));
+            inventory.setChestplate(new ItemStack(Material.valueOf(prefix + "CHESTPLATE")));
+            inventory.setLeggings(new ItemStack(Material.valueOf(prefix + "LEGGINGS")));
+            inventory.setBoots(new ItemStack(Material.valueOf(prefix + "BOOTS")));
+            inventory.setItem(0, new ItemStack(Material.valueOf(prefix + "SWORD")));
+            inventory.setItem(1, new ItemStack(Material.valueOf(prefix + "AXE")));
+            inventory.setItem(2, new ItemStack(Material.COOKED_BEEF, 16));
+            inventory.setItemInOffHand(new ItemStack(Material.SHIELD));
+        } else if (gear.equals(GEARS.get(1))) {
+            inventory.setContents(Arrays.stream(leader.getInventory().getContents())
+                .map(item -> item == null ? null : item.clone()).toArray(ItemStack[]::new));
+        } else if (gear.equals(GEARS.get(2))) VexBridge.randomGear(bot);
+        else if (gear.equals(GEARS.get(3))) inventory.clear();
+        else vex(sender, "givekit " + gear + " " + bot.getName());
     }
 
     private static Pick pick(Player p) {
@@ -115,7 +251,7 @@ final class VexMenu {
             () -> set.accept(values.get((values.indexOf(current) + 1) % values.size())));
     }
 
-    List<BotModule.SettingEntry> bots(Player p) {
+    List<BotModule.SettingEntry> bots(Player p, ServerPanel.View view) {
         Pick pick = pick(p);
         List<BotModule.SettingEntry> list = new ArrayList<>();
         list.add(run(p, "Gọi 1 bot", "spawn"));
@@ -125,8 +261,13 @@ final class VexMenu {
         list.add(new BotModule.SettingEntry("Cần cổng Portal Army", "Cần cổng null của VexBot", null, () -> portalRod(p)));
         list.add(new BotModule.SettingEntry("Null Totem", "Totem Of Null của VexBot", null, () -> nullTotem(p)));
         for (String kingdom : List.of("null", "soulkeepers", "guards"))
-            list.add(new BotModule.SettingEntry("Gọi vương quốc " + kingdom, "Bạn là thủ lĩnh", null,
-                () -> p.performCommand("kz kingdom " + kingdom)));
+            list.add(new BotModule.SettingEntry("Vương quốc " + kingdom, "Chọn thủ lĩnh, đồ, độ khó, đội", null,
+                () -> {
+                    var scenes = ((ServerPanel) org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(VexMenu.class))
+                        .botModule().scenes();
+                    view.find = "";
+                    view.screen = () -> kingdomScreen(p, view, kingdom, scenes.members(kingdom));
+                }));
         list.add(run(p, "Bot đứng yên", "movement freeze"));
         list.add(run(p, "Bot đi tiếp", "movement unfreeze"));
         list.add(cycle("Độ khó", LEVELS, pick.level, v -> pick.level = v));

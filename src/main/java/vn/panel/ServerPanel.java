@@ -183,6 +183,8 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     static final class View {
         Cat cat = Cat.HOME;
         int page, filter, tabPage;
+        java.util.function.Supplier<CastScreen> screen; // khác null: đang ở màn hình chọn nhân vật
+        String find = "";
         String search = "", pick = "";
     }
 
@@ -920,11 +922,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return list;
         }
         if (v.cat == Cat.SIMULATOR) {
-            for (var e : simulator.entries(p)) list.add(row(e.label(), e.info(), e.click()));
+            for (var e : simulator.entries(p, v)) list.add(row(e.label(), e.info(), e.click()));
             return list;
         }
         if (VexMenu.available() && v.cat == Cat.BOTS) {
-            for (var e : vex.bots(p)) list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
+            for (var e : vex.bots(p, v)) list.add(new Row(Component.text(e.label()), e.info(), e.click(), null, e.state()));
             return list;
         }
         if (v.cat == Cat.BOTS) { for (var e : bots.entries(p)) list.add(row(e.label(), e.info(), e.click())); for (var e : bots.scenes().kingdomEntries(p)) list.add(row(e.label(), e.info(), e.click())); return list; }

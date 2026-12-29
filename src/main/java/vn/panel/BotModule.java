@@ -1295,6 +1295,46 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
         });
     }
 
+    /** Hai "người chơi" ở hai phe cùng một trận, rồi gọi vương quốc cho một người với giáp kim cương. */
+    private void castTest(CommandSender console, Simulator sim) {
+        VexBridge.run(console, "spawn Nguoi_Thu");
+        VexBridge.run(console, "spawn Nguoi_Hai");
+        later(60L, () -> {
+            Player one = VexBridge.bot("Nguoi_Thu"), two = VexBridge.bot("Nguoi_Hai");
+            if (one == null || two == null) { console.sendMessage("SimCast FAIL no bot"); return; }
+            for (Player tester : List.of(one, two)) {
+                tester.getInventory().clear();
+                tester.getInventory().addItem(new org.bukkit.inventory.ItemStack(Material.DIRT, 7));
+            }
+            java.util.Map<String, UUID> cast = new java.util.LinkedHashMap<>();
+            cast.put("Bang_De", one.getUniqueId());
+            cast.put("Diem_Nu", two.getUniqueId());
+            boolean started = sim.startCast(console, "dai_chien", cast);
+            boolean geared = one.getInventory().contains(Material.NETHERITE_SWORD)
+                && two.getInventory().contains(Material.NETHERITE_SWORD);
+            boolean skipped = !sim.botNames().contains("Bang_De") && !sim.botNames().contains("Diem_Nu")
+                && sim.botNames().contains("Hoa_De");
+            later(100L, () -> {
+                sim.stop(console);
+                boolean back = one.getInventory().contains(Material.DIRT, 7) && two.getInventory().contains(Material.DIRT, 7);
+                console.sendMessage("SimCast " + (started && geared && skipped && back ? "OK" : "FAIL")
+                    + " started=" + started + " geared=" + geared + " skipped=" + skipped + " restored=" + back);
+                VexMenu.Muster muster = new VexMenu.Muster();
+                muster.armor = "diamond";
+                String team = VexMenu.summon(console, one, List.of("Quan_Mot", "Quan_Hai"), muster);
+                later(200L, () -> {
+                    List<Player> army = VexBridge.teamBots(team);
+                    boolean diamond = army.stream().filter(x -> x.getName().startsWith("Quan_"))
+                        .filter(x -> x.getInventory().contains(Material.DIAMOND_SWORD)).count() == 2;
+                    console.sendMessage("Kingdom " + (diamond && one.getName().equals("Nguoi_Thu")
+                        && team.equals(VexBridge.teamOf(one.getName())) ? "OK" : "FAIL")
+                        + " team=" + team + " army=" + army.size());
+                    VexBridge.run(console, "kill");
+                });
+            });
+        });
+    }
+
     private void simFight(CommandSender console, Simulator sim) {
         boolean started = sim.start(console, null, "tap_kich", -1);
         List<String> names = sim.botNames();
@@ -1412,7 +1452,7 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
             }
             case "kingdom" -> {
                 if (VexMenu.available() && scenes.kingdomNames().contains(arg))
-                    VexMenu.kingdom(p, scenes.members(arg), args.length > 2 ? args[2] : null);
+                    VexMenu.kingdomCommand(p, scenes.members(arg), args);
                 else scenes.kingdomCommand(p, args);
             }
             case "ambient" -> {
@@ -3012,6 +3052,10 @@ final class BotModule implements Listener, CommandExecutor, TabCompleter {
     }
 
     private boolean botCommand(CommandSender sender, String[] args) {
+        if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 0 && args[0].equals("casttest")) {
+            castTest(sender, ((ServerPanel) plugin).simulator());
+            return true;
+        }
         if (sender instanceof org.bukkit.command.ConsoleCommandSender && args.length > 0 && args[0].equals("simtest")) {
             simTest(sender);
             return true;

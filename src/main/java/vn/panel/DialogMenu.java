@@ -53,6 +53,10 @@ final class DialogMenu {
     }
 
     void show(Player player, ServerPanel.View view) {
+        if (view.screen != null) {
+            player.showDialog(cast(player, view, view.screen.get()));
+            return;
+        }
         if (!pack.ready(player)) {
             player.showDialog(build(player, view));
             return;
@@ -149,6 +153,15 @@ final class DialogMenu {
             show(player, view);
             pack.build(0, page(player, view, new ArrayList<>()), accent().value(), selectedColor());
         }
+        // hai màn hình chọn nhân vật
+        ServerPanel.View view = new ServerPanel.View();
+        view.cat = ServerPanel.Cat.SIMULATOR;
+        for (String id : plugin.simulator().scenarioIds()) {
+            view.screen = () -> plugin.simulator().castScreen(player, view, id);
+            show(player, view);
+        }
+        view.screen = () -> new VexMenu().kingdomScreen(player, view, "null", List.of("Null_A", "Null_B"));
+        show(player, view);
         Screens.close(player);
     }
 
@@ -204,6 +217,69 @@ final class DialogMenu {
                 .inputs(List.of(searchBox))
                 .build())
             .type(DialogType.multiAction(grid).columns(5).build()));
+    }
+
+    /** Ba cột: thanh bên, rồi hai cột nhân vật. */
+    private Dialog cast(Player player, ServerPanel.View view, CastScreen screen) {
+        TextColor accent = accent();
+        int width = 180;
+        List<ActionButton> cells = new ArrayList<>();
+        for (CastScreen.Group group : screen.groups()) {
+            List<CastScreen.Entry> found = group.entries().stream()
+                .filter(e -> e.label().toLowerCase(Locale.ROOT).contains(view.find)).toList();
+            if (found.isEmpty()) continue;
+            if (cells.size() % 2 != 0) cells.add(label(Component.empty(), null, width));
+            cells.add(label(plain(group.name(), NamedTextColor.GRAY), null, width));
+            cells.add(label(Component.empty(), null, width));
+            for (CastScreen.Entry entry : found) {
+                Component text = entry.head() == null ? plain("◆", NamedTextColor.GREEN)
+                    : Sprites.head(entry.head()).color(NamedTextColor.WHITE);
+                text = text.append(plain(" " + entry.label(), NamedTextColor.WHITE));
+                if (!entry.note().isEmpty()) text = text.append(plain("  " + shorten(entry.note(), 14), accent));
+                cells.add(button(text.append(plain(" ›", NamedTextColor.GRAY)), entry.label(), width, player, view,
+                    v -> entry.click().run()));
+            }
+        }
+        if (cells.size() % 2 != 0) cells.add(label(Component.empty(), null, width));
+        for (CastScreen.Option option : screen.options())
+            cells.add(button(plain(option.label(), accent), option.tooltip(), width, player, view, v -> {
+                if (option.closes()) {
+                    Screens.close(player);
+                    screenOpened = true;
+                }
+                option.click().run();
+            }));
+        if (cells.size() % 2 != 0) cells.add(label(Component.empty(), null, width));
+
+        List<ActionButton> grid = new ArrayList<>();
+        grid.add(button(icon("items", "item/nether_star").append(plain(" KzdtnBOTpl", accent).decorate(TextDecoration.BOLD)),
+            "Về trang chủ", SIDE, player, view, v -> go(view, ServerPanel.Cat.HOME)));
+        grid.add(label(plain(screen.title(), NamedTextColor.WHITE).decorate(TextDecoration.BOLD), screen.hint(), width));
+        grid.add(button(plain("↩ Quay lại", accent), "Quay lại", width, player, view, v -> screen.back().run()));
+        grid.add(label(Component.empty(), null, SIDE));
+        grid.add(button(plain("⌕ Tìm tên", accent), "Lọc theo chữ trong ô phía trên", width, player, view,
+            v -> view.find = v.trim().toLowerCase(Locale.ROOT)));
+        grid.add(closeButton(player));
+        int lines = Math.max(cells.size() / 2, NAV.length);
+        for (int line = 0; line < lines; line++) {
+            grid.add(navButton(player, view, line));
+            for (int column = 0; column < 2; column++) {
+                int index = line * 2 + column;
+                grid.add(index < cells.size() ? cells.get(index) : label(Component.empty(), null, width));
+            }
+        }
+        DialogInput searchBox = DialogInput.text("q", plain("Tìm tên", NamedTextColor.GRAY))
+            .width(260).labelVisible(false).initial(view.find).maxLength(16).build();
+        return Dialog.create(factory -> factory.empty()
+            .base(DialogBase.builder(plain(screen.title(), accent))
+                .canCloseWithEscape(true)
+                .pause(false)
+                .afterAction(DialogBase.DialogAfterAction.NONE)
+                .body(List.of(io.papermc.paper.registry.data.dialog.body.DialogBody.plainMessage(
+                    plain(screen.hint(), NamedTextColor.GRAY))))
+                .inputs(List.of(searchBox))
+                .build())
+            .type(DialogType.multiAction(grid).columns(3).build()));
     }
 
     private String subtitle(ServerPanel.View view, List<ServerPanel.Row> rows) {
@@ -292,6 +368,8 @@ final class DialogMenu {
 
     private void go(ServerPanel.View view, ServerPanel.Cat cat) {
         view.cat = cat;
+        view.screen = null;
+        view.find = "";
         view.page = 0;
         view.filter = 0;
         view.search = "";
@@ -299,6 +377,7 @@ final class DialogMenu {
     }
 
     private void search(ServerPanel.View view, String query) {
+        view.screen = null;
         view.search = query.trim().toLowerCase(Locale.ROOT);
         view.page = 0;
         view.pick = "";

@@ -114,6 +114,15 @@ final class VexBridge {
         }
     }
 
+    static void randomGear(Player bot) {
+        try {
+            load("vexbot.api.VexBotApi").getMethod("giveRandomGear", net.minecraft.server.level.ServerPlayer.class)
+                .invoke(null, ((CraftPlayer) bot).getHandle());
+        } catch (ReflectiveOperationException ex) {
+            warn(ex);
+        }
+    }
+
     /** Chạy lệnh VexBot dưới quyền server, trong một thế giới nhất định. */
     static void runIn(World world, String line, boolean quiet) {
         var server = ((CraftServer) Bukkit.getServer()).getServer();

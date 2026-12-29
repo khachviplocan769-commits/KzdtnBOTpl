@@ -25,7 +25,9 @@ Portal Army (`/kz portalrod`), Soul Keepers (`/orbital soulkeepers`), null totem
 
 Mở `/panel` > **Trận mô phỏng**, hoặc gõ `/kz sim <tap_kich|thu_thanh|dai_chien|san_trum> [a|b|xem]`, dừng bằng `/kz sim stop`.
 
-- Hai đội bot VexBot đánh nhau, có thủ lĩnh và viện binh; bạn chơi thủ lĩnh một phe hoặc đứng xem.
+- Hai đội bot VexBot đánh nhau, có thủ lĩnh và viện binh.
+- Trong menu, chọn trận rồi bấm vào từng nhân vật để giao cho người chơi (nhiều người cùng vào được); còn lại là bot. Không giao ai thì bạn đứng xem.
+- Tab Bots > **Vương quốc**: chọn thủ lĩnh, ai ở nhà, đồ, giáp, độ khó, đội rồi gọi.
 - Đồ, máu, vị trí của bạn được lưu ra file trước trận và trả lại khi hết trận (kể cả khi thoát game giữa chừng).
 - Đứng ở bãi đất bằng, rộng: phe địch xuất hiện cách 30 block phía trước mặt. Bot có thể làm thay đổi địa hình.
 - Sửa trận, quân số, đồ trong `plugins/KzdtnBOTpl/simulators.yml`, rồi `/kz sim reload`.

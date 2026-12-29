@@ -37,6 +37,7 @@ say "kz vextest green" 4
 say "kz vexarmy Tester_Chu" 20
 say "vexbot kill" 5
 say "kz simtest" 115
+say "kz casttest" 30
 say stop 1
 wait "$PID" || true
 sed -n '/>>> vexbot/,$p' log.txt
@@ -49,3 +50,6 @@ grep -q 'VexArmy OK' log.txt
 grep -E 'SimPlayer|SimFight|Trận mô phỏng|\[Trận\]' log.txt
 grep -q 'SimPlayer OK' log.txt
 grep -q 'SimFight OK' log.txt
+grep -E 'SimCast|Kingdom (OK|FAIL)' log.txt
+grep -q 'SimCast OK' log.txt
+grep -q 'Kingdom OK' log.txt

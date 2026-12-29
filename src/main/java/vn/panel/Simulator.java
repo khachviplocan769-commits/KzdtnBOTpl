@@ -59,12 +59,22 @@ final class Simulator implements Listener {
         }
     }
 
+    /** Một người chơi đang đóng một nhân vật. */
+    private static final class Member {
+        final String character;
+        final int side;
+        boolean down, restored;
+
+        Member(String character, int side) {
+            this.character = character;
+            this.side = side;
+        }
+    }
+
     private static final class Battle {
         Scenario scenario;
         CommandSender owner;
-        UUID player;          // null khi chỉ đứng xem
-        String playerName;
-        int playerSide = -1;
+        final Map<UUID, Member> players = new LinkedHashMap<>(); // trống khi chỉ đứng xem
         World world;
         final Location[] base = new Location[2];
         final Map<String, Fighter> fighters = new LinkedHashMap<>();
@@ -72,7 +82,7 @@ final class Simulator implements Listener {
         final int[] deaths = new int[2];
         int ticks, soldierNumber, size;
         String level;
-        boolean ready, over, playerDown;
+        boolean ready, over;
         BossBar bar;
         BukkitTask task;
     }
@@ -82,6 +92,8 @@ final class Simulator implements Listener {
     private final Map<String, Scenario> scenarios = new LinkedHashMap<>();
     private final Set<UUID> restoring = new HashSet<>();
     private Battle battle;
+    // người đang bày trận -> trận -> nhân vật -> người chơi được giao
+    private final Map<UUID, Map<String, Map<String, UUID>>> casts = new HashMap<>();
     private String last = "none"; // trạng thái của trận vừa dọn
     private String level = "hard";
     private int size = 100;
@@ -96,7 +108,9 @@ final class Simulator implements Listener {
     static boolean involved(Player p) {
         Battle b = instance == null ? null : instance.battle;
         if (instance != null && instance.restoring.contains(p.getUniqueId())) return true;
-        return b != null && (p.getUniqueId().equals(b.player) || b.fighters.containsKey(p.getName()));
+        if (b == null) return false;
+        Member m = b.players.get(p.getUniqueId());
+        return (m != null && !m.restored) || b.fighters.containsKey(p.getName());
     }
 
     // ------------------------------------------------------------------ cấu hình
@@ -204,7 +218,7 @@ final class Simulator implements Listener {
 
     List<String> scenarioIds() { return new ArrayList<>(scenarios.keySet()); }
 
-    List<BotModule.SettingEntry> entries(Player p) {
+    List<BotModule.SettingEntry> entries(Player p, ServerPanel.View view) {
         List<BotModule.SettingEntry> list = new ArrayList<>();
         if (!VexMenu.available()) {
             list.add(new BotModule.SettingEntry("Cần cài VexBot", "Trận mô phỏng dùng bot của VexBot", null, () -> {}));
@@ -216,18 +230,76 @@ final class Simulator implements Listener {
             () -> level = LEVELS.get((LEVELS.indexOf(level) + 1) % LEVELS.size())));
         list.add(new BotModule.SettingEntry("Quân số: " + size + "%", "Máy yếu thì để 50%", null,
             () -> size = SIZES.get((SIZES.indexOf(size) + 1) % SIZES.size())));
-        for (Scenario s : scenarios.values()) {
-            String goal = s.defend() ? s.sides()[s.defender()].name() + " cầm cự " + s.time() + " giây"
-                : "Diệt sạch phe địch trong " + s.time() + " giây";
-            for (int i = 0; i < 2; i++) {
-                int side = i;
-                list.add(new BotModule.SettingEntry(s.name() + " · chơi " + s.sides()[i].name(), goal, null,
-                    () -> { start(p, p, s.id(), side); Screens.close(p); }));
-            }
-            list.add(new BotModule.SettingEntry(s.name() + " · đứng xem", goal, null,
-                () -> { start(p, null, s.id(), -1); Screens.close(p); }));
-        }
+        for (Scenario s : scenarios.values())
+            list.add(new BotModule.SettingEntry(s.name(), "Chọn nhân vật rồi bắt đầu", null, () -> {
+                view.find = "";
+                view.screen = () -> castScreen(p, view, s.id());
+            }));
         return list;
+    }
+
+    private Map<String, UUID> cast(Player viewer, String id) {
+        return casts.computeIfAbsent(viewer.getUniqueId(), k -> new HashMap<>())
+            .computeIfAbsent(id, k -> new LinkedHashMap<>());
+    }
+
+    private static String who(Player viewer, UUID id) {
+        if (id == null) return "";
+        if (id.equals(viewer.getUniqueId())) return "Bạn";
+        Player other = Bukkit.getPlayer(id);
+        return other == null ? "" : other.getName();
+    }
+
+    /** Màn hình "Nhân vật" của một trận. */
+    CastScreen castScreen(Player viewer, ServerPanel.View view, String id) {
+        Scenario s = scenarios.get(id);
+        Map<String, UUID> cast = cast(viewer, id);
+        cast.values().removeIf(player -> Bukkit.getPlayer(player) == null);
+        List<CastScreen.Group> groups = new ArrayList<>();
+        for (Side side : s.sides()) {
+            List<CastScreen.Entry> entries = new ArrayList<>();
+            for (String name : side.leaders().keySet())
+                entries.add(new CastScreen.Entry(name, name, who(viewer, cast.get(name)),
+                    () -> view.screen = () -> pickScreen(viewer, view, id, name)));
+            entries.add(new CastScreen.Entry(null, "Không chơi ai", "",
+                () -> side.leaders().keySet().forEach(cast::remove)));
+            groups.add(new CastScreen.Group(side.name(), entries));
+        }
+        String goal = s.defend() ? s.sides()[s.defender()].name() + " cầm cự " + s.time() + " giây là thắng"
+            : "Diệt sạch phe địch trong " + s.time() + " giây";
+        List<CastScreen.Option> options = List.of(
+            new CastScreen.Option(cast.isEmpty() ? "▶ Bắt đầu (đứng xem)" : "▶ Bắt đầu (" + cast.size() + " người chơi)",
+                goal, true, () -> startCast(viewer, id, cast)),
+            new CastScreen.Option(battle == null ? "Chưa có trận nào" : "■ Dừng trận đang chạy", "", false,
+                () -> stop(viewer)));
+        return new CastScreen("Nhân vật · " + s.name(), "Bấm vào nhân vật để chọn ai chơi. Còn lại là bot.",
+            groups, options, () -> view.screen = null);
+    }
+
+    /** "Ai chơi nhân vật này?" */
+    private CastScreen pickScreen(Player viewer, ServerPanel.View view, String id, String character) {
+        Map<String, UUID> cast = cast(viewer, id);
+        Runnable back = () -> {
+            view.find = "";
+            view.screen = () -> castScreen(viewer, view, id);
+        };
+        List<CastScreen.Entry> entries = new ArrayList<>();
+        entries.add(new CastScreen.Entry(null, "Bot", cast.containsKey(character) ? "" : "đang chọn", () -> {
+            cast.remove(character);
+            back.run();
+        }));
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            if (FakeBot.is(other) || (VexMenu.available() && VexBridge.bot(other.getName()) != null)) continue;
+            UUID playerId = other.getUniqueId();
+            entries.add(new CastScreen.Entry(other.getName(), other.getName(),
+                playerId.equals(cast.get(character)) ? "đang chọn" : "", () -> {
+                    cast.values().removeIf(playerId::equals); // mỗi người chỉ đóng một nhân vật
+                    cast.put(character, playerId);
+                    back.run();
+                }));
+        }
+        return new CastScreen("Ai chơi " + character + "?", "Đồ của người được chọn được cất rồi trả lại sau trận.",
+            List.of(new CastScreen.Group("Người chơi đang online", entries)), List.of(), back);
     }
 
     /** /kz sim &lt;trận&gt; [a|b|xem] | stop | reload */
@@ -249,6 +321,16 @@ final class Simulator implements Listener {
 
     boolean start(CommandSender owner, Player player, String id, int playerSide) {
         Scenario s = scenarios.get(id);
+        Map<String, UUID> cast = new LinkedHashMap<>();
+        if (s != null && player != null && playerSide >= 0)
+            s.sides()[playerSide].leaders().keySet().stream().findFirst()
+                .ifPresent(name -> cast.put(name, player.getUniqueId()));
+        return startCast(owner, id, cast);
+    }
+
+    /** cast: nhân vật -> người chơi; nhân vật không có trong đó do bot đóng. */
+    boolean startCast(CommandSender owner, String id, Map<String, UUID> cast) {
+        Scenario s = scenarios.get(id);
         if (s == null || !VexMenu.available()) {
             owner.sendMessage(text(s == null ? "Không có trận " + id : "Trận mô phỏng cần cài VexBot", NamedTextColor.RED));
             return false;
@@ -257,69 +339,106 @@ final class Simulator implements Listener {
             owner.sendMessage(text("Đang có trận khác, dùng /kz sim stop trước", NamedTextColor.RED));
             return false;
         }
-        if (player != null && (player.isDead() || saveFile(player.getUniqueId()).exists())) {
-            owner.sendMessage(text("Chưa vào trận được: hãy hồi sinh hoặc vào lại server để nhận đồ cũ", NamedTextColor.RED));
-            return false;
+        Map<String, Player> roles = new LinkedHashMap<>();
+        for (var role : cast.entrySet()) {
+            Player player = Bukkit.getPlayer(role.getValue());
+            if (player == null) continue;
+            if (player.isDead() || saveFile(player.getUniqueId()).exists()) {
+                owner.sendMessage(text("Chưa bắt đầu được: " + player.getName()
+                    + " cần hồi sinh hoặc vào lại server để nhận đồ cũ", NamedTextColor.RED));
+                return false;
+            }
+            roles.put(role.getKey(), player);
         }
         Battle b = new Battle();
         b.scenario = s;
         b.owner = owner;
         b.size = size;
         b.level = level;
+        for (var role : roles.entrySet()) {
+            int side = s.sides()[0].leaders().containsKey(role.getKey()) ? 0 : 1;
+            b.players.put(role.getValue().getUniqueId(), new Member(role.getKey(), side));
+        }
         Location origin = owner instanceof Player o ? o.getLocation() : Bukkit.getWorlds().get(0).getSpawnLocation();
         b.world = origin.getWorld();
         var facing = origin.getDirection().setY(0);
         if (facing.lengthSquared() < 0.01) facing.setX(0).setZ(1);
         facing.normalize();
-        int near = playerSide < 0 ? 0 : playerSide;
-        // đứng xem thì hai phe nằm phía trước, cách người xem một đoạn
-        Location first = origin.clone().add(facing.clone().multiply(player == null ? 6 : 0));
+        Member self = owner instanceof Player o ? b.players.get(o.getUniqueId()) : null;
+        int near = self == null ? 0 : self.side;
+        // người bày trận đứng xem thì hai phe nằm phía trước, cách một đoạn
+        Location first = origin.clone().add(facing.clone().multiply(self == null ? 6 : 0));
         b.base[near] = first;
         b.base[1 - near] = first.clone().add(facing.clone().multiply(SPAWN_DISTANCE));
         b.base[near].setDirection(facing);
         b.base[1 - near].setDirection(facing.clone().multiply(-1));
 
-        if (player != null) {
-            if (!save(player)) {
-                owner.sendMessage(text("Không ghi được đồ của bạn ra file nên không bắt đầu trận", NamedTextColor.RED));
-                return false;
-            }
-            b.player = player.getUniqueId();
-            b.playerName = player.getName();
-            b.playerSide = playerSide;
+        for (Player player : roles.values()) {
+            if (save(player)) continue;
+            owner.sendMessage(text("Không ghi được đồ của " + player.getName() + " ra file nên không bắt đầu trận",
+                NamedTextColor.RED));
+            roles.values().forEach(saved -> saveFile(saved.getUniqueId()).delete()); // chưa đổi gì của ai
+            return false;
         }
         battle = b;
 
         for (String team : TEAMS) run(b, "teamcreate " + team);
-        if (player != null) {
+        int[] placed = new int[2];
+        for (var role : roles.entrySet()) {
+            Player player = role.getValue();
+            Member member = b.players.get(player.getUniqueId());
             String old = VexBridge.teamOf(player.getName());
             if (old != null) VexBridge.removePlayer(old, player.getName());
-            VexBridge.addPlayer(TEAMS[playerSide], player.getName());
+            VexBridge.addPlayer(TEAMS[member.side], player.getName());
             player.getActivePotionEffects().forEach(effect -> player.removePotionEffect(effect.getType()));
             player.setGameMode(GameMode.SURVIVAL);
             wear(player, "player");
             player.setFoodLevel(20);
             player.setSaturation(20f);
+            int place = placed[member.side]++;
+            if (player != owner) player.teleport(spot(b, member.side, place, -2));
         }
         for (int i = 0; i < 2; i++) {
             Side side = s.sides()[i];
-            List<Map.Entry<String, String>> leaders = new ArrayList<>(side.leaders().entrySet());
-            // thủ lĩnh đầu tiên của phe người chơi chính là người chơi
-            if (i == b.playerSide && !leaders.isEmpty()) leaders.remove(0);
-            int number = 0;
-            for (var leader : leaders) spawn(b, i, leader.getKey(), leader.getValue(), number++, 0);
+            int number = placed[i];
+            for (var leader : side.leaders().entrySet())
+                if (!roles.containsKey(leader.getKey())) spawn(b, i, leader.getKey(), leader.getValue(), number++, 0);
             int soldiers = scaled(b, side.soldiers());
             for (int n = 0; n < soldiers; n++) spawnSoldier(b, i, number++, 0);
             b.waves.add(new ArrayList<>(side.waves()));
         }
         b.bar = BossBar.bossBar(text(s.name()), 1f, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
-        if (owner instanceof Player o) {
-            o.showBossBar(b.bar);
-            o.showTitle(Title.title(text(s.name(), NamedTextColor.GOLD),
-                text(b.playerSide < 0 ? "Bạn đang đứng xem" : "Bạn chơi " + s.sides()[b.playerSide].name())));
+        for (Player viewer : audience(b)) {
+            Member member = b.players.get(viewer.getUniqueId());
+            viewer.showBossBar(b.bar);
+            viewer.showTitle(Title.title(text(s.name(), NamedTextColor.GOLD), text(member == null ? "Bạn đang đứng xem"
+                : "Bạn là " + member.character + " · " + s.sides()[member.side].name())));
         }
         b.task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20L, 20L);
         return true;
+    }
+
+    /** Người bày trận và những người đang chơi. */
+    private static Set<Player> audience(Battle b) {
+        Set<Player> list = new LinkedHashSet<>();
+        if (b.owner instanceof Player o) list.add(o);
+        for (UUID id : b.players.keySet()) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) list.add(player);
+        }
+        return list;
+    }
+
+    /** Xếp hàng 5 người, hàng sau lùi ra xa phe địch. */
+    private static Location spot(Battle b, int side, int place, int back) {
+        Location base = b.base[side];
+        var forward = base.getDirection().setY(0).normalize();
+        var sideways = new org.bukkit.util.Vector(-forward.getZ(), 0, forward.getX());
+        Location at = base.clone()
+            .add(sideways.multiply((place % 5 - 2) * 2))
+            .subtract(forward.multiply(2 + back + (place / 5) * 2));
+        int y = safeY(b.world, at.getBlockX(), at.getBlockY(), at.getBlockZ());
+        return new Location(b.world, at.getBlockX() + 0.5, y, at.getBlockZ() + 0.5, base.getYaw(), 0);
     }
 
     private static int scaled(Battle b, int soldiers) {
@@ -330,19 +449,12 @@ final class Simulator implements Listener {
         spawn(b, side, (side == 0 ? "Linh_A" : "Linh_B") + (++b.soldierNumber), "soldier", place, back);
     }
 
-    /** Xếp hàng 5 người, hàng sau lùi ra xa phe địch. */
     private void spawn(Battle b, int side, String name, String kit, int place, int back) {
         if (b.fighters.values().stream().filter(f -> !f.dead).count() >= MAX_BOTS) return;
         VexBridge.despawn(name);
-        Location base = b.base[side];
-        var forward = base.getDirection().setY(0).normalize();
-        var sideways = new org.bukkit.util.Vector(-forward.getZ(), 0, forward.getX());
-        Location at = base.clone()
-            .add(sideways.multiply((place % 5 - 2) * 2))
-            .subtract(forward.multiply(2 + back + (place / 5) * 2));
-        int y = safeY(b.world, at.getBlockX(), at.getBlockY(), at.getBlockZ());
+        Location at = spot(b, side, place, back);
         b.fighters.put(name, new Fighter(side, kit, b.ticks));
-        run(b, String.format(Locale.US, "spawn %s %.1f %d %.1f", name, at.getBlockX() + 0.5, y, at.getBlockZ() + 0.5));
+        run(b, String.format(Locale.US, "spawn %s %.1f %d %.1f", name, at.getX(), at.getBlockY(), at.getZ()));
     }
 
     private static int safeY(World world, int x, int y, int z) {
@@ -421,7 +533,7 @@ final class Simulator implements Listener {
 
     private int alive(Battle b, int side) {
         int count = (int) b.fighters.values().stream().filter(f -> f.side == side && !f.dead).count();
-        if (b.playerSide == side && !b.playerDown) count++;
+        count += (int) b.players.values().stream().filter(m -> m.side == side && !m.down).count();
         return count;
     }
 
@@ -433,22 +545,32 @@ final class Simulator implements Listener {
             + "  ·  " + String.format("%02d:%02d", left / 60, left % 60)));
         b.bar.progress(Math.max(0f, Math.min(1f, left / (float) s.time())));
         boolean aOut = a == 0 && b.waves.get(0).isEmpty(), bOut = c == 0 && b.waves.get(1).isEmpty();
-        if (b.playerDown) end(b, 1 - b.playerSide, "Bạn đã gục");
-        else if (aOut || bOut) end(b, aOut && bOut ? -1 : aOut ? 1 : 0, "Một phe đã bị diệt");
+        if (!b.players.isEmpty() && b.players.values().stream().allMatch(m -> m.down)) {
+            Set<Integer> sides = new HashSet<>();
+            b.players.values().forEach(m -> sides.add(m.side));
+            int winner = sides.size() == 1 ? 1 - sides.iterator().next() : a == c ? -1 : a > c ? 0 : 1;
+            end(b, winner, b.players.size() == 1 ? "Bạn đã gục" : "Người chơi đã gục hết");
+        } else if (aOut || bOut) end(b, aOut && bOut ? -1 : aOut ? 1 : 0, "Một phe đã bị diệt");
         else if (left == 0) end(b, s.defend() ? s.defender() : a == c ? -1 : a > c ? 0 : 1, "Hết giờ");
     }
 
     private void end(Battle b, int winner, String reason) {
         b.over = true;
-        String result = winner < 0 ? "Hoà" : b.playerSide < 0 ? b.scenario.sides()[winner].name() + " thắng"
-            : winner == b.playerSide ? "Chiến thắng!" : "Thất bại";
-        announce(b, result + " · " + reason, winner == b.playerSide ? NamedTextColor.GREEN : NamedTextColor.GOLD);
-        if (b.owner instanceof Player o) o.showTitle(Title.title(text(result, NamedTextColor.GOLD), text(reason)));
+        String neutral = winner < 0 ? "Hoà" : b.scenario.sides()[winner].name() + " thắng";
+        for (Player viewer : audience(b)) {
+            Member member = b.players.get(viewer.getUniqueId());
+            String result = member == null || winner < 0 ? neutral : member.side == winner ? "Chiến thắng!" : "Thất bại";
+            viewer.showTitle(Title.title(text(result, NamedTextColor.GOLD), text(reason)));
+            viewer.sendMessage(text("[Trận] " + result + " · " + reason, NamedTextColor.GOLD));
+        }
+        if (!(b.owner instanceof Player)) announce(b, neutral + " · " + reason, NamedTextColor.GOLD);
         Bukkit.getScheduler().runTaskLater(plugin, () -> { if (battle == b) finish(false); }, 100L);
     }
 
     private void announce(Battle b, String message, NamedTextColor color) {
-        b.owner.sendMessage(text("[Trận] " + message, color));
+        Set<Player> viewers = audience(b);
+        viewers.forEach(viewer -> viewer.sendMessage(text("[Trận] " + message, color)));
+        if (!(b.owner instanceof Player)) b.owner.sendMessage(text("[Trận] " + message, color));
     }
 
     private void fallen(Battle b, String name, Fighter f) {
@@ -472,11 +594,13 @@ final class Simulator implements Listener {
         if (b == null) return;
         last = status();
         if (b.task != null) b.task.cancel();
-        if (b.owner instanceof Player o) o.hideBossBar(b.bar);
+        audience(b).forEach(viewer -> viewer.hideBossBar(b.bar));
         for (String name : b.fighters.keySet()) VexBridge.despawn(name);
-        Player p = b.player == null ? null : Bukkit.getPlayer(b.player);
-        // còn chết thì trả đồ khi hồi sinh
-        if (p != null && !p.isDead()) restore(p);
+        for (var entry : b.players.entrySet()) {
+            Player p = Bukkit.getPlayer(entry.getKey());
+            // còn chết thì trả đồ khi hồi sinh
+            if (!entry.getValue().restored && p != null && !p.isDead()) restore(p);
+        }
         for (String team : TEAMS) {
             if (shuttingDown) VexBridge.deleteTeam(team);
             else run(b, "teamdelete " + team + " confirm");
@@ -558,13 +682,19 @@ final class Simulator implements Listener {
             if (old != null) VexBridge.addPlayer(old, p.getName());
         }
         if (!file.delete()) plugin.getLogger().warning("Không xoá được " + file);
+        Member member = battle == null ? null : battle.players.get(p.getUniqueId());
+        if (member != null) {
+            member.restored = true;
+            member.down = true;
+        }
         restoring.remove(p.getUniqueId());
     }
 
     // ------------------------------------------------------------------ sự kiện
 
     private boolean fighting(Player p) {
-        return battle != null && p.getUniqueId().equals(battle.player);
+        Member member = battle == null ? null : battle.players.get(p.getUniqueId());
+        return member != null && !member.restored;
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -573,13 +703,13 @@ final class Simulator implements Listener {
         if (b == null) return;
         Player p = e.getPlayer();
         Fighter f = b.fighters.get(p.getName());
-        if (f == null && !p.getUniqueId().equals(b.player)) return;
+        if (f == null && !fighting(p)) return;
         e.getDrops().clear();
         e.setDroppedExp(0);
         e.setKeepInventory(true);
         e.setKeepLevel(true);
         if (f != null && f.joined) fallen(b, p.getName(), f);
-        if (p.getUniqueId().equals(b.player)) b.playerDown = true;
+        if (fighting(p)) b.players.get(p.getUniqueId()).down = true;
     }
 
     @EventHandler
@@ -587,7 +717,7 @@ final class Simulator implements Listener {
         Player p = e.getPlayer();
         if (!saveFile(p.getUniqueId()).exists()) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (fighting(p) && !battle.over && !battle.playerDown) return;
+            if (fighting(p) && !battle.over && !battle.players.get(p.getUniqueId()).down) return;
             if (p.isOnline()) restore(p);
         });
     }
@@ -604,8 +734,14 @@ final class Simulator implements Listener {
     @EventHandler(priority = EventPriority.MONITOR) // sau combat log, để không làm rơi đồ thật
     public void onQuit(PlayerQuitEvent e) {
         Player p = e.getPlayer();
-        boolean owner = battle != null && p.equals(battle.owner);
-        if (fighting(p) || owner) finish(false);
+        if (battle == null) return;
+        if (p.equals(battle.owner)) finish(false);
+        else if (fighting(p)) {
+            Member member = battle.players.get(p.getUniqueId());
+            if (!p.isDead()) restore(p);
+            member.down = true;
+            member.restored = true; // nếu đang chết thì nhận đồ khi vào lại
+        }
     }
 
     @EventHandler(ignoreCancelled = true)
