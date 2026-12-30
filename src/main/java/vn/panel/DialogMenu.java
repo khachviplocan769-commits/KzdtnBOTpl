@@ -29,7 +29,7 @@ import java.util.function.Consumer;
  * Có resource pack thì dùng panel dạng ảnh ({@link PanelLayout}); không thì lưới nút 5 cột.
  */
 final class DialogMenu {
-    private static final int SIDE = 96, MAIN = 236, SMALL = 20, TOGGLE = 46;
+    private static final int SIDE = 112, MAIN = 236, SMALL = 20, TOGGLE = 46;
     private static final int LINES = 7;
     private static final String[] FILTERS = {"Tất cả", "Đang bật", "Đang tắt", "Yêu thích"};
 
@@ -38,7 +38,6 @@ final class DialogMenu {
         ServerPanel.Cat.HOME, ServerPanel.Cat.COMBAT, ServerPanel.Cat.ITEMS, ServerPanel.Cat.WORLD,
         ServerPanel.Cat.PLAYERS, ServerPanel.Cat.STAFF, ServerPanel.Cat.PLUGINS,
         ServerPanel.Cat.BOTS, ServerPanel.Cat.SIMULATOR, ServerPanel.Cat.ORBITALS,
-        ServerPanel.Cat.HORNS,
         ServerPanel.Cat.STRUCTURES
     };
 
@@ -176,8 +175,10 @@ final class DialogMenu {
 
         // Hàng đầu: logo, tiêu đề, quay lại, đóng.
         String heading = !view.pick.isEmpty() ? "Chọn người chơi" : !view.search.isEmpty() ? "Tìm: " + view.search : view.cat.title;
-        grid.add(button(icon("items", "item/nether_star").append(plain(" KzdtnBOTpl", accent).decorate(TextDecoration.BOLD)),
-            "Về trang chủ", SIDE, player, view, v -> go(view, ServerPanel.Cat.HOME)));
+        Component logo = Component.empty().append(icon("items", "item/nether_star"))
+            .append(plain(" KzdtnBOTpl", accent).decorate(TextDecoration.BOLD));
+        grid.add(button(Align.row(SIDE, logo, Component.empty()), "Về trang chủ", SIDE, player, view,
+            v -> go(view, ServerPanel.Cat.HOME)));
         grid.add(label(plain(heading, NamedTextColor.WHITE).decorate(TextDecoration.BOLD), subtitle(view, rows), MAIN));
         grid.add(button(plain("⌕", accent), "Tìm theo chữ trong ô phía trên", SMALL, player, view, v -> search(view, v)));
         grid.add(button(plain("↩", accent), "Quay lại trang chủ", SMALL, player, view, v -> go(view, ServerPanel.Cat.HOME)));
@@ -222,21 +223,23 @@ final class DialogMenu {
     /** Ba cột: thanh bên, rồi hai cột nhân vật. */
     private Dialog cast(Player player, ServerPanel.View view, CastScreen screen) {
         TextColor accent = accent();
-        int width = 180;
+        int width = 170;
         List<ActionButton> cells = new ArrayList<>();
         for (CastScreen.Group group : screen.groups()) {
             List<CastScreen.Entry> found = group.entries().stream()
                 .filter(e -> e.label().toLowerCase(Locale.ROOT).contains(view.find)).toList();
             if (found.isEmpty()) continue;
             if (cells.size() % 2 != 0) cells.add(label(Component.empty(), null, width));
-            cells.add(label(plain(group.name(), NamedTextColor.GRAY), null, width));
+            cells.add(label(Align.row(width, plain(group.name(), NamedTextColor.GRAY), Component.empty()), null, width));
             cells.add(label(Component.empty(), null, width));
             for (CastScreen.Entry entry : found) {
-                Component text = entry.head() == null ? plain("◆", NamedTextColor.GREEN)
-                    : Sprites.head(entry.head()).color(NamedTextColor.WHITE);
-                text = text.append(plain(" " + entry.label(), NamedTextColor.WHITE));
-                if (!entry.note().isEmpty()) text = text.append(plain("  " + shorten(entry.note(), 14), accent));
-                cells.add(button(text.append(plain(" ›", NamedTextColor.GRAY)), entry.label(), width, player, view,
+                Component left = Component.empty()
+                    .append(entry.head() == null ? icon("items", "item/emerald")
+                        : Sprites.head(entry.head()).color(NamedTextColor.WHITE))
+                    .append(plain(" " + entry.label(), NamedTextColor.WHITE));
+                Component right = plain(shorten(entry.note(), Math.max(6, Math.min(12, 22 - entry.label().length()))), accent)
+                    .append(plain(entry.head() == null ? "" : "  ›", NamedTextColor.GRAY));
+                cells.add(button(Align.row(width, left, right), entry.label(), width, player, view,
                     v -> entry.click().run()));
             }
         }
@@ -252,14 +255,13 @@ final class DialogMenu {
         if (cells.size() % 2 != 0) cells.add(label(Component.empty(), null, width));
 
         List<ActionButton> grid = new ArrayList<>();
-        grid.add(button(icon("items", "item/nether_star").append(plain(" KzdtnBOTpl", accent).decorate(TextDecoration.BOLD)),
-            "Về trang chủ", SIDE, player, view, v -> go(view, ServerPanel.Cat.HOME)));
-        grid.add(label(plain(screen.title(), NamedTextColor.WHITE).decorate(TextDecoration.BOLD), screen.hint(), width));
-        grid.add(button(plain("↩ Quay lại", accent), "Quay lại", width, player, view, v -> screen.back().run()));
-        grid.add(label(Component.empty(), null, SIDE));
+        Component logo = Component.empty().append(icon("items", "item/nether_star"))
+            .append(plain(" KzdtnBOTpl", accent).decorate(TextDecoration.BOLD));
+        grid.add(button(Align.row(SIDE, logo, Component.empty()), "Về trang chủ", SIDE, player, view,
+            v -> go(view, ServerPanel.Cat.HOME)));
         grid.add(button(plain("⌕ Tìm tên", accent), "Lọc theo chữ trong ô phía trên", width, player, view,
             v -> view.find = v.trim().toLowerCase(Locale.ROOT)));
-        grid.add(closeButton(player));
+        grid.add(button(plain("↩ Quay lại", accent), "Quay lại", width, player, view, v -> screen.back().run()));
         int lines = Math.max(cells.size() / 2, NAV.length);
         for (int line = 0; line < lines; line++) {
             grid.add(navButton(player, view, line));
@@ -268,6 +270,10 @@ final class DialogMenu {
                 grid.add(index < cells.size() ? cells.get(index) : label(Component.empty(), null, width));
             }
         }
+        // nút ✕ nằm cuối bảng
+        grid.add(label(Component.empty(), null, SIDE));
+        grid.add(label(Component.empty(), null, width));
+        grid.add(closeButton(player));
         DialogInput searchBox = DialogInput.text("q", plain("Tìm tên", NamedTextColor.GRAY))
             .width(260).labelVisible(false).initial(view.find).maxLength(16).build();
         return Dialog.create(factory -> factory.empty()
@@ -286,8 +292,9 @@ final class DialogMenu {
         long features = rows.stream().filter(r -> r.feature() != null).count();
         long active = rows.stream().filter(r -> r.feature() != null && plugin.on(r.feature())).count();
         if (view.cat == ServerPanel.Cat.HOME && view.search.isEmpty() && view.filter == 0) {
-            long all = Arrays.stream(ServerPanel.Feature.values()).filter(plugin::on).count();
-            return all + "/" + ServerPanel.Feature.values().length + " chức năng đang bật";
+            long all = Arrays.stream(ServerPanel.Feature.values()).filter(f -> !f.hidden() && plugin.on(f)).count();
+            long total = Arrays.stream(ServerPanel.Feature.values()).filter(f -> !f.hidden()).count();
+            return all + "/" + total + " chức năng đang bật";
         }
         return features + " chức năng, " + active + " đang bật";
     }
@@ -296,21 +303,26 @@ final class DialogMenu {
         if (index >= NAV.length) return label(Component.empty(), null, SIDE);
         ServerPanel.Cat cat = NAV[index];
         boolean selected = cat == view.cat && view.search.isEmpty();
-        long count = Arrays.stream(ServerPanel.Feature.values()).filter(f -> f.cat == cat).count();
-        Component text = categoryIcon(cat)
+        long count = cat == ServerPanel.Cat.SIMULATOR ? plugin.simulator().scenarioIds().size()
+            : Arrays.stream(ServerPanel.Feature.values()).filter(f -> f.cat == cat).count();
+        // mục không được chọn chừa một khoảng rộng bằng vạch đánh dấu để các biểu tượng thẳng hàng
+        Component mark = selected ? plain("▌", accent()) : plain(" ", accent()).decorate(TextDecoration.BOLD);
+        Component left = Component.empty().append(mark).append(categoryIcon(cat))
             .append(plain(" " + cat.title, selected ? accent() : NamedTextColor.WHITE));
-        if (selected) text = plain("▌", accent()).append(text);
-        if (count > 0) text = text.append(plain(" " + count, NamedTextColor.DARK_GRAY));
-        return button(text, "Mở mục " + cat.title, SIDE, player, view, v -> go(view, cat));
+        Component right = count > 0 ? plain(Long.toString(count), NamedTextColor.DARK_GRAY) : Component.empty();
+        return button(Align.row(SIDE, left, right), "Mở mục " + cat.title, SIDE, player, view, v -> go(view, cat));
     }
 
     private void addRow(List<ActionButton> grid, Player player, ServerPanel.View view,
                         ServerPanel.Row row, Set<String> favorites) {
         ServerPanel.Feature feature = row.feature();
         String name = PlainTextComponentSerializer.plainText().serialize(row.name());
-        Component main = (feature == null ? icon("items", "item/paper") : icon(feature.icon))
+        Component label = Component.empty()
+            .append(feature == null ? icon("items", "item/paper") : icon(feature.icon))
             .append(plain(" " + name, NamedTextColor.WHITE))
-            .append(plain("  " + shorten(row.info(), Math.max(0, 34 - name.length())), NamedTextColor.DARK_GRAY));
+            .append(plain("  " + shorten(row.info(), Math.max(0, 32 - name.length())), NamedTextColor.DARK_GRAY));
+        Component arrow = feature == null && row.state() == null ? plain("›", NamedTextColor.GRAY) : Component.empty();
+        Component main = Align.row(MAIN, label, arrow);
 
         if (feature == null && row.state() != null) {
             boolean active = row.state();
@@ -398,7 +410,9 @@ final class DialogMenu {
     }
 
     private ActionButton label(Component text, String tooltip, int width) {
-        return ActionButton.create(text, tooltip == null ? null : plain(tooltip, NamedTextColor.GRAY), width, null);
+        // ô trống chỉ để giữ chỗ trong lưới: thu còn 1px cho khỏi hiện thành hộp xám
+        int shown = text.equals(Component.empty()) ? 1 : width;
+        return ActionButton.create(text, tooltip == null ? null : plain(tooltip, NamedTextColor.GRAY), shown, null);
     }
 
     private ActionButton closeButton(Player player) {

@@ -21,6 +21,8 @@ Cài thêm [VexBot](https://modrinth.com/plugin/vexbot) thì tab **Bots** trong 
 Quân gọi bằng cần cổng, Soul Keepers, Portal Army, Nether Horn, Null Rod, null totem và vương quốc tự vào team của bạn (chưa có team thì plugin tạo `doi_<tên bạn>`), nên không đánh bạn.
 Portal Army (`/kz portalrod`), Soul Keepers (`/orbital soulkeepers`), null totem (`/kz nulltotem`) và `/kz kingdom <tên> [kit]` cũng dùng VexBot khi có cài. Tù và (goat horn, kèn tập hợp, Nether Horn, Null Rod) cũng điều khiển bot VexBot.
 
+Panel không còn mục Horns. Tù và và lệnh `/horn` vẫn dùng được (`/horn settings` để chỉnh quân Nether).
+
 ## Trận mô phỏng (cần VexBot)
 
 Mở `/panel` > **Trận mô phỏng**, hoặc gõ `/kz sim <tap_kich|thu_thanh|dai_chien|san_trum> [a|b|xem]`, dừng bằng `/kz sim stop`.

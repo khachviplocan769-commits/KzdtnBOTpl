@@ -549,7 +549,6 @@ final class SmpModule implements Listener {
         }
         if (id.startsWith("trim_sword_")) { activateTrim(p); return; }
         if ("formation_horn".equals(id)) {
-            if (!plugin.on(ServerPanel.Feature.HORN)) { p.sendMessage(Component.text("Horn hiện đang tắt trong Panel > Horns.", NamedTextColor.RED)); return; }
             if (bots.useGoatHornForFormation()) {
                 p.sendActionBar(Component.text("Panel đang chọn Goat Horn làm kèn tập hợp.", NamedTextColor.YELLOW));
             } else bots.gatherTeam(p);

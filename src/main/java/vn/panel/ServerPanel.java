@@ -174,6 +174,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         TRIM(Cat.PLUGINS, Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE, "Trim SMP", "Rèn kiếm bằng khuôn giáp; mỗi khuôn có kỹ năng riêng", "giây hồi chiêu", 15, 30, 45, 60, 90),
         LEVEL(Cat.PLUGINS, Material.EXPERIENCE_BOTTLE, "Level SMP", "Cấp độ quyết định máu; chết mất cấp, người hạ gục nhận cấp", "cấp khởi đầu", 5, 10, 15, 20);
         final Cat cat; final Material icon; final String title, info, unit; final int[] values;
+        /** Không hiện trong panel nữa (vẫn còn lệnh và vật phẩm). */
+        boolean hidden() { return this == HORN; }
+
         Feature(Cat c, Material i, String t, String d) { this(c, i, t, d, null); }
         Feature(Cat c, Material i, String t, String d, String u, int... v) {
             cat = c; icon = i; title = t; info = d; unit = u; values = v;
@@ -381,9 +384,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     boolean on(Feature f) {
         String path = "features." + f.name() + ".on";
+        // Horn không còn công tắc trong panel nên luôn dùng được.
+        if (f == Feature.HORN) return true;
         if (getConfig().contains(path)) return getConfig().getBoolean(path);
         // Config cũ dùng chung UNSTABLE; chỉ dùng làm giá trị di trú khi chưa có setting riêng.
-        if (f == Feature.HORN || f == Feature.ORBITAL) return getConfig().getBoolean("features.UNSTABLE.on", false);
+        if (f == Feature.ORBITAL) return getConfig().getBoolean("features.UNSTABLE.on", false);
         return false;
     }
 
@@ -696,7 +701,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 sender.sendMessage("§aĐã cấp Horn cho " + given + " người chơi.");
             }
             case "summon" -> {
-                if (!on(Feature.HORN)) { sender.sendMessage("§cHorn đang tắt trong /panel > Horns."); return true; }
+                if (!on(Feature.HORN)) { sender.sendMessage("§cHorn đang tắt."); return true; }
                 if (!(sender instanceof Player player)) { sender.sendMessage("§cLệnh này chỉ dùng trong game."); return true; }
                 if (args.length != 2) return false;
                 int type = switch (args[1].toLowerCase(Locale.ROOT)) {
@@ -823,7 +828,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private static final List<Feature> SMP_MODES = List.of(
-        Feature.ORBITAL, Feature.HORN, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
+        Feature.ORBITAL, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
         Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH, Feature.TRIM, Feature.LEVEL
     );
 
@@ -851,7 +856,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             for (Feature f : Feature.values()) {
                 if (!v.search.isEmpty() && !(f.title + " " + f.info + " " + f.cat.title).toLowerCase(Locale.ROOT).contains(v.search)) continue;
                 if (v.filter == 1 && !on(f) || v.filter == 2 && on(f)) continue;
-                if (v.filter == 3 && !fav.contains(f.name())) continue;
+                if (v.filter == 3 && !fav.contains(f.name()) || f.hidden()) continue;
                 list.add(toggleRow(f));
             }
             return list;
@@ -860,7 +865,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(row("Tổng quan máy chủ", "TPS " + String.format(Locale.US, "%.1f", Math.min(20.0, getServer().getTPS()[0]))
                 + " · " + getServer().getOnlinePlayers().size() + " người chơi trực tuyến",
                 () -> p.sendMessage(text("KzdtnBOTpl · " + getServer().getOnlinePlayers().size() + " người chơi online", ACCENT))));
-            for (Feature f : Feature.values()) if (fav.contains(f.name())) list.add(toggleRow(f));
+            for (Feature f : Feature.values()) if (fav.contains(f.name()) && !f.hidden()) list.add(toggleRow(f));
             list.add(row("Tra cứu người chơi", "Máu, đội, hạng, sức mạnh, tim", () -> v.pick = "look"));
             list.add(row("Tải lại cấu hình", "Đọc lại config.yml", () -> {
                 reloadConfig();
@@ -907,20 +912,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(orbitalRow(p, "Pearl Puller", Material.ENDER_EYE, "cannon_pearl", "Kéo mọi người trong chunk về chỗ bạn."));
             return list;
         }
-        if (v.cat == Cat.HORNS) {
-            list.add(toggleRow(Feature.HORN));
-            list.add(orbitalRow(p, "Nether Army Horn", Material.GOAT_HORN, "nether_horn", "Triệu hồi quân Nether qua cổng."));
-            for (String key : List.of("army-per-wave","waves","max-army","wave-delay-ticks","ghast-rider-percent","portal-height","spawn-spread","mini-portals","portal-particles","portal-sounds"))
-                list.add(row("Horn · " + key + ": " + bots.hornSetting(key), "Nhấn để chuyển sang giá trị kế tiếp.",
-                    () -> p.sendMessage(text(key + ": " + bots.cycleHornSetting(key), ACCENT))));
-            list.add(orbitalRow(p, "Formation Horn", Material.GOAT_HORN, "formation_horn", "Tập hợp bot theo đội hình."));
-            list.add(row("Horn · Kit Nether: " + bots.netherKitSetting(p), "Chọn kit cho quân Nether.",
-                () -> p.sendMessage(text("Kit Nether: " + bots.cycleNetherKit(p), ACCENT))));
-            for (String key : List.of("shape","radius","spacing","horn"))
-                list.add(row("Formation · " + key + ": " + bots.formationSetting(key), "Nhấn để chuyển cấu hình.",
-                    () -> p.sendMessage(text(key + ": " + bots.cycleFormationSetting(key), ACCENT))));
-            return list;
-        }
         if (v.cat == Cat.SIMULATOR) {
             for (var e : simulator.entries(p, v)) list.add(row(e.label(), e.info(), e.click()));
             return list;
@@ -958,7 +949,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
                 list.add(row("Chưa có file công trình", "Chép .nbt / .schem vào plugins/KzdtnBOTpl/structures", () -> { }));
             return list;
         }
-        for (Feature f : Feature.values()) if (f.cat == v.cat) list.add(toggleRow(f));
+        for (Feature f : Feature.values()) if (f.cat == v.cat && !f.hidden()) list.add(toggleRow(f));
         return list;
     }
 
@@ -966,7 +957,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
             () -> {
                 Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL
-                    : (itemId.startsWith("nether_horn") || itemId.equals("formation_horn")) ? Feature.HORN
                     : Feature.CUSTOM_ITEMS;
                 if (!on(requiredFeature)) {
                     player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước.", NamedTextColor.RED));
