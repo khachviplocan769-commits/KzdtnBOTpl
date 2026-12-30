@@ -261,7 +261,7 @@ final class DialogMenu {
             v -> go(view, ServerPanel.Cat.HOME)));
         grid.add(button(plain("⌕ Tìm tên", accent), "Lọc theo chữ trong ô phía trên", width, player, view,
             v -> view.find = v.trim().toLowerCase(Locale.ROOT)));
-        grid.add(button(plain("↩ Quay lại", accent), "Quay lại", width, player, view, v -> screen.back().run()));
+        grid.add(closeButton(player));
         int lines = Math.max(cells.size() / 2, NAV.length);
         for (int line = 0; line < lines; line++) {
             grid.add(navButton(player, view, line));
@@ -270,10 +270,10 @@ final class DialogMenu {
                 grid.add(index < cells.size() ? cells.get(index) : label(Component.empty(), null, width));
             }
         }
-        // nút ✕ nằm cuối bảng
+        // ✕ ở góc trên như ảnh, nên nút quay lại xuống cuối bảng
         grid.add(label(Component.empty(), null, SIDE));
+        grid.add(button(plain("↩ Quay lại", accent), "Quay lại", width, player, view, v -> screen.back().run()));
         grid.add(label(Component.empty(), null, width));
-        grid.add(closeButton(player));
         DialogInput searchBox = DialogInput.text("q", plain("Tìm tên", NamedTextColor.GRAY))
             .width(260).labelVisible(false).initial(view.find).maxLength(16).build();
         return Dialog.create(factory -> factory.empty()
