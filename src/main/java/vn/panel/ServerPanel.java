@@ -66,6 +66,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
         BOTS("Bots", "item/player_head"),
         SIMULATOR("Trận mô phỏng", "item/iron_sword"),
+        CHARACTERS("Nhân vật", "item/armor_stand"),
         STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
@@ -188,6 +189,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         int page, filter, tabPage;
         java.util.function.Supplier<CastScreen> screen; // khác null: đang ở màn hình chọn nhân vật
         String find = "";
+        String scenario = ""; // trận đang xem ở mục Nhân vật
         String search = "", pick = "";
     }
 
@@ -910,6 +912,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             list.add(orbitalRow(p, "Stasis Rod", Material.ENDER_PEARL, "cannon_stasis", "Ngồi + chuột phải để ghi điểm, thu cần để về."));
             list.add(orbitalRow(p, "Warden Cannon", Material.SCULK_SHRIEKER, "cannon_warden", "50 Warden từ trên trời."));
             list.add(orbitalRow(p, "Pearl Puller", Material.ENDER_EYE, "cannon_pearl", "Kéo mọi người trong chunk về chỗ bạn."));
+            return list;
+        }
+        if (v.cat == Cat.CHARACTERS) {
+            // có VexBot thì DialogMenu mở thẳng màn hình nhân vật, dòng này chỉ hiện khi thiếu
+            list.add(row("Cần cài VexBot", "Nhân vật dùng cho Trận mô phỏng.", () -> { }));
             return list;
         }
         if (v.cat == Cat.SIMULATOR) {

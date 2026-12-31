@@ -35,7 +35,7 @@ final class DialogMenu {
 
     /** Thứ tự thanh bên; 7 mục đầu là trang một. */
     private static final ServerPanel.Cat[] NAV = {
-        ServerPanel.Cat.HOME, ServerPanel.Cat.COMBAT, ServerPanel.Cat.ITEMS, ServerPanel.Cat.WORLD,
+        ServerPanel.Cat.HOME, ServerPanel.Cat.CHARACTERS, ServerPanel.Cat.COMBAT, ServerPanel.Cat.ITEMS, ServerPanel.Cat.WORLD,
         ServerPanel.Cat.PLAYERS, ServerPanel.Cat.STAFF, ServerPanel.Cat.PLUGINS,
         ServerPanel.Cat.BOTS, ServerPanel.Cat.SIMULATOR, ServerPanel.Cat.ORBITALS,
         ServerPanel.Cat.STRUCTURES
@@ -52,6 +52,10 @@ final class DialogMenu {
     }
 
     void show(Player player, ServerPanel.View view) {
+        if (view.screen == null && view.cat == ServerPanel.Cat.CHARACTERS && view.search.isEmpty() && view.pick.isEmpty()
+                && VexMenu.available() && !plugin.simulator().scenarioIds().isEmpty()) {
+            view.screen = () -> plugin.simulator().characterScreen(player, view);
+        }
         if (view.screen != null) {
             player.showDialog(cast(player, view, view.screen.get()));
             return;
@@ -141,6 +145,7 @@ final class DialogMenu {
 
     private static String iconName(ServerPanel.Cat cat) {
         // resource pack chưa có icon riêng cho Trận mô phỏng
+        if (cat == ServerPanel.Cat.CHARACTERS) return "players";
         return cat == ServerPanel.Cat.SIMULATOR ? "combat" : cat.name().toLowerCase(Locale.ROOT);
     }
 
@@ -157,6 +162,13 @@ final class DialogMenu {
         view.cat = ServerPanel.Cat.SIMULATOR;
         for (String id : plugin.simulator().scenarioIds()) {
             view.screen = () -> plugin.simulator().castScreen(player, view, id);
+            show(player, view);
+        }
+        // mục Nhân vật ở thanh bên
+        view.cat = ServerPanel.Cat.CHARACTERS;
+        for (String id : plugin.simulator().scenarioIds()) {
+            view.scenario = id;
+            view.screen = () -> plugin.simulator().characterScreen(player, view);
             show(player, view);
         }
         view.screen = () -> new VexMenu().kingdomScreen(player, view, "null", List.of("Null_A", "Null_B"));
@@ -304,6 +316,7 @@ final class DialogMenu {
         ServerPanel.Cat cat = NAV[index];
         boolean selected = cat == view.cat && view.search.isEmpty();
         long count = cat == ServerPanel.Cat.SIMULATOR ? plugin.simulator().scenarioIds().size()
+            : cat == ServerPanel.Cat.CHARACTERS ? plugin.simulator().characterCount(view)
             : Arrays.stream(ServerPanel.Feature.values()).filter(f -> f.cat == cat).count();
         // mục không được chọn chừa một khoảng rộng bằng vạch đánh dấu để các biểu tượng thẳng hàng
         Component mark = selected ? plain("▌", accent()) : plain(" ", accent()).decorate(TextDecoration.BOLD);
@@ -452,6 +465,7 @@ final class DialogMenu {
             case ORBITALS -> icon("items", "item/fishing_rod");
             case HORNS -> icon("items", "item/goat_horn");
             case BOTS -> icon("items", "item/iron_helmet");
+            case CHARACTERS -> icon("items", "item/armor_stand");
             case SIMULATOR -> icon("items", "item/crossbow_standby");
             case STRUCTURES -> icon("blocks", "block/stone_bricks");
         };
