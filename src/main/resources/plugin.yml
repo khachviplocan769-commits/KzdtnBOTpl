@@ -29,7 +29,7 @@ commands:
     usage: /smp <give|revive|infuse|spark>
   orbital:
     description: Cần câu và vật phẩm Orbital
-    usage: /orbital <loại> [x y z] | give <người> <loại>
+    usage: /orbital <loại> [x y z] | give <người> <loại> | set | undo
     permission: panel.admin
   ability:
     description: Kích hoạt kỹ năng kiếm Trim SMP

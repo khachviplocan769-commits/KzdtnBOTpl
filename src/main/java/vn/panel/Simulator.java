@@ -250,28 +250,6 @@ final class Simulator implements Listener {
         return other == null ? "" : other.getName();
     }
 
-    /** Trận đang xem ở mục Nhân vật; chưa chọn hoặc đã bị xoá khỏi file thì lấy trận đầu. */
-    private String viewed(ServerPanel.View view) {
-        if (!scenarios.containsKey(view.scenario) && !scenarios.isEmpty())
-            view.scenario = scenarios.keySet().iterator().next();
-        return view.scenario;
-    }
-
-    int characterCount(ServerPanel.View view) {
-        Scenario s = scenarios.get(viewed(view));
-        return s == null ? 0 : Arrays.stream(s.sides()).mapToInt(side -> side.leaders().size()).sum();
-    }
-
-    /** Mục "Nhân vật" ở thanh bên. */
-    CastScreen characterScreen(Player viewer, ServerPanel.View view) {
-        return castScreen(viewer, view, viewed(view));
-    }
-
-    private String nextScenario(String id) {
-        List<String> ids = scenarioIds();
-        return ids.get((ids.indexOf(id) + 1) % ids.size());
-    }
-
     /** Màn hình "Nhân vật" của một trận. */
     CastScreen castScreen(Player viewer, ServerPanel.View view, String id) {
         Scenario s = scenarios.get(id);
@@ -289,22 +267,13 @@ final class Simulator implements Listener {
         }
         String goal = s.defend() ? s.sides()[s.defender()].name() + " cầm cự " + s.time() + " giây là thắng"
             : "Diệt sạch phe địch trong " + s.time() + " giây";
-        boolean tab = view.cat == ServerPanel.Cat.CHARACTERS;
-        List<CastScreen.Option> options = new ArrayList<>();
-        if (tab) options.add(new CastScreen.Option("Trận: " + s.name(), "Bấm để xem nhân vật trận khác", false,
-            () -> view.scenario = nextScenario(id)));
-        options.addAll(List.of(
+        List<CastScreen.Option> options = List.of(
             new CastScreen.Option(cast.isEmpty() ? "▶ Bắt đầu (đứng xem)" : "▶ Bắt đầu (" + cast.size() + " người chơi)",
                 goal, true, () -> startCast(viewer, id, cast)),
             new CastScreen.Option(battle == null ? "Chưa có trận nào" : "■ Dừng trận đang chạy", "", false,
-                () -> stop(viewer))));
-        Runnable back = () -> {
-            view.screen = null;
-            if (tab) view.cat = ServerPanel.Cat.HOME;
-        };
-        return new CastScreen(tab ? "Nhân vật" : "Nhân vật · " + s.name(),
-            (tab ? s.name() + ". " : "") + "Bấm vào nhân vật để chọn ai chơi. Còn lại là bot.",
-            groups, options, back);
+                () -> stop(viewer)));
+        return new CastScreen("Nhân vật · " + s.name(), "Bấm vào nhân vật để chọn ai chơi. Còn lại là bot.",
+            groups, options, () -> view.screen = null);
     }
 
     /** "Ai chơi nhân vật này?" */

@@ -21,7 +21,7 @@ Cài thêm [VexBot](https://modrinth.com/plugin/vexbot) thì tab **Bots** trong 
 Quân gọi bằng cần cổng, Soul Keepers, Portal Army, Nether Horn, Null Rod, null totem và vương quốc tự vào team của bạn (chưa có team thì plugin tạo `doi_<tên bạn>`), nên không đánh bạn.
 Portal Army (`/kz portalrod`), Soul Keepers (`/orbital soulkeepers`), null totem (`/kz nulltotem`) và `/kz kingdom <tên> [kit]` cũng dùng VexBot khi có cài. Tù và (goat horn, kèn tập hợp, Nether Horn, Null Rod) cũng điều khiển bot VexBot.
 
-Panel có mục **Nhân vật** ở thanh bên để chọn ai chơi nhân vật nào (cần VexBot), và không còn mục Horns. Tù và và lệnh `/horn` vẫn dùng được (`/horn settings` để chỉnh quân Nether).
+Panel không còn mục Horns và Orbitals. Tù và, `/horn` và `/orbital` vẫn dùng được: `/horn settings` để chỉnh quân Nether, `/orbital set` để chỉnh nuke, `/orbital undo` để lấp hố nổ.
 
 ## Trận mô phỏng (cần VexBot)
 
@@ -72,7 +72,7 @@ Các nhóm thao tác gồm:
 - Tạo đội bằng lệnh: `/kz team create do red` (bạn vào đội luôn), `/kz team spawn do 3`, `/kz team war do xanh 5`, `/kz team kill do`. Màu: aqua, gold, purple, green, yellow, red, blue, cyan, white.
 - Bot **không tự được cấp** mace, spear, elytra, đồ cart, cầu gió hay pháo hoa. Muốn bot dùng thì phát kit có món đó; bật mode chỉ cho phép dùng.
 - Bot có skin ngẫu nhiên lấy từ Mojang theo tên tài khoản. Thêm tên (copy từ NameMC) vào `bot.skins.names` rồi `/kz skin reload`.
-- Nuke chọn số vòng: `/orbital nuke 30` (1-40), hoặc lấy sẵn trong `/panel` > Orbitals. Từ 30 vòng trở lên rất nặng.
+- Nuke chọn số vòng: `/orbital nuke 30` (1-40). Từ 30 vòng trở lên rất nặng.
 - Orbital: `/orbital nuke|stab|dogs|wither|chunkeater|stasis|totem|warden|pearl`, `/orbital give <người> <loại>`. Làm theo [Orbitalstrike-Plugin](https://github.com/xFairyzz/Orbitalstrike-Plugin) của Fairyzz (MIT). Nên đặt `max-tnt-per-tick: 1000` trong `spigot.yml`.
 - Sau khi sửa file trong `Kz_kits/`, dùng **`/kz reloadkits`** để kiểm tra lỗi và phát lại kit cho bot đang dùng.
 
@@ -125,7 +125,7 @@ Gõ `/panel` lần đầu, server gửi `KzdtnUI.zip`; bấm đồng ý, đợi 
 
 - **Nuke**: nhiều vòng TNT rơi từ trên cao xuống điểm đang nhìn (tầm 200 khối).
 - **Stab**: khoan thẳng xuống đáy thế giới, obsidian chặn lại.
-- **Hoàn tác hố nổ**: dựng lại hố của các đợt gần nhất. Rương và khối có dữ liệu không bị phá.
+- **Hoàn tác hố nổ** (`/orbital undo`): dựng lại hố của các đợt gần nhất. Rương và khối có dữ liệu không bị phá.
 
 ## ⚔️ Luật PvP & chiến đấu
 

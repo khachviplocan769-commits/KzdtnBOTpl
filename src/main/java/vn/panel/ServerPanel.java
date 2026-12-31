@@ -66,7 +66,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         ORBITALS("Orbitals", "item/lightning_rod"), HORNS("Horns", "item/goat_horn"),
         BOTS("Bots", "item/player_head"),
         SIMULATOR("Trận mô phỏng", "item/iron_sword"),
-        CHARACTERS("Nhân vật", "item/armor_stand"),
         STRUCTURES("Structures", "item/stone_bricks"),
         HOME("Home", "item/oak_door"), COMBAT("Combat", "item/iron_sword"), ITEMS("Items", "item/golden_apple"),
         WORLD("World", "item/wheat_seeds"), PLAYERS("Players", "item/name_tag"), STAFF("Staff", "item/spyglass"),
@@ -176,7 +175,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         LEVEL(Cat.PLUGINS, Material.EXPERIENCE_BOTTLE, "Level SMP", "Cấp độ quyết định máu; chết mất cấp, người hạ gục nhận cấp", "cấp khởi đầu", 5, 10, 15, 20);
         final Cat cat; final Material icon; final String title, info, unit; final int[] values;
         /** Không hiện trong panel nữa (vẫn còn lệnh và vật phẩm). */
-        boolean hidden() { return this == HORN; }
+        boolean hidden() { return this == HORN || this == ORBITAL; }
 
         Feature(Cat c, Material i, String t, String d) { this(c, i, t, d, null); }
         Feature(Cat c, Material i, String t, String d, String u, int... v) {
@@ -189,7 +188,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         int page, filter, tabPage;
         java.util.function.Supplier<CastScreen> screen; // khác null: đang ở màn hình chọn nhân vật
         String find = "";
-        String scenario = ""; // trận đang xem ở mục Nhân vật
         String search = "", pick = "";
     }
 
@@ -317,13 +315,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         saveConfig();
     }
 
-    private String nextOrbital(String key, String path, int def, int... values) {
-        int current = (int) getConfig().getDouble("unstable.orbitals." + path, def), next = values[0];
-        for (int value : values) if (value > current) { next = value; break; }
-        setOrbital(key, String.valueOf(next));
-        return String.valueOf(next);
-    }
-
     BotModule botModule() { return bots; }
     private final VexMenu vex = new VexMenu();
     private Simulator simulator;
@@ -337,6 +328,11 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             return true;
         }
         if (!sender.hasPermission("panel.admin")) { sender.sendMessage("§cBạn không có quyền."); return true; }
+        if (args.length == 1 && args[0].equalsIgnoreCase("undo")) {
+            int restored = smp.orbital.undo();
+            sender.sendMessage(restored == 0 ? "§eKhông có hố nào để hoàn tác." : "§aĐã khôi phục " + restored + " khối.");
+            return true;
+        }
         if (args.length > 0 && args[0].equalsIgnoreCase("set")) {
             if (args.length == 3) setOrbital(args[1].toLowerCase(Locale.ROOT), args[2].toLowerCase(Locale.ROOT));
             sender.sendMessage("§eNuke: rings " + getConfig().getInt("unstable.orbitals.ring-count", 10)
@@ -361,10 +357,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }
         }
         if (target == null || !ORBITAL_TYPES.contains(type) || (args.length != at + 1 && !(coords && args.length == at + 4) && rings == 0)) {
-            sender.sendMessage("§e/orbital <" + String.join("|", ORBITAL_TYPES) + "> [x y z] | /orbital give <người> <loại> [x y z]");
+            sender.sendMessage("§e/orbital <" + String.join("|", ORBITAL_TYPES) + "> [x y z] | /orbital give <người> <loại> [x y z] | set | undo");
             return true;
         }
-        if (!on(Feature.ORBITAL)) { sender.sendMessage("§cOrbital đang tắt trong /panel."); return true; }
         Location spot = target.getLocation();
         if (rings > 0) type = "nuke_" + rings;
         if (args.length == at + 4) {
@@ -386,11 +381,9 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
 
     boolean on(Feature f) {
         String path = "features." + f.name() + ".on";
-        // Horn không còn công tắc trong panel nên luôn dùng được.
-        if (f == Feature.HORN) return true;
+        // Horn và Orbital không còn công tắc trong panel nên luôn dùng được.
+        if (f == Feature.HORN || f == Feature.ORBITAL) return true;
         if (getConfig().contains(path)) return getConfig().getBoolean(path);
-        // Config cũ dùng chung UNSTABLE; chỉ dùng làm giá trị di trú khi chưa có setting riêng.
-        if (f == Feature.ORBITAL) return getConfig().getBoolean("features.UNSTABLE.on", false);
         return false;
     }
 
@@ -787,7 +780,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         if (command.getName().equalsIgnoreCase("orbital")) {
             String typed = args[args.length - 1].toLowerCase(Locale.ROOT);
             List<String> options = args.length == 1 ? new ArrayList<>(ORBITAL_TYPES) : new ArrayList<>();
-            if (args.length == 1) options.addAll(List.of("give", "set"));
+            if (args.length == 1) options.addAll(List.of("give", "set", "undo"));
             else if (args[0].equalsIgnoreCase("set"))
                 options.addAll(args.length == 2 ? List.of("rings", "power", "spacing", "double", "pearls") : List.of("on", "off"));
             else if (args[0].equalsIgnoreCase("give") && args.length == 2) return null;
@@ -830,7 +823,7 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
     }
 
     private static final List<Feature> SMP_MODES = List.of(
-        Feature.ORBITAL, Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
+        Feature.BLISS, Feature.GLITCH, Feature.INFUSE,
         Feature.LIFESTEAL, Feature.RANKED, Feature.STRENGTH, Feature.TRIM, Feature.LEVEL
     );
 
@@ -876,49 +869,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
             }));
             return list;
         }
-        if (v.cat == Cat.ORBITALS) {
-            list.add(toggleRow(Feature.ORBITAL));
-            list.add(row("Orbital · Số vòng: " + smp.orbitalRingCount(), "Cho cần Nuke thường: 5 / 10 / 15 / 20 / 25 / 30 / 40.",
-                () -> p.sendMessage(text("Orbital rings: " + smp.cycleOrbitalRingCount(), ACCENT))));
-            list.add(row("Orbital · Sức nổ: " + (int) getConfig().getDouble("unstable.orbitals.nuke-power", 6),
-                "Bấm để đổi: 4 / 6 / 8 / 10.", () -> {
-                    if (p.hasPermission("panel.admin"))
-                        p.sendMessage(text("Sức nổ: " + nextOrbital("power", "nuke-power", 6, 4, 6, 8, 10), ACCENT));
-                }));
-            list.add(row("Orbital · Khoảng cách vòng: " + (int) getConfig().getDouble("unstable.orbitals.nuke-spacing", 4),
-                "Càng lớn nuke càng rộng: 2 / 3 / 4 / 5 / 6.", () -> {
-                    if (p.hasPermission("panel.admin"))
-                        p.sendMessage(text("Khoảng cách vòng: " + nextOrbital("spacing", "nuke-spacing", 4, 2, 3, 4, 5, 6), ACCENT));
-                }));
-            list.add(row("Orbital · Vòng đôi: " + (getConfig().getBoolean("unstable.orbitals.double-rings") ? "bật" : "tắt"),
-                "Gấp đôi số vòng trong cùng độ rộng.", () -> {
-                    if (!p.hasPermission("panel.admin")) return;
-                    setOrbital("double", getConfig().getBoolean("unstable.orbitals.double-rings") ? "off" : "on");
-                    p.sendMessage(text("Đã đổi vòng đôi", ACCENT));
-                }));
-            list.add(row("Hoàn tác hố nổ", "Dựng lại hố của đợt Nuke/Stab gần nhất.", () -> {
-                if (!p.hasPermission("panel.admin")) return;
-                int restored = smp.orbital.undo();
-                p.sendMessage(text(restored == 0 ? "Không có hố nào để hoàn tác." : "Đã khôi phục " + restored + " khối.", ACCENT));
-            }));
-            list.add(orbitalRow(p, "Orbital Nuke", Material.TNT, "cannon_nuke", "Cần câu gọi mưa TNT."));
-            for (int rings : new int[]{20, 30, 40})
-                list.add(orbitalRow(p, "Nuke " + rings + " vòng", Material.TNT, "cannon_nuke_" + rings,
-                    "Bán kính " + rings * 4 + " ô" + (rings > 20 ? ", rất nặng cho server." : ".")));
-            list.add(orbitalRow(p, "Orbital Stab", Material.TRIDENT, "cannon_stab", "Cần câu khoan thẳng xuống đáy, obsidian chặn."));
-            list.add(orbitalRow(p, "Orbital Wither", Material.WITHER_SKELETON_SKULL, "cannon_wither", "Mưa đầu Wither 30 giây, bám người gần nhất."));
-            list.add(orbitalRow(p, "Orbital Dog", Material.BONE, "cannon_dog", "50 sói mặc giáp, Speed và Strength."));
-            list.add(orbitalRow(p, "Chunk Eater", Material.BEDROCK, "cannon_chunk", "Xóa cả chunk trừ bedrock."));
-            list.add(orbitalRow(p, "Stasis Rod", Material.ENDER_PEARL, "cannon_stasis", "Ngồi + chuột phải để ghi điểm, thu cần để về."));
-            list.add(orbitalRow(p, "Warden Cannon", Material.SCULK_SHRIEKER, "cannon_warden", "50 Warden từ trên trời."));
-            list.add(orbitalRow(p, "Pearl Puller", Material.ENDER_EYE, "cannon_pearl", "Kéo mọi người trong chunk về chỗ bạn."));
-            return list;
-        }
-        if (v.cat == Cat.CHARACTERS) {
-            // có VexBot thì DialogMenu mở thẳng màn hình nhân vật, dòng này chỉ hiện khi thiếu
-            list.add(row("Cần cài VexBot", "Nhân vật dùng cho Trận mô phỏng.", () -> { }));
-            return list;
-        }
         if (v.cat == Cat.SIMULATOR) {
             for (var e : simulator.entries(p, v)) list.add(row(e.label(), e.info(), e.click()));
             return list;
@@ -958,22 +908,6 @@ public final class ServerPanel extends JavaPlugin implements Listener, org.bukki
         }
         for (Feature f : Feature.values()) if (f.cat == v.cat && !f.hidden()) list.add(toggleRow(f));
         return list;
-    }
-
-    private Row orbitalRow(Player player, String name, Material iconMaterial, String itemId, String info) {
-        return new Row(Component.text(name, NamedTextColor.GOLD), info + " Nhấn để nhận vật phẩm.",
-            () -> {
-                Feature requiredFeature = itemId.startsWith("cannon_") ? Feature.ORBITAL
-                    : Feature.CUSTOM_ITEMS;
-                if (!on(requiredFeature)) {
-                    player.sendMessage(text("Hãy bật mục " + requiredFeature.title + " trong Panel trước.", NamedTextColor.RED));
-                    return;
-                }
-                if (smp.give(player, itemId)) {
-                    player.sendMessage(text("Đã cấp " + name + " vào túi đồ.", ACCENT));
-                    player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 1f, 1.25f);
-                } else player.sendMessage(text("Không thể cấp " + name + ".", NamedTextColor.RED));
-            }, null);
     }
 
     /** Dán, lưu và hoàn tác ghi đè thế giới nên chỉ dành cho quản trị. */

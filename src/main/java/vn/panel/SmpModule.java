@@ -332,7 +332,6 @@ final class SmpModule implements Listener {
                     killer.sendMessage(Component.text("Bạn tìm được Glitch: " + glitch.toUpperCase(Locale.ROOT), NamedTextColor.LIGHT_PURPLE));
                 }
             }
-            if (plugin.on(ServerPanel.Feature.ORBITAL)) killer.sendMessage(Component.text("Orbital kill confirmed."));
         }
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             setup(victim);
@@ -782,16 +781,6 @@ final class SmpModule implements Listener {
 
     int orbitalRingCount() {
         return Math.max(1, Math.min(OrbitalModule.MAX_RINGS, plugin.getConfig().getInt("unstable.orbitals.ring-count", 10)));
-    }
-
-    int cycleOrbitalRingCount() {
-        int[] values = {5, 10, 15, 20, 25, 30, 40};
-        int current = orbitalRingCount(), index = 0;
-        for (int i = 0; i < values.length; i++) if (values[i] == current) index = i;
-        int next = values[(index + 1) % values.length];
-        plugin.getConfig().set("unstable.orbitals.ring-count", next);
-        plugin.saveConfig();
-        return next;
     }
 
     private void useMinecartCannon(Player player) {
